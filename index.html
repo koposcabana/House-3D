@@ -31,7 +31,10 @@ th, td { text-align: left; padding: 8px 4px; border-bottom: 1px solid var(--line
 #overlay button, #overlay input, #dialog { pointer-events: auto; }
 #prompt { background: var(--panel); border-radius: 12px; padding: 10px 14px; }
 #step { font-size: 18px; line-height: 1.3; }
-#detail { font-size: 14px; color: var(--soft); white-space: pre-line; }
+#title { font-size: 14px; color: var(--soft); }
+#alts button { width: 100%; margin-top: 8px; }
+.pair { grid-template-columns: 1fr 1fr; }
+.pair button { background: rgba(48, 59, 70, .7); min-height: 44px; }
 #toast { margin-top: 8px; background: #fff; color: #11161c; border-radius: 12px; padding: 10px 14px; }
 #live { width: 150px; height: 150px; margin: 0 0 8px auto; }
 #dialog { position: absolute; left: 12px; right: 12px; top: 18%; background: #1a222b; border-radius: 16px; padding: 18px; }
@@ -47,13 +50,7 @@ th, td { text-align: left; padding: 8px 4px; border-bottom: 1px solid var(--line
   <button class="main" id="start" disabled>Checking this phone</button>
   <p id="support" role="status"></p>
   <button id="last" hidden>Open the last scan</button>
-  <h2>How it works</h2>
-  <ol>
-    <li>Mark each floor corner in order, then return to corner 1.</li>
-    <li>Set the ceiling height above any corner.</li>
-    <li>Fill in the red and amber areas, and confirm each wall.</li>
-    <li>Measure one real distance to set the scale, and a second to check it.</li>
-  </ol>
+  <p>It tells you what to do one step at a time. Have a tape measure ready for the last step.</p>
 </main>
 
 <main id="result" hidden>
@@ -67,24 +64,23 @@ th, td { text-align: left; padding: 8px 4px; border-bottom: 1px solid var(--line
 
 <div id="overlay" hidden>
   <div>
-    <div id="prompt"><div id="step" aria-live="polite">Starting the camera.</div><div id="detail"></div></div>
+    <div id="prompt"><div id="title"></div><div id="step" aria-live="polite">Starting the camera.</div></div>
     <div id="toast" role="status" hidden></div>
   </div>
   <div id="controls">
     <canvas class="model" id="live"></canvas>
-    <button class="main" id="mark" disabled>Mark corner</button>
-    <div class="row"><button id="height">Set height</button><button id="confirm">Confirm wall</button><button id="measure">Measure</button></div>
-    <div class="row"><button id="aim">Aim: floor</button><button id="undo">Undo</button><button id="finish">Finish</button></div>
-    <div class="row" id="floorRow" hidden><button id="floor" style="grid-column: 1 / -1">Use this spot as the floor</button></div>
+    <button class="main" id="main" hidden></button>
+    <div id="alts"></div>
+    <div class="row pair"><button id="back">Back</button><button id="finish">Finish early</button></div>
   </div>
   <form id="dialog" hidden>
-    <label for="real">Real distance between the two points</label>
+    <label for="real" id="realLabel"></label>
     <input id="real" autocomplete="off" placeholder="12' 4.5&quot;  or  80 in  or  3.2 m">
     <p id="problem" role="alert"></p>
     <div class="row"><button type="button" id="cancel">Cancel</button><button id="save">Save</button></div>
   </form>
 </div>
 <canvas id="gl"></canvas>
-<script type="module" src="app.js"></script>
+<script type="module" src="app.js?v=2"></script>
 </body>
 </html>

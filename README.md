@@ -2,7 +2,9 @@
 
 Builds an empty 3D outline of a room, live, in Chrome on an Android phone that supports AR.
 
-The site is static: `index.html`, `app.js`, `core.js` and `model.js`. There is no build step and no server code. Host those four files anywhere that serves https, which browsers require for AR. If the page sits inside a frame, that frame needs `allow="xr-spatial-tracking"`.
+The site is static: `index.html`, `app.js`, `guide.js`, `core.js` and `model.js`. There is no build step and no server code. Host those five files anywhere that serves https, which browsers require for AR. If the page sits inside a frame, that frame needs `allow="xr-spatial-tracking"`.
+
+After changing a script, raise the `?v=` number on every import so phones do not mix old and new files.
 
 Scans stay in the phone's browser unless the user shares them.
 

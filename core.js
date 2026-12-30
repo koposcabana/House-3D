@@ -99,6 +99,8 @@ export class Wall {
     const n = this.cols * this.rows;
     this.hits = new Uint32Array(n); this.front = new Uint32Array(n); this.behind = new Uint32Array(n); this.angles = new Uint32Array(n);
     this.confirmed = false;
+    /** The user chose to move on without full coverage. */
+    this.enough = false;
   }
   addDepth(along, up, offset, tolerance) {
     const c = Math.min(this.cols - 1, Math.floor(along * this.cols)), r = Math.min(this.rows - 1, Math.floor(up * this.rows));
@@ -132,6 +134,16 @@ export class Wall {
     }
     const share = bad.map((b, i) => total[i] ? b / total[i] : -1);
     return share.indexOf(Math.max(...share));
+  }
+  /** Whether that third mainly needs a first look, rather than a second angle. */
+  mostlyUnseen(third) {
+    let unseen = 0, one = 0;
+    for (let c = 0; c < this.cols; c++) for (let r = 0; r < this.rows; r++) {
+      if (Math.min(2, Math.floor(c * 3 / this.cols)) !== third) continue;
+      const k = this.cell(c, r);
+      if (k === 'unseen') unseen++; else if (k === 'oneAngle') one++;
+    }
+    return unseen > one;
   }
 }
 
@@ -212,7 +224,6 @@ export class Room {
     }
     return best;
   }
-  wallAt(ray) { return Number.isNaN(this.floorY) ? -1 : this.nearestWall(ray.origin, ray.dir)?.wall ?? -1; }
 
   observeDepth(camera, point, tolerance = DEPTH_TOLERANCE) {
     if (Number.isNaN(this.floorY)) return;
@@ -240,33 +251,6 @@ export class Room {
   wallPoint(i, along, up) {
     const [a, b] = this.ends(i);
     return v(a[0] + along * (b[0] - a[0]), this.floorY + up * this.heightOrDefault, a[1] + along * (b[1] - a[1]));
-  }
-
-  /** One plain instruction: the most useful thing to do next. */
-  nextStep(camera) {
-    const n = this.corners.length;
-    if (Number.isNaN(this.floorY)) return 'Point at the floor and move the phone slowly.';
-    if (!n) return 'Aim at a corner where two walls meet the floor, then mark it.';
-    if (n < 3) return 'Go around the room in order and mark the next corner.';
-    if (!this.closed) return 'Mark the next corner, or aim at corner 1 to close the room.';
-    if (!this.heightKnown) return 'Aim at the ceiling directly above any corner, then set the height.';
-    const open = this.walls.map((w, i) => [w, i]).filter(([w]) => !w.confirmed);
-    const close = open.find(([w]) => w.looksTooClose());
-    if (close) return `Wall ${close[1] + 1}: I can see past this outline. Move its corners, or confirm it if it is an opening.`;
-    const weak = open.find(([w]) => !w.ready());
-    if (weak) {
-      const third = weak[0].weakestThird(), part = third === 1 ? 'middle' : this.side(weak[1], camera, third === 0);
-      return `Wall ${weak[1] + 1}: point at its ${part}, then step sideways for another angle.`;
-    }
-    if (open.length) return `Wall ${open[0][1] + 1}: check that the outline matches, then confirm it.`;
-    if (!this.scaleSet) return 'Tap Measure and mark both ends of the longest distance you can measure.';
-    if (Number.isNaN(this.checkError)) return 'Tap Measure again with a different distance to check the scale.';
-    return 'Done. Tap Finish to see and share the results.';
-  }
-  /** Left or right as seen by someone facing the wall from where the camera is. */
-  side(i, camera, start) {
-    const [a, b] = this.ends(i), mx = (a[0] + b[0]) / 2 - camera.x, mz = (a[1] + b[1]) / 2 - camera.z;
-    return start === ((a[0] - b[0]) * -mz + (a[1] - b[1]) * mx > 0) ? 'right side' : 'left side';
   }
 
   toResult(extra = {}) {

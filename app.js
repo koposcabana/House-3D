@@ -1,5 +1,6 @@
-import * as C from './core.js';
-import { drawModel } from './model.js';
+import * as C from './core.js?v=2';
+import { prompt, currentWall, wallsToMeasure } from './guide.js?v=2';
+import { drawModel } from './model.js?v=2';
 
 const $ = id => document.getElementById(id);
 const GREEN = [0.25, 0.9, 0.45, 1], AMBER = [1, 0.75, 0.2, 1], WHITE = [1, 1, 1, 0.95], FAINT = [1, 1, 1, 0.45], BLUE = [0.35, 0.7, 1, 1];
@@ -23,7 +24,8 @@ class Scan {
     this.anchors = []; this.floorAnchor = null; this.actions = []; this.suggestions = [];
     this.frames = 0; this.lastDepth = 0; this.lastSave = 0; this.started = performance.now();
     this.camera = { x: 0, y: 0, z: 0 }; this.ray = null; this.target = null; this.snapped = false;
-    this.targetCorner = -1; this.carried = -1; this.aimed = -1; this.ceiling = false; this.measuring = false; this.from = null;
+    this.targetCorner = -1; this.ceiling = false; this.measuring = false; this.from = null;
+    this.fixing = []; this.scaleSkipped = false; this.checkSkipped = false; this.now = null;
     this.features = new Set(session.enabledFeatures || []);
     this.program = buildProgram(gl); this.buffer = gl.createBuffer();
   }
@@ -78,7 +80,7 @@ class Scan {
     const at = a => a.anchor && f.trackedAnchors?.has(a.anchor) ? f.getPose(a.anchor.anchorSpace, this.space)?.transform.position : null;
     const p = this.floorAnchor && at(this.floorAnchor);
     if (p) this.room.floorY = p.y;
-    this.anchors.forEach((a, i) => { const q = at(a); if (q && i !== this.carried) this.room.refineCorner(i, q.x, q.z); });
+    this.anchors.forEach((a, i) => { const q = at(a); if (q) this.room.refineCorner(i, q.x, q.z); });
   }
 
   /** Pins a point to the real room, so it stays put as tracking improves. Without anchor support it stays as marked. */
@@ -135,123 +137,132 @@ class Scan {
   updateTarget() {
     const r = this.room;
     this.target = null; this.snapped = false; this.targetCorner = -1;
-    this.aimed = this.ray ? r.wallAt(this.ray) : -1;
     if (!this.ray || Number.isNaN(r.floorY)) return;
     const y = this.ceiling && r.heightKnown ? r.floorY + r.height : r.floorY, hit = C.hitHorizontal(this.ray, y, 12);
     if (!hit) return;
     let best = 0.2;
-    r.corners.forEach((c, i) => { const d = Math.hypot(c[0] - hit.x, c[1] - hit.z); if (i !== this.carried && d < best) { best = d; this.targetCorner = i; } });
+    r.corners.forEach((c, i) => { const d = Math.hypot(c[0] - hit.x, c[1] - hit.z); if (i !== this.fixing[0] && d < best) { best = d; this.targetCorner = i; } });
     const c = this.targetCorner >= 0 ? r.corners[this.targetCorner] : this.suggestions.find(s => Math.hypot(s[0] - hit.x, s[1] - hit.z) < 0.15);
     this.snapped = !!c;
     this.target = c ? { x: c[0], y, z: c[1] } : hit;
   }
 
-  mark(f) {
+  // Each action below is one button from guide.js.
+
+  addCorner(f) {
     const t = this.target, r = this.room;
-    if (!t) return toast(`Aim at the point where the walls meet the ${this.ceiling ? 'ceiling' : 'floor'}.`);
-    if (this.measuring) {
-      if (!this.from) { this.from = t; return; }
-      const raw = C.distance(this.from, t);
-      this.measuring = false; this.from = null;
-      return askLength(raw);
-    }
-    if (this.carried >= 0) {
-      const i = this.carried;
-      r.moveCorner(i, t.x, t.z);
-      this.drop(this.anchors[i]);
-      this.anchors[i] = this.pin(f, t.x, r.floorY, t.z);
-      this.carried = -1;
-      return;
-    }
-    if (this.targetCorner === 0 && r.corners.length >= 3 && !r.closed) { const e = r.close(); return e && toast(e); }
-    if (this.targetCorner >= 0) { this.carried = this.targetCorner; return; }
+    if (!t) return 'Point at the corner first.';
     const error = r.addCorner(t.x, t.z);
-    if (error) return toast(error);
+    if (error) return error;
     if (!this.floorAnchor) this.floorAnchor = this.pin(f, t.x, r.floorY, t.z);
     this.anchors.push(this.pin(f, t.x, r.floorY, t.z));
+    return null;
   }
 
   setHeight() {
-    const r = this.room;
-    if (!r.corners.length) return toast('Mark a corner first.');
-    const facing = Math.atan2(this.ray.dir.z, this.ray.dir.x);
-    let best = null;
-    for (const c of r.corners) {
-      const h = C.heightAtVertical(this.ray, c[0], c[1], 0.3) - r.floorY, a = Math.atan2(c[1] - this.camera.z, c[0] - this.camera.x) - facing;
-      const off = Math.abs(Math.atan2(Math.sin(a), Math.cos(a)));
-      if (h > 1.8 && h < 6 && (!best || off < best.off)) best = { h, off };
-    }
-    if (!best) return toast('Aim at the ceiling directly above a corner you marked.');
-    r.setHeight(best.h);
-    toast(`Ceiling height ${C.feet(best.h * r.scale)}`);
+    const r = this.room, [x, z] = r.corners[0], h = C.heightAtVertical(this.ray, x, z, 0.4) - r.floorY;
+    if (!(h > 1.8 && h < 6)) return 'That is not above the corner. Go straight up from it to the ceiling.';
+    r.setHeight(h);
+    return null;
   }
 
-  confirm() {
-    if (this.aimed < 0) return toast('Aim at a wall to confirm it.');
-    const w = this.room.walls[this.aimed];
-    w.confirmed = !w.confirmed;
+  close() { const e = this.room.close(); if (!e) this.ceiling = false; return e; }
+  toggleCeiling() { this.ceiling = !this.ceiling; }
+  enough() { this.room.walls[currentWall(this.room)].enough = true; }
+  confirmWall() { this.room.walls[currentWall(this.room)].confirmed = true; }
+  fixWall() { const i = currentWall(this.room); this.fixing = [i, (i + 1) % this.room.corners.length]; }
+  keepCorner() { this.fixing.shift(); }
+
+  fixCorner(f) {
+    const i = this.fixing[0], t = this.target;
+    if (!t) return 'Point at the corner first.';
+    if (this.targetCorner >= 0) return `That is corner ${this.targetCorner + 1}.`;
+    this.room.moveCorner(i, t.x, t.z);
+    this.drop(this.anchors[i]);
+    this.anchors[i] = this.pin(f, t.x, this.room.floorY, t.z);
+    this.fixing.shift();
+    return null;
   }
 
-  undo() {
-    if (this.measuring) { this.measuring = false; this.from = null; return; }
-    if (this.carried >= 0) { this.carried = -1; return; }
-    const wasClosed = this.room.closed;
-    this.room.undo();
-    if (!wasClosed) this.drop(this.anchors.pop());
-    if (!this.room.corners.length) { this.drop(this.floorAnchor); this.floorAnchor = null; }
+  typeWall() {
+    const i = wallsToMeasure(this.room)[this.room.scaleSet ? 1 : 0];
+    askLength(this.room.rawLength(i), `Real length of wall ${i + 1}, corner to corner`);
   }
-
-  toggleAim() {
-    if (!this.ceiling && !this.room.heightKnown) return toast('Set the ceiling height first, then you can mark corners up there.');
-    this.ceiling = !this.ceiling;
-  }
-
-  startMeasure() {
-    if (Number.isNaN(this.room.floorY)) return toast('Find the floor first.');
-    this.measuring = true; this.from = null; this.carried = -1;
+  measureOther() { this.measuring = true; this.from = null; }
+  skipScale() { this.scaleSkipped = true; }
+  skipCheck() { this.checkSkipped = true; }
+  markEnd() {
+    if (!this.target) return 'Point at the floor.';
+    if (!this.from) { this.from = this.target; return null; }
+    const raw = C.distance(this.from, this.target);
+    this.measuring = false; this.from = null;
+    askLength(raw, 'Real distance between the two points');
+    return null;
   }
 
   useFloor() {
-    if (!this.hit) return toast('Nothing found there yet. Move slowly and try again.');
+    if (!this.hit) return 'Nothing found there yet. Move slowly and try again.';
     this.floorChosen = true;
     this.room.floorY = this.hit.y;
+    return null;
+  }
+
+  finish() { this.session.end(); }
+
+  /** Undoes the most recent step. */
+  back() {
+    const r = this.room;
+    if (this.measuring) { this.measuring = false; this.from = null; return; }
+    if (this.fixing.length) { this.fixing = []; return; }
+    if (this.checkSkipped || !Number.isNaN(r.checkError)) { this.checkSkipped = false; r.checkError = NaN; return; }
+    if (r.scaleSet || this.scaleSkipped) { r.scaleSet = false; r.scale = 1; this.scaleSkipped = false; return; }
+    if (r.closed) {
+      const now = currentWall(r), i = now < 0 ? r.walls.length - 1 : r.walls[now].enough ? now : now - 1;
+      if (i >= 0) { r.walls[i].confirmed = false; r.walls[i].enough = false; } else r.undo();
+      return;
+    }
+    if (r.corners.length === 1 && r.heightKnown) { r.height = NaN; this.ceiling = false; return; }
+    r.undo();
+    this.drop(this.anchors.pop());
+    if (!r.corners.length) { this.drop(this.floorAnchor); this.floorAnchor = null; }
   }
 
   finishMeasure(raw, real) {
     const r = this.room;
-    if (r.scaleSet) { const e = r.recordCheck(raw, real); return toast(`Check: the model is ${Math.abs(e).toFixed(1)}% too ${e >= 0 ? 'long' : 'short'}.`); }
-    toast(r.setScale(raw, real) || `Scale set. The scan was off by ${(Math.abs(raw / real - 1) * 100).toFixed(1)}% before this.`);
+    if (r.scaleSet) { const e = r.recordCheck(raw, real); return toast(`The model is ${Math.abs(e).toFixed(1)}% too ${e >= 0 ? 'long' : 'short'} there.`); }
+    toast(r.setScale(raw, real) || `Size corrected. The scan was off by ${(Math.abs(raw / real - 1) * 100).toFixed(1)}%.`);
   }
 
   result() {
-    return this.room.toResult({ version: 'web-0.1', date: new Date().toISOString(), depth: this.depthReads ? this.session.depthType || 'unspecified' : 'none',
+    return this.room.toResult({ version: 'web-0.2', date: new Date().toISOString(), depth: this.depthReads ? this.session.depthType || 'unspecified' : 'none',
       anchors: this.anchors.some(a => a.anchor), planes: this.features.has('plane-detection') });
   }
 
   draw(m, aspect) {
     const { mesh, room: r } = this, y = r.floorY;
     mesh.begin(m, aspect);
+    const active = currentWall(r);
     r.walls.forEach((w, i) => {
-      if (!w.confirmed) {
+      if (i === active) {
         for (let v = 0; v < w.rows; v++) for (let u = 0; u < w.cols; u++) {
           const kind = w.cell(u, v), fill = kind === 'unseen' ? RED_FILL : kind === 'oneAngle' ? AMBER_FILL : null;
           if (fill) mesh.quad([[u, v], [u + 1, v], [u + 1, v + 1], [u, v + 1]].map(([a, b]) => r.wallPoint(i, a / w.cols, b / w.rows)), fill);
         }
       }
-      const solid = w.confirmed || w.ready(), color = w.confirmed ? GREEN : solid ? WHITE : AMBER, k = i === this.aimed ? LINE * 1.8 : LINE;
+      const solid = w.confirmed || w.ready(), color = w.confirmed ? GREEN : solid ? WHITE : AMBER, k = i === active ? LINE * 1.8 : LINE;
       const p = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([a, b]) => r.wallPoint(i, a, b));
       p.forEach((a, j) => mesh[solid ? 'line' : 'dashed'](a, p[(j + 1) % 4], k, color));
     });
     if (!Number.isNaN(y)) {
       if (!r.closed) for (const [x, z] of this.suggestions) this.ring({ x, y, z }, 0.08, FAINT);
-      r.corners.forEach(([x, z], i) => this.ring({ x, y, z }, 0.05, i === this.carried ? BLUE : WHITE));
+      r.corners.forEach(([x, z], i) => this.ring({ x, y, z }, 0.05, i === this.fixing[0] ? BLUE : WHITE));
     }
-    const t = this.target;
-    if (t) {
+    const t = this.target, pointing = !r.closed || this.measuring || this.fixing.length;
+    if (t && pointing) {
       this.ring(t, this.snapped ? 0.1 : 0.04, this.snapped ? GREEN : BLUE);
       const last = r.corners.at(-1);
       if (this.measuring && this.from) mesh.line(this.from, t, LINE, BLUE);
-      else if (!r.closed && this.carried < 0 && last && !this.measuring) mesh.dashed({ x: last[0], y, z: last[1] }, { x: t.x, y, z: t.z }, LINE, BLUE);
+      else if (!r.closed && r.heightKnown && last) mesh.dashed({ x: last[0], y, z: last[1] }, { x: t.x, y, z: t.z }, LINE, BLUE);
       if (this.ceiling) mesh.dashed(t, { x: t.x, y, z: t.z }, LINE, BLUE);
     }
     // Drawn with the scene, so its center is exactly the point being measured.
@@ -272,22 +283,22 @@ class Scan {
     for (let i = 0; i < 16; i++) this.mesh.line(at(i), at(i + 1), LINE, color);
   }
 
+  /** Puts the one current instruction and its buttons on screen. */
   publish(problem) {
-    const r = this.room, w = this.aimed, lines = [];
-    $('step').textContent = problem || (this.measuring ? (this.from ? 'Mark the other end.' : 'Mark one end at floor level, such as the bottom of a door frame.')
-      : this.carried >= 0 ? `Aim at the right spot for corner ${this.carried + 1}, then drop it.` : r.nextStep(this.camera));
-    if (this.measuring && this.from && this.target) lines.push(C.feet(C.distance(this.from, this.target) * r.scale));
-    else if (w >= 0) lines.push(`Wall ${w + 1}: ${C.feet(r.length(w))}, ${Math.round(r.walls[w].resolved() * 100)}% covered`);
-    if (r.closed && !this.measuring) lines.push(`Floor: ${Math.round(r.floorArea() * 10.7639)} sq ft`);
-    $('detail').textContent = problem ? '' : lines.join('\n');
-    const atFirst = this.targetCorner === 0 && r.corners.length >= 3 && !r.closed, atCorner = this.targetCorner >= 0;
-    $('mark').textContent = this.measuring ? 'Mark end' : this.carried >= 0 ? 'Drop corner' : atFirst ? 'Close room' : atCorner ? 'Move corner' : 'Mark corner';
-    $('mark').disabled = !!problem || !this.target || (r.closed && !this.measuring && this.carried < 0 && !atCorner);
-    $('height').textContent = r.heightKnown ? 'Redo height' : 'Set height';
-    $('confirm').textContent = w >= 0 && r.walls[w].confirmed ? 'Unconfirm' : 'Confirm wall';
-    $('confirm').disabled = w < 0;
-    $('aim').textContent = this.ceiling ? 'Aim: ceiling' : 'Aim: floor';
-    $('floorRow').hidden = !(Number.isNaN(r.floorY) && performance.now() - this.started > 10000);
+    const r = this.room, p = this.now = problem ? { title: '', text: problem, main: null, alts: [] }
+      : prompt({ ...this, dir: this.ray.dir, slowFloor: performance.now() - this.started > 10000 });
+    $('title').textContent = p.title;
+    if ($('step').textContent !== p.text) $('step').textContent = p.text;
+    const set = (el, b) => { el.textContent = b.label; el.dataset.action = b.action; el.disabled = !b.enabled; };
+    $('main').hidden = !p.main;
+    if (p.main) set($('main'), p.main);
+    // Rebuilt only when the choices change, so a button is never swapped out mid-tap.
+    const key = p.alts.map(b => b.action + b.label).join();
+    if ($('alts').dataset.key !== key) {
+      $('alts').dataset.key = key;
+      $('alts').replaceChildren(...p.alts.map(b => { const el = document.createElement('button'); set(el, b); return el; }));
+    }
+    $('back').disabled = !r.corners.length;
     drawModel($('live'), { corners: r.corners, height: r.heightOrDefault, heading: this.ray ? Math.atan2(this.ray.dir.x, -this.ray.dir.z) : 0,
       walls: r.walls.map((k, i) => ({ state: k.confirmed ? 2 : k.ready() ? 1 : 0, label: C.feet(r.length(i)) })) });
   }
@@ -307,8 +318,9 @@ function buildProgram(gl) {
 }
 
 let pendingRaw = 0;
-function askLength(raw) {
+function askLength(raw, label) {
   pendingRaw = raw;
+  $('realLabel').textContent = label;
   $('real').value = ''; $('problem').textContent = '';
   $('dialog').hidden = false; $('controls').hidden = true;
   $('real').focus();
@@ -378,18 +390,21 @@ async function start() {
 let aimAtTouch = null;
 const aimNow = () => scan?.ray ? { ray: scan.ray, camera: scan.camera } : null;
 $('controls').addEventListener('pointerdown', () => { aimAtTouch = aimNow(); });
-const act = run => () => {
-  const aim = aimAtTouch || aimNow();
+$('controls').addEventListener('click', e => {
+  const action = e.target.closest('button')?.dataset.action, aim = aimAtTouch || aimNow();
   aimAtTouch = null;
-  if (aim) scan?.actions.push({ run, aim });
-};
-$('mark').onclick = act((s, f) => s.mark(f));
-$('height').onclick = act(s => s.setHeight());
-$('confirm').onclick = act(s => s.confirm());
-$('measure').onclick = act(s => s.startMeasure());
-$('aim').onclick = act(s => s.toggleAim());
-$('undo').onclick = act(s => s.undo());
-$('floor').onclick = act(s => s.useFloor());
+  if (!action || !aim || !scan) return;
+  scan.actions.push({ aim, run: (s, f) => {
+    // The prompt may have moved on since the tap, for example when a wall was finished.
+    const offered = [s.now?.main, ...(s.now?.alts || [])].some(b => b?.action === action);
+    if (!offered) return;
+    const error = s[action](f);
+    if (error) toast(error); else navigator.vibrate?.(30);
+    s.updateTarget();
+    s.publish(null);
+  } });
+});
+$('back').onclick = () => { if (scan?.ray) scan.actions.push({ aim: aimNow(), run: s => { s.back(); s.updateTarget(); s.publish(null); } }); };
 $('finish').onclick = () => scan?.session.end();
 $('cancel').onclick = closeDialog;
 $('dialog').onsubmit = e => {

@@ -85,13 +85,7 @@ test('a blank wall needs two angles', () => {
 test('a wall drawn too close is flagged', () => {
   const r = room([[0, 0.4], [4, 0.4], [4, 3], [0, 3]]), eye = v(2, 0, 2.5);
   for (let x = 0.05; x < 4; x += 0.06) for (let y = -1.38; y < 1.1; y += 0.06) r.observeDepth(eye, v(x, y, 0));
-  assert.match(r.nextStep(eye), /^Wall 1: I can see past/);
-});
-
-test('left and right match the person facing the wall', () => {
-  const r = room(), eye = v(2, 0, 2);
-  for (let k = 0; k < 3; k++) for (let y = -1.39; y < 1.1; y += 0.06) for (let x = 1.4; x < 4; x += 0.1) r.observeDepth(eye, v(x, y, 0));
-  assert.equal(r.nextStep(eye), 'Wall 1: point at its left side, then step sideways for another angle.');
+  assert.ok(r.walls[0].looksTooClose());
 });
 
 test('moving a corner clears only its two walls, tracking updates clear none', () => {
