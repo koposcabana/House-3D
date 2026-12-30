@@ -1,6 +1,6 @@
-import * as C from './core.js?v=2';
-import { prompt, currentWall, wallsToMeasure } from './guide.js?v=2';
-import { drawModel } from './model.js?v=2';
+import * as C from './core.js?v=3';
+import { prompt, currentWall, wallsToMeasure } from './guide.js?v=3';
+import { drawModel } from './model.js?v=3';
 
 const $ = id => document.getElementById(id);
 const GREEN = [0.25, 0.9, 0.45, 1], AMBER = [1, 0.75, 0.2, 1], WHITE = [1, 1, 1, 0.95], FAINT = [1, 1, 1, 0.45], BLUE = [0.35, 0.7, 1, 1];
@@ -243,7 +243,7 @@ class Scan {
     mesh.begin(m, aspect);
     const active = currentWall(r);
     r.walls.forEach((w, i) => {
-      if (i === active) {
+      if (i === active && !w.ready() && !w.enough) {
         for (let v = 0; v < w.rows; v++) for (let u = 0; u < w.cols; u++) {
           const kind = w.cell(u, v), fill = kind === 'unseen' ? RED_FILL : kind === 'oneAngle' ? AMBER_FILL : null;
           if (fill) mesh.quad([[u, v], [u + 1, v], [u + 1, v + 1], [u, v + 1]].map(([a, b]) => r.wallPoint(i, a / w.cols, b / w.rows)), fill);
@@ -398,6 +398,7 @@ $('controls').addEventListener('click', e => {
     // The prompt may have moved on since the tap, for example when a wall was finished.
     const offered = [s.now?.main, ...(s.now?.alts || [])].some(b => b?.action === action);
     if (!offered) return;
+    $('toast').hidden = true;
     const error = s[action](f);
     if (error) toast(error); else navigator.vibrate?.(30);
     s.updateTarget();
