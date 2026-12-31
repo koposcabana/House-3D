@@ -1,4 +1,4 @@
-import { feet, ceilingProblem } from './core.js?v=5';
+import { feet, ceilingProblem } from './core.js?v=6';
 
 const STEPS = ['Find the floor', 'First corner', 'Ceiling height', 'Other corners', 'Check the walls', 'Real size'];
 const at = (step, text, main, alts = []) => ({ step, title: `Step ${step} of ${STEPS.length}: ${STEPS[step - 1]}`, text, main, alts });
@@ -23,7 +23,7 @@ export function wallsToMeasure(room) {
 
 /**
  * The single thing to do now. s has room, camera, dir (where the phone faces), target, targetCorner,
- * ceiling, ceilingNow, found (when the model sees the corner: 'near', 'tap' once the cross locks on, 'held' while it marks by itself), measuring, from, fixing (corner numbers left to redo), slowFloor, scaleSkipped, checkSkipped.
+ * ceiling, ceilingNow, found (when the model sees the corner: 'near', 'tap' once the cross locks on, 'held' while it marks by itself), choices (numbers of the corners to pick from), moving, measuring, from, fixing (corner numbers left to redo), slowFloor, scaleSkipped, checkSkipped.
  */
 export function prompt(s) {
   const r = s.room, n = r.corners.length, aimed = !!s.target;
@@ -31,15 +31,24 @@ export function prompt(s) {
     return at(1, 'Point the phone at the floor and move it slowly from side to side.', null, s.slowFloor ? [button('useFloor', 'Use this spot as the floor')] : []);
   }
   const spotted = s.found === 'held' ? 'Corner found. Hold still.' : s.found === 'tap' ? 'Locked onto the corner. Tap to mark it.' : s.found === 'near' ? 'I see a corner. Move the cross onto the green ring.' : null;
+  if (s.moving) {
+    const p = s.moving.pivot;
+    return { title: 'Lining up the outline', text: `Drag to slide it. Twist two fingers to turn it, or pinch to resize it${p === null ? '' : `, around corner ${p + 1}`}.`, main: null, alts: [] };
+  }
+  const many = s.choices?.length || 0, which = many > 1 ? `I see ${many} corners. Tap the number of the right one.` : 'There is another corner right here. Tap its number to mark it too.';
+  const pick = (step, main, alts) => ({ ...at(step, which, main, alts), picks: s.choices });
+  if (!n && many) return pick(2, button('addCorner', 'None of these. Use the cross', aimed));
   if (!n) return at(2, spotted || 'Stand in the middle of the room. Put the cross on any corner where two walls meet the floor.', button('addCorner', 'Mark corner 1', aimed));
   if (!r.heightKnown) {
     const problem = ceilingProblem(s.ceilingNow);
+    if (many) return pick(3, button('setHeight', 'None of these. Use the cross', !problem));
     return at(3, s.found === 'held' && !problem ? 'Ceiling corner found. Hold still.' : s.found === 'tap' && !problem ? 'Locked onto the ceiling corner. Tap to set it.' : s.found === 'near' ? 'I see the ceiling corner. Move the cross onto the green ring.' : problem || 'Follow the blue line up. Stop where the walls meet the ceiling.', button('setHeight', problem ? 'Set ceiling height' : `Set ceiling at ${feet(s.ceilingNow.height)}`, !problem));
   }
   if (!r.closed) {
     const alts = [button('toggleCeiling', s.ceiling ? 'Aim at the floor instead' : 'Corner hidden? Use the ceiling')], next = n + 1;
     if (n >= 3) alts.unshift(button('close', 'That was the last corner'));
     if (n >= 3 && s.targetCorner === 0) return at(4, 'You are back at corner 1.', button('close', 'Close the room'), alts.slice(1));
+    if (many) return pick(4, button('addCorner', 'None of these. Use the cross', aimed && s.targetCorner < 0), alts);
     if (s.targetCorner >= 0) return at(4, `Corner ${s.targetCorner + 1} is marked. Turn right or left along the wall to the next corner.`, button('addCorner', `Mark corner ${next}`, false), alts);
     if (spotted) return at(4, spotted, button('addCorner', `Mark corner ${next}`, aimed), alts);
     const where = s.ceiling ? 'where the walls meet the ceiling' : 'where the walls meet the floor';
@@ -50,6 +59,7 @@ export function prompt(s) {
   const i = currentWall(r);
   if (i >= 0) {
     const w = r.walls[i], name = `Wall ${i + 1} of ${r.walls.length}`;
+    if (s.fixing.length && many) return { ...pick(5, button('fixCorner', 'None of these. Use the cross', aimed), [button('keepCorner', 'This corner is fine')]), text: `${name}: tap the number that belongs at corner ${s.fixing[0] + 1}.` };
     if (s.fixing.length) {
       return at(5, `${name}: put the cross on the right spot for corner ${s.fixing[0] + 1}.`, button('fixCorner', `Move corner ${s.fixing[0] + 1} here`, aimed), [button('keepCorner', 'This corner is fine')]);
     }
@@ -63,7 +73,7 @@ export function prompt(s) {
         null, [button('enough', 'Skip this part')]);
     }
     if (w.looksTooClose()) return at(5, `${name}: I can see past this outline. Is it a wide opening?`, button('confirmWall', 'Yes, it is an opening'), [button('fixWall', 'No, fix the corners')]);
-    return at(5, `${name}: do the lines sit on the edges of this wall?`, button('confirmWall', 'Yes, they match'), [button('fixWall', 'No, fix the corners')]);
+    return at(5, `${name}: do the lines sit on the edges of this wall? If they are off, drag, twist or pinch to line them up.`, button('confirmWall', 'Yes, they match'), [button('fixWall', 'No, fix the corners')]);
   }
 
   if (s.measuring) {

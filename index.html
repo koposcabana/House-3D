@@ -29,6 +29,12 @@ th, td { text-align: left; padding: 8px 4px; border-bottom: 1px solid var(--line
 #gl { position: fixed; inset: 0; width: 100%; height: 100%; display: none; }
 #overlay { position: fixed; z-index: 1; inset: 0; pointer-events: none; padding: max(10px, env(safe-area-inset-top)) 12px max(10px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; justify-content: space-between; }
 #overlay button, #overlay input, #dialog { pointer-events: auto; }
+#pad { position: absolute; inset: 0; pointer-events: auto; touch-action: none; }
+#tags { position: absolute; inset: 0; }
+#tags span { position: absolute; left: 0; top: 0; width: 26px; height: 26px; margin: -13px; border-radius: 50%; background: #40e673; color: #11161c; font-weight: 700; text-align: center; line-height: 26px; }
+#controls, #overlay > div:nth-child(3) { position: relative; pointer-events: none; }
+#picks { display: flex; gap: 8px; margin-bottom: 8px; }
+#picks button { flex: 1; min-height: 60px; background: #40e673; color: #11161c; font-size: 24px; font-weight: 700; }
 #prompt { background: var(--panel); border-radius: 12px; padding: 10px 14px; }
 #step { font-size: 18px; line-height: 1.3; }
 #title { font-size: 14px; color: var(--soft); }
@@ -75,12 +81,15 @@ input[type=radio] { min-height: 0; width: 20px; height: 20px; flex: none; accent
 </main>
 
 <div id="overlay" hidden>
+  <div id="pad"></div>
+  <div id="tags" aria-hidden="true"></div>
   <div>
     <div id="prompt"><div id="title"></div><div id="step" aria-live="polite">Starting the camera.</div></div>
     <div id="toast" role="status" hidden></div>
   </div>
   <div id="controls">
     <canvas class="model" id="live"></canvas>
+    <div id="picks" hidden></div>
     <button class="main" id="main" hidden></button>
     <div id="alts"></div>
     <div class="row small"><button id="back">Back</button><button id="mode"></button><button id="finish">Finish early</button></div>
@@ -93,6 +102,6 @@ input[type=radio] { min-height: 0; width: 20px; height: 20px; flex: none; accent
   </form>
 </div>
 <canvas id="gl"></canvas>
-<script type="module" src="app.js?v=5"></script>
+<script type="module" src="app.js?v=6"></script>
 </body>
 </html>

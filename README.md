@@ -6,9 +6,13 @@ The site is static, with no build step and no server code. Host `index.html`, th
 
 After changing a script, raise the `?v=` number on every import so phones do not mix old and new files.
 
+## Lining up
+
+Phone tracking drifts. Dragging slides the outline, twisting two fingers turns it and pinching resizes it, around the marked corner nearest the cross (`gesture.js`). Back undoes the last move.
+
 ## Corner detection
 
-`eye.js` takes a small picture from the AR camera about twice a second and passes it to `worker.js`. That runs a vision model on the phone, which labels wall, floor and ceiling, and `corner.js` finds where their edges meet. Pictures never leave the phone. The first visit downloads about 39 MB. If the model or the camera picture is not available, the scan still works by aiming and tapping. Sources and licenses are in `ai/README.md`.
+`eye.js` takes a small picture from the AR camera about twice a second and passes it to `worker.js`. That runs a vision model on the phone, which labels wall, floor and ceiling, and `corner.js` finds where their edges meet. When several corners are close to the cross, the person picks one by number. Pictures never leave the phone. The first visit downloads about 39 MB. If the model or the camera picture is not available, the scan still works by aiming and tapping. Sources and licenses are in `ai/README.md`.
 
 Scans stay in the phone's browser unless the user shares them.
 

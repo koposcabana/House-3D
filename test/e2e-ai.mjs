@@ -62,5 +62,72 @@ async function modes() {
   assert.deepEqual(page.errors, []);
   return ['modes', r.ai];
 }
-try { for (const x of await Promise.all([modes(), scan('upright', browser), scan('upside down', browser)])) console.log(JSON.stringify(x)); console.log('aim-only scan passed'); }
+// A pipe boxed into the corner makes three small corners. The person picks each by number.
+async function jog() {
+  const page = await open(browser, url, { camera: 'upright' });
+  await page.waitForFunction(() => /is ready/.test(document.getElementById('ai').textContent), null, { timeout: 15000 });
+  const J = 0.35, { FLOOR } = await page.evaluate(j => { fake.sofa = false; fake.jog = j; return fake; }, J), main = () => text(page, '#main');
+  const wait = (re, why) => page.waitForFunction(r => new RegExp(r).test(document.getElementById('step').textContent), re, { timeout: 8000 }).catch(async () => assert.fail(`${why}: ${await text(page, '#step')}`));
+  await aim(page, { x: J, y: FLOOR, z: J });
+  await wait('I see 3 corners', 'offers all three');
+  await pause(2000);
+  assert.match(await main(), /None of these/, 'never marks by itself when there is a choice');
+  if (process.argv[2]) await page.screenshot({ path: `${process.argv[2]}/ai-pick.png` });
+  // Left to right as seen from the middle of the room: (0, J), (J, J), (J, 0).
+  const tags = await page.evaluate(() => [...document.querySelectorAll('#tags span:not([hidden])')].map(e => { const b = e.getBoundingClientRect(); return { n: e.textContent, x: b.x + b.width / 2, y: b.y + b.height / 2 }; }).sort((a, b) => a.x - b.x));
+  assert.equal(tags.length, 3);
+  await page.click(`#picks button:text-is("${tags[0].n}")`); await settle(page);
+  assert.match(await text(page, '#title'), /Step 3/);
+  await page.click('#mode'); await page.click('#mode'); // manual, for the ceiling
+  await aim(page, { x: 0, y: 1.1 * 0.96, z: J }); await page.click('#main'); await settle(page);
+  await page.click('#mode'); // automatic again
+  await aim(page, { x: J, y: FLOOR, z: J });
+  await wait('I see \\d corners', 'offers the rest');
+  // This time tap the number in the view itself.
+  const next = await page.evaluate(() => [...document.querySelectorAll('#tags span:not([hidden])')].map(e => { const b = e.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; }).sort((a, b) => a.x - b.x));
+  await page.mouse.click(next.at(-2).x, next.at(-2).y); await settle(page);
+  assert.equal(await main(), 'Mark corner 3');
+  await page.click('#finish'); await page.waitForSelector('#result:not([hidden])');
+  const r = await page.evaluate(() => JSON.parse(localStorage.getItem('room-scan-last')));
+  assert.ok(Math.abs(r.walls[0].length - J) < 0.04, `wall ${r.walls[0].length} should be ${J}`);
+  assert.deepEqual(page.errors, []);
+  return ['jog', r.walls[0].length, r.ai.marks.map(k => k.what)];
+}
+
+// The outline is off; dragging, twisting and pinching line it up, and Undo puts it back.
+async function align() {
+  const page = await open(browser, url, {});
+  const { W, D, FLOOR, CEIL } = await page.evaluate(() => { fake.sofa = false; return fake; });
+  const at = (x, z, y = FLOOR) => ({ x, y, z }), tap = async () => { await page.click('#main'); await settle(page); };
+  await aim(page, at(0, 0)); await tap(); await aim(page, at(0, 0, CEIL)); await tap();
+  for (const c of [[W, 0], [W, D], [0, D]]) { await aim(page, at(...c)); await tap(); }
+  await aim(page, at(0, 0)); await tap();
+  const read = () => page.evaluate(() => new Promise(r => setTimeout(() => r(JSON.parse(localStorage.getItem('room-scan-last'))), 2100)));
+  const before = await read();
+  // Fingers either side of the cross, on corner 1.
+  const touch = (type, id, x, y) => page.evaluate(([t, i, a, b]) => document.getElementById('pad').dispatchEvent(new PointerEvent(t, { pointerId: i, clientX: a, clientY: b, bubbles: true })), [type, id, x, y]);
+  const two = async (type, angle, span) => { for (const [id, s] of [[11, 1], [12, -1]]) await touch(type, id, 206 + s * span * Math.cos(angle), 400 + s * span * Math.sin(angle)); };
+  await two('pointerdown', 0, 80);
+  for (let i = 1; i <= 10; i++) await two('pointermove', i * 0.04, 80);
+  await settle(page);
+  assert.match(await text(page, '#title'), /Lining up/);
+  if (process.argv[2]) await page.screenshot({ path: `${process.argv[2]}/ai-align.png` });
+  for (let i = 1; i <= 10; i++) await two('pointermove', 0.4, 80 + i * 4);
+  await two('pointerup', 0.4, 120); await settle(page);
+  assert.equal(await text(page, '#back'), 'Undo move');
+  const after = await read(), m = after.realigned[0];
+  assert.ok(m.turned > 12 && m.turned < 24 && m.grown > 1.2 && m.grown < 1.5, JSON.stringify(m));
+  assert.ok(Math.abs(after.walls[0].length / before.walls[0].length - m.grown) < 0.01);
+  assert.ok(Math.abs(Math.atan2(after.corners[1][1], after.corners[1][0]) * 180 / Math.PI - m.turned) < 0.5, 'clockwise seen from above');
+  await page.click('#back'); await settle(page);
+  assert.equal(await text(page, '#back'), 'Back');
+  const undone = await read();
+  assert.deepEqual([undone.corners, undone.height, undone.realigned], [before.corners, before.height, []]);
+  await page.mouse.move(206, 400); await page.mouse.down(); await page.mouse.move(260, 400, { steps: 6 }); await page.mouse.up(); await settle(page);
+  const slid = (await read()).realigned[0];
+  assert.ok(slid.slid > 0.1 && slid.turned === 0 && slid.grown === 1, JSON.stringify(slid));
+  assert.deepEqual(page.errors, []);
+  return ['align', m, slid];
+}
+try { for (const x of await Promise.all([jog(), align(), modes(), scan('upright', browser), scan('upside down', browser)])) console.log(JSON.stringify(x)); console.log('aim-only scan passed'); }
 finally { await browser.close(); server.close(); }

@@ -18,6 +18,10 @@ export function install(options = {}) {
     wall((FLOOR - o.y) / d.y, 'up', inside); wall((CEIL - o.y) / d.y, 'down', inside);
     wall(-o.x / d.x, 'side', inside); wall((W - o.x) / d.x, 'side', inside); wall(-o.z / d.z, 'side', inside); wall((D - o.z) / d.z, 'side', inside);
     if (state.sofa) wall((0.8 - o.z) / d.z, 'side', p => p.x > 1 && p.x < 2.5 && p.y < FLOOR + 0.8 && p.y > FLOOR); // sofa in front of wall z = 0
+    if (state.jog) { // a boxed-in pipe in the corner by the origin
+      const j = state.jog, box = p => p.x < j + e && p.z < j + e && p.y > FLOOR - e && p.y < CEIL + e && p.x > -e && p.z > -e;
+      wall((j - o.x) / d.x, 'side', box); wall((j - o.z) / d.z, 'side', box);
+    }
     return best;
   };
   const session = new (class extends EventTarget {

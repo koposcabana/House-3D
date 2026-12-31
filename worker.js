@@ -1,6 +1,6 @@
 // Runs the wall, floor and ceiling model away from the page, so the camera view stays smooth.
 import * as ort from './ai/ort.wasm.min.mjs';
-import { findCorner, upright } from './corner.js?v=5';
+import { findCorners, upright } from './corner.js?v=6';
 
 const N = 512, MEAN = [0.485, 0.456, 0.406], STD = [0.229, 0.224, 0.225];
 const FILES = [['ai/ort-wasm-simd-threaded.wasm', 14848852], ['ai/rooms.onnx', 24140000]];
@@ -45,7 +45,7 @@ async function run(rgba) {
 onmessage = async ({ data: { id, pixels, kind, aspect, up } }) => {
   try {
     const t = performance.now(), map = await run(new Uint8Array(pixels));
-    postMessage({ id, corner: findCorner(map, N, kind, aspect), upright: upright(map, up), ms: performance.now() - t });
+    postMessage({ id, corners: findCorners(map, N, kind, aspect), upright: upright(map, up), ms: performance.now() - t });
   } catch (e) { postMessage({ id, error: e.message }); }
 };
 load().catch(e => postMessage({ failed: e.message }));

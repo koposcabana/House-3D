@@ -37,25 +37,32 @@ function fit(b, from, to) {
 }
 
 /**
- * The corner nearest the middle of the picture: a place where the wall's edge changes direction.
- * Returns { x, y } from 0 to 1 with the top left as origin, or null. aspect is picture width / height.
+ * Places where the wall's edge changes direction, best first, at most 5. Each is { x, y, bend, score } with x and y
+ * from 0 to 1 and the top left as origin. aspect is picture width / height. Long stretches of edge are the most
+ * reliable, but small jogs in a wall only have short ones, so several lengths are tried.
  */
-export function findCorner(map, n, kind, aspect = 1) {
-  const b = boundary(map, n, kind), half = Math.round(n * 0.2), edge = Math.round(n * 0.12);
-  let best = null;
-  for (let x = edge; x <= n - edge; x += 4) {
-    const l = fit(b, Math.max(0, x - half), x), r = fit(b, x, Math.min(n, x + half));
-    if (!l || !r || l.error > n * 0.012 || r.error > n * 0.012) continue;
-    const bend = Math.abs(Math.atan(l.m / aspect) - Math.atan(r.m / aspect)) * 180 / Math.PI;
-    if (bend < 12) continue;
-    const cx = (r.c - l.c) / (l.m - r.m), cy = l.m * cx + l.c;
-    if (Math.abs(cx - x) > n * 0.03 || cy < 0 || cy >= n) continue;
-    const near = b.slice(Math.max(0, Math.round(cx) - 6), Math.round(cx) + 7).filter(y => y >= 0);
-    if (!near.length || Math.min(...near.map(y => Math.abs(y - cy))) > n * 0.03) continue;
-    const score = (l.error + r.error) / n * 20 + Math.hypot(cx / n - 0.5, cy / n - 0.5) - bend / 300;
-    if (!best || score < best.score) best = { x: cx / n, y: cy / n, bend, score };
-  }
-  return best;
+export function findCorners(map, n, kind, aspect = 1) {
+  const b = boundary(map, n, kind), all = [];
+  [0.2, 0.1, 0.055].forEach((share, short) => {
+    const half = Math.round(n * share), edge = Math.round(n * Math.min(0.12, share)), tight = n * [0.012, 0.007, 0.004][short];
+    for (let x = edge; x <= n - edge; x += short ? 2 : 4) {
+      const l = fit(b, Math.max(0, x - half), x), r = fit(b, x, Math.min(n, x + half));
+      if (!l || !r || l.error > tight || r.error > tight) continue;
+      const bend = Math.abs(Math.atan(l.m / aspect) - Math.atan(r.m / aspect)) * 180 / Math.PI;
+      if (bend < [12, 22, 35][short]) continue;
+      const cx = (r.c - l.c) / (l.m - r.m), cy = l.m * cx + l.c;
+      if (Math.abs(cx - x) > n * [0.03, 0.02, 0.012][short] || cy < 0 || cy >= n) continue;
+      const near = b.slice(Math.max(0, Math.round(cx) - 6), Math.round(cx) + 7).filter(y => y >= 0);
+      if (!near.length || Math.min(...near.map(y => Math.abs(y - cy))) > n * 0.03) continue;
+      const score = (l.error + r.error) / n * 20 + Math.hypot(cx / n - 0.5, cy / n - 0.5) - bend / 300 + short * 0.15;
+      all.push({ x: cx / n, y: cy / n, bend, score, short });
+    }
+  });
+  const out = [];
+  for (const c of all.sort((p, q) => p.score - q.score)) if (out.every(o => Math.hypot(o.x - c.x, o.y - c.y) > 0.045)) out.push(c);
+  // Curtains, plants and clutter make a wavy edge with bends everywhere. Then only the long, clear bends count.
+  const small = out.filter(c => c.short);
+  return (small.length > 3 ? out.filter(c => !c.short) : out).slice(0, 5);
 }
 
 /**
@@ -73,19 +80,39 @@ export function upright(map, up) {
   return Math.abs(below) < 0.1 ? 0 : below > 0 === up < 0 ? 1 : -1;
 }
 
-/** Trusts a sighting only once two of the last three agree on where it is. Points are { x, y, z } in meters. */
-export class Lock {
-  constructor(within = 0.12) { this.within = within; this.clear(); }
-  clear() { this.recent = []; this.point = null; this.misses = 0; }
-  add(p) {
-    this.recent.push(p);
-    if (this.recent.length > 3) this.recent.shift();
-    const gap = q => Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z);
-    const same = p && this.recent.filter(q => q && gap(q) < this.within);
-    if (same?.length >= 2) {
-      const mean = k => same.reduce((s, q) => s + q[k], 0) / same.length;
-      this.point = { x: mean('x'), y: mean('y'), z: mean('z') };
-      this.misses = 0;
-    } else if (++this.misses >= 4) this.point = null;
+/**
+ * Follows every corner seen in the room. One counts only once two of the last three looks agree on where it is.
+ * Points are { x, y, z } in meters. Each keeps its number, from 1 to 9, for as long as it is seen.
+ */
+export class Sightings {
+  constructor() { this.clear(); }
+  clear() { this.tracks = []; }
+  /** The corners to trust, by number. */
+  get points() { return this.tracks.filter(t => t.number).sort((a, b) => a.number - b.number); }
+
+  /** Adds everything found in one look. camera is where the picture was taken: far corners are less exact. */
+  add(points, camera) {
+    const gap = (p, q) => Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z), pairs = [];
+    points.forEach((p, i) => this.tracks.forEach(t => {
+      const d = gap(p, t);
+      if (d < Math.max(0.07, gap(p, camera) * 0.035)) pairs.push({ d, i, t });
+    }));
+    const used = new Set(), hit = new Set();
+    for (const { i, t } of pairs.sort((a, b) => a.d - b.d)) {
+      if (used.has(i) || hit.has(t)) continue;
+      used.add(i); hit.add(t);
+      t.recent.push(points[i]);
+      if (t.recent.length > 4) t.recent.shift();
+      for (const k of ['x', 'y', 'z']) t[k] = t.recent.reduce((s, q) => s + q[k], 0) / t.recent.length;
+      t.seen = [...t.seen, 1].slice(-3);
+    }
+    for (const t of this.tracks) if (!hit.has(t)) t.seen = [...t.seen, 0].slice(-3);
+    for (const t of this.tracks) t.misses = hit.has(t) ? 0 : t.misses + 1;
+    this.tracks = this.tracks.filter(t => t.misses < (t.number ? 4 : 2));
+    points.forEach((p, i) => { if (!used.has(i)) this.tracks.push({ ...p, recent: [p], seen: [1], misses: 0, number: 0 }); });
+    for (const t of this.tracks) {
+      if (t.number || t.seen.reduce((s, k) => s + k, 0) < 2) continue;
+      for (let k = 1; k <= 9 && !t.number; k++) if (!this.tracks.some(o => o.number === k)) t.number = k;
+    }
   }
 }

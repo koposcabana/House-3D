@@ -1,4 +1,4 @@
-// Takes small pictures from the AR camera and asks the worker where the corner is.
+// Takes small pictures from the AR camera and asks the worker where the corners are.
 const N = 512;
 
 /** The part of the view to look at: full width, and a 3 by 4 shape around the cross. Returns its height, 0 to 1. */
@@ -8,7 +8,7 @@ export class Eye {
   constructor(onStatus) {
     this.status = 'loading'; this.ms = 0; this.looks = 0; this.flip = false; this.votes = 0; this.id = 0; this.waiting = null;
     const set = (status, progress) => { this.status = status; onStatus(status, progress); };
-    try { this.worker = new Worker(new URL('worker.js?v=5', import.meta.url), { type: 'module' }); } catch { set('failed'); return; }
+    try { this.worker = new Worker(new URL('worker.js?v=6', import.meta.url), { type: 'module' }); } catch { set('failed'); return; }
     this.worker.onerror = () => { this.waiting = null; set('failed'); };
     this.worker.onmessage = ({ data }) => {
       if (data.failed) return set('failed');
@@ -22,8 +22,7 @@ export class Eye {
       // The camera picture may arrive upside down. Three votes for that, with none against, settle it.
       if (data.upright) this.votes = data.upright < 0 ? this.votes + 1 : 0;
       if (this.votes >= 3) { this.flip = !this.flip; this.votes = 0; }
-      const c = data.upright < 0 ? null : data.corner;
-      w.done(c && { x: c.x, y: 0.5 + (c.y - 0.5) * w.crop });
+      w.done(data.upright < 0 ? [] : data.corners.map(c => ({ x: c.x, y: 0.5 + (c.y - 0.5) * w.crop })));
     };
     onStatus('loading', 0);
   }
@@ -60,8 +59,8 @@ export class Eye {
   get idle() { return this.status === 'ready' && !!this.binding && !this.waiting; }
 
   /**
-   * Starts one look. Call inside an AR frame. done gets the corner's place in the view, { x, y } from 0 to 1
-   * from the top left, or null. The caller must bind its own framebuffer again afterwards.
+   * Starts one look. Call inside an AR frame. done gets each corner's place in the view, { x, y } from 0 to 1
+   * from the top left. The caller must bind its own framebuffer again afterwards.
    */
   look(view, aspect, kind, up, done) {
     let texture;
