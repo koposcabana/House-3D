@@ -1,7 +1,21 @@
 // What a traced room has besides its walls: ceiling heights that differ, ridges and folds, half walls, and small
 // things such as outlets. No browser dependencies.
-import { direction, heightAtVertical, hitHorizontal, feet, wallTop } from './core.js?v=19';
+import { direction, heightAtVertical, hitHorizontal, feet, wallTop } from './core.js?v=20';
 
+/** What a side of a room can be, with its color and what it is called in a sentence. */
+export const SIDES = {
+  wall: { color: '#ffffff', the: 'the wall', label: 'Wall' }, stairs: { color: '#ff8ad0', the: 'the bottom step', label: 'Stairs' },
+  'wide opening': { color: '#d9c2ff', the: 'the opening', label: 'Opening to another area' }, railing: { color: '#7fe0d0', the: 'the railing', label: 'Railing' },
+};
+/** The first steps of stairs whose bottom step runs from a to b, left to right seen from the room. Each line is a list of { x, z, h }. */
+export function steps(a, b, count = 4) {
+  const l = Math.hypot(b.x - a.x, b.z - a.z) || 1, ox = (b.z - a.z) / l, oz = -(b.x - a.x) / l, at = (p, deep, h) => ({ x: p.x + ox * deep, z: p.z + oz * deep, h }), sides = [[], []], out = [];
+  for (let i = 0; i <= count; i++) for (const deep of i ? [i - 1, i] : [0]) {
+    const [p, q] = [a, b].map(e => at(e, deep * 0.26, i * 0.18));
+    sides[0].push(p); sides[1].push(q); out.push([p, q]);
+  }
+  return [...sides, ...out];
+}
 export const FIXTURES = { outlet: '#ffe673', 'light switch': '#7ef0c0', thermostat: '#ff9d9d', vent: '#b9c7d4', 'network jack': '#c9a3ff' };
 const far = (a, b) => Math.hypot(a.x - b.x, a.z - b.z), middle = (a, b) => ({ x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 });
 

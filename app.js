@@ -1,14 +1,14 @@
-import * as C from './core.js?v=19';
-import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=19';
-import { drawModel } from './model.js?v=19';
-import { Tilt } from './tilt.js?v=19';
-import { Painter, ring, nameWall } from './draw.js?v=19';
-import { PhotoScan } from './photo.js?v=19';
-import { Survey } from './survey.js?v=19';
-import { Claude, MODELS, saved } from './ask.js?v=19';
-import { Eye } from './eye.js?v=19';
-import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=19';
-import { Gesture, Arc } from './gesture.js?v=19';
+import * as C from './core.js?v=20';
+import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=20';
+import { drawModel } from './model.js?v=20';
+import { Tilt } from './tilt.js?v=20';
+import { Painter, ring, nameWall } from './draw.js?v=20';
+import { PhotoScan } from './photo.js?v=20';
+import { Survey } from './survey.js?v=20';
+import { Claude, MODELS, saved } from './ask.js?v=20';
+import { Eye } from './eye.js?v=20';
+import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=20';
+import { Gesture, Arc } from './gesture.js?v=20';
 
 const $ = id => document.getElementById(id);
 const GREEN = [0.25, 0.9, 0.45, 1], AMBER = [1, 0.75, 0.2, 1], WHITE = [1, 1, 1, 0.95], FAINT = [1, 1, 1, 0.45], BLUE = [0.35, 0.7, 1, 1];
@@ -19,7 +19,7 @@ const REACH = { auto: 7, assist: 12, manual: 0 };
 // Corners this close to the cross are offered as choices when there are several.
 const PICK = { auto: 10, assist: 14, manual: 0 };
 const HOLD = 1500; // Milliseconds the cross must rest on a found corner before it is marked.
-const VERSION = 'web-0.10';
+const VERSION = 'web-0.11';
 const LINE = 0.0035, SAVED = 'room-scan-last';
 
 const tilt = new Tilt();
@@ -681,6 +681,8 @@ function showPrompt(p) {
 let map = null, mapView = null;
 /** Draws the model small, and also large while the full view is open. */
 function showMap(model) {
+  // It moves out of the way of something to drag.
+  if (model.clear) { const l = $('live'), { top, bottom } = l.getBoundingClientRect(), [x, y] = model.clear; l.classList.toggle('left', x > 0.5 && y * innerHeight > top - 60 && y * innerHeight < bottom + 60); } else $('live').classList.remove('left');
   map = model;
   drawModel($('live'), { ...model, walls: model.walls.map((w, i) => i === model.active && w.name ? { ...w, label: w.name } : w) });
   if (!mapView) return;
@@ -778,7 +780,7 @@ function showHouse(r, cell) {
     corners.push(...k.corners);
     if (!k.closed) continue;
     fills.push({ corners: k.corners, color: k.floorColor || '#56616c' });
-    k.corners.forEach((c, i) => { const d = k.corners[(i + 1) % n]; walls.push({ ends: [first + i, first + (i + 1) % n], state: 1, label: r.rooms.length < 4 ? C.feet(Math.hypot(c[0] - d[0], c[1] - d[1])) : '' }); });
+    k.corners.forEach((c, i) => { const d = k.corners[(i + 1) % n]; walls.push({ ends: [first + i, first + (i + 1) % n], state: 1, side: k.sides?.[i], label: r.rooms.length < 4 ? C.feet(Math.hypot(c[0] - d[0], c[1] - d[1])) : '' }); });
   }
   drawModel($('final'), { corners, walls, fills, openings: r.rooms.flatMap(k => k.openings), height: r.rooms[0]?.height ?? C.DEFAULT_HEIGHT });
 }

@@ -1,7 +1,7 @@
-import { wallTop } from './core.js?v=19';
-import { FIXTURES } from './extras.js?v=19';
+import { wallTop } from './core.js?v=20';
+import { FIXTURES, SIDES, steps } from './extras.js?v=20';
 
-const OPENING = { 'half wall': '#ffffff',  door: '#ffa24d', window: '#8fd3ff', 'wide opening': '#d9c2ff', stairs: '#ff8ad0' };
+const OPENING = { 'half wall': '#ffffff',  door: '#ffa24d', window: '#8fd3ff', 'wide opening': '#d9c2ff', stairs: SIDES.stairs.color, railing: SIDES.railing.color };
 
 /**
  * Draws one or more rooms as a small 3D outline. A wall joins a corner to the next one unless it has ends. active is the wall to light up, and tilt goes from 0 (side view) to 1 (from above). openings are
@@ -44,14 +44,17 @@ export function drawModel(canvas, { corners, walls, height, heading = 0, you = n
       g.fillStyle = 'rgba(89, 179, 255, .45)'; g.strokeStyle = '#59b3ff';
       g.beginPath(); [low[i], low[j], ...[...top].reverse()].forEach((p, k) => g[k ? 'lineTo' : 'moveTo'](...at(p))); g.fill();
     }
-    line(low[i], low[j], n === active ? 5 : 2.5); top.slice(1).forEach((p, k) => line(top[k], p, 1)); line(low[i], high[i], 1); line(low[j], high[j], 1);
+    if (w.side && w.side !== 'wall') g.strokeStyle = OPENING[w.side];
+    line(low[i], low[j], n === active ? 5 : 2.5);
+    // Stairs and railings have no wall above them.
+    if (!['stairs', 'railing'].includes(w.side)) top.slice(1).forEach((p, k) => line(top[k], p, 1)); line(low[i], high[i], 1); line(low[j], high[j], 1);
   });
   g.strokeStyle = '#ff8ad0';
   for (const f of folds) line(up(flat(f.from), f.fromHeight), up(flat(f.to), f.toHeight), 2);
   for (const o of openings) {
     const a = flat(o.from), b = flat(o.to), color = OPENING[o.type] || '#fff';
     g.strokeStyle = g.fillStyle = color;
-    if (o.type === 'stairs') { for (const h of [0, 0.18, 0.36, 0.54]) line(up(a, h), up(b, h), 2); continue; }
+    if (o.type === 'stairs') { for (const l of steps({ x: o.from[0], z: o.from[1] }, { x: o.to[0], z: o.to[1] })) l.slice(1).forEach((q, i) => line(up(flat([l[i].x, l[i].z]), l[i].h), up(flat([q.x, q.z]), q.h), 1.5)); continue; }
     g.globalAlpha = 0.35;
     g.beginPath(); [up(a, o.bottom), up(b, o.bottom), up(b, o.top), up(a, o.top)].forEach((p, i, q) => { g[i ? 'lineTo' : 'moveTo'](...at(p)); }); g.closePath(); g.fill();
     g.globalAlpha = 1; g.lineWidth = 2; g.stroke();

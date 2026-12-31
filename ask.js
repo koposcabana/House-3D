@@ -24,6 +24,7 @@ export const SCHEMA = object({
     edge: { type: 'string', enum: ['floor', 'ceiling'], description: 'Which edge wall_left and wall_right are on.' },
     wall_left: maybe(point, 'A second point on the edge of the wall to the left of this corner.'),
     wall_right: maybe(point, 'A second point on the edge of the wall to the right of this corner.'),
+    right_side: { type: 'string', enum: ['wall', 'stairs', 'wide opening', 'railing', 'unclear'], description: 'What the side of the room to the right of this corner is.' },
   }) },
   openings: { type: 'array', items: object({
     type: { type: 'string', enum: ['door', 'wide opening', 'window', 'stairs'] },
@@ -59,6 +60,9 @@ Coordinates are pixels from the top left of the picture.
 
 Corners
 - A corner is an upright line where two walls of this room meet. It can point inward or outward, as at the end of a wall or around a boxed-in pipe or chimney. When several small corners are close together, report each one.
+- Not every side of a room is a wall. A side can also be the bottom step of stairs, a railing, or a wide opening where the room runs on into another area with no wall between. The place where a wall meets such a side, or where the side ends, is a corner too.
+- Stairs going up: this room ends at the front of the bottom step. Its corners are the two ends of that step, where its front meets the floor, and wall_left or wall_right runs along the bottom of its front. Leave out all corners and walls above, beside and behind the steps. Stairs going down: this room ends at the edge of the floor.
+- right_side says what is to the right of the corner, seen from inside this room: wall, stairs, wide opening or railing. A wall with a door, window or opening in the middle of it is still a wall. Use unclear when you cannot tell.
 - Door and window frames, cabinets, counters, furniture, curtains, beams and changes of paint color are not corners. Look past furniture to the real walls.
 - floor is where that line meets the floor itself, not the top of a baseboard. ceiling is where it meets the ceiling itself.
 - When furniture hides the floor point but the wall edges on both sides show where it must be, give that point. Otherwise use null. Use null when the point is outside the picture.
@@ -117,7 +121,7 @@ export class Claude {
   /** Switches to another key. */
   use(key) { this.key = key; this.client = null; }
   /** The library is only downloaded when this mode is used. */
-  load() { return this.loading ||= import('./claude/anthropic.js?v=19').catch(e => { this.loading = null; throw e; }); }
+  load() { return this.loading ||= import('./claude/anthropic.js?v=20').catch(e => { this.loading = null; throw e; }); }
   async describe(picture, signal) {
     const sdk = await this.load().catch(() => { throw new AskError('Claude’s connection code did not load. Check the connection, then send the picture again.', 'resend'); });
     this.client ||= new sdk.default({ apiKey: this.key, dangerouslyAllowBrowser: true, timeout: 90000, maxRetries: 2 });

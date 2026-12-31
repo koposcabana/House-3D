@@ -99,3 +99,13 @@ test('dragging one corner onto another joins them, and guesses follow the shape 
   assert.equal(Survey.replay(s.record()).active.corner(c).z, 3);
   s.undo(); assert.equal(s.active.corner(c).z, 4);
 });
+test('a side can be stairs, a railing or an opening, and that is kept through undo and replay', () => {
+  const s = new Survey(FLOOR), eye = { x: 2, y: 0, z: 2 }, mark = (x, z, from = null, side = null) => { s.decide({ mark: { x, z, eye }, from, side }); return s.active.corners.at(-1).id; };
+  const a = mark(0, 0), b = mark(5, 0, a), c = mark(5, 4, b, 'stairs'), d = mark(0, 4, c, 'wide opening'), kinds = q => q.active.openings.map(o => [o.type, o.leads]);
+  assert.deepEqual(kinds(s), [['stairs', false], ['wide opening', true]]);
+  assert.equal(s.sideOf(b), 'stairs');
+  s.decide({ join: [d, a], side: 'railing' }); assert.equal(kinds(s).length, 3);
+  assert.deepEqual(kinds(Survey.replay(s.record())), kinds(s));
+  s.undo(); s.decide({ kind: { id: b, type: 'wall' } }); assert.deepEqual(kinds(s), [['wide opening', true]]);
+  assert.deepEqual(s.toResult().rooms[0].sides, ['wall', 'wall', 'wide opening', 'wall']);
+});

@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { serve, launch, open, settle, aim, claude } from './page.mjs';
 const { url, server } = await serve({ 'ai/ort.wasm.min.mjs': 'test/fake-ort.js' }), browser = await launch(), KEY = `sk-ant-${'x'.repeat(30)}`;
-const W = 3.84, D = 2.88, FLOOR = -1.344, HOUSE = { height: 2.4, rooms: [{ name: 'living room', poly: [[0, 0], [W, 0], [W, D], [0, D]] }, { name: 'office', poly: [[3.94, 0], [6.6, 0], [6.6, D], [3.94, D]] }],
+const W = 3.84, D = 2.88, FLOOR = -1.344, HOUSE = { height: 2.4, rooms: [{ name: 'living room', poly: [[0, 0], [W, 0], [W, D], [0, D]], sides: ['wall', 'wall', 'stairs', 'wall'] }, { name: 'office', poly: [[3.94, 0], [6.6, 0], [6.6, D], [3.94, D]] }],
   openings: [{ type: 'door', rooms: [0, 1], at: [[[W, 1.2], [W, 2]], [[3.94, 2], [3.94, 1.2]]] }, { type: 'window', rooms: [0], at: [[[1, 0], [2, 0]]] }] };
 const shot = (page, name) => process.argv[2] && page.screenshot({ path: `${process.argv[2]}/photo-${name}.png` });
 const text = (page, id) => page.textContent(id);
@@ -55,8 +55,19 @@ async function run(camera, trouble) {
   await drag({ x: W, z: 0 }, { x: W - 0.3, z: 0.1 }); near({ x: (await read())[1][0], z: (await read())[1][1] }, W - 0.3, 0.1);
   assert.match(await text(page, '#toast'), /Moved the corner/); assert.equal((await read())[0][2], true, 'still joined');
   await page.click('#back'); await settle(page); assert.deepEqual(await read(), c);
-  await page.click('#back'); await settle(page);
+  // Tapping a side that is there asks what it is. The same question comes up for a side being marked.
+  const alt = async t => { await page.click(`#alts button:has-text("${t}")`); await settle(page); };
+  await page.mouse.click(...await onScreen({ x: W - 0.35, z: 0 })); await settle(page);
+  assert.match(await text(page, '#step'), /blue line/); await shot(page, `${camera[0]}-pick`); await alt('Railing');
+  assert.deepEqual(await page.evaluate(() => scanNow.survey.active.openings.filter(o => o.mid).map(o => o.type)), ['railing']);
+  await page.click('#back'); await settle(page); await page.click('#back'); await settle(page);
   assert.equal(await page.evaluate(() => scanNow.survey.active.corners.length), 1);
+  await alt('Mark the next corner myself'); await alt('This side is not a wall'); await alt('Stairs');
+  assert.match(await text(page, '#step'), /bottom step to the right of the yellow line end/);
+  await aim(page, { x: W - 0.6, y: FLOOR, z: 0.35 }); await page.mouse.click(...await onScreen({ x: W, z: 0 })); await settle(page);
+  await shot(page, `${camera[0]}-stairs`); await page.click('#main'); await settle(page);
+  assert.deepEqual(await page.evaluate(() => scanNow.survey.active.openings.filter(o => o.side).map(o => o.type)), ['stairs']);
+  await page.click('#back'); await settle(page);
   let i = 1, away = false, door = false;
   for (let p; (p = await plan()).kind !== 'done'; i++) {
     assert.ok(i < 45, `never finished: ${await text(page, '#step')}`);
@@ -72,7 +83,8 @@ async function run(camera, trouble) {
   assert.equal(JSON.stringify(r).includes('sk-ant'), false, 'the key is never in the results');
   assert.deepEqual(r.rooms.map(k => [k.name, k.closed, k.corners.length]), [['living room', true, 4], ['office', true, 4]]);
   for (const [k, want] of [[0, W * D], [1, 2.66 * D]]) assert.ok(Math.abs(r.rooms[k].floorArea - want) < 0.35, `area ${r.rooms[k].floorArea} should be ${want}`);
-  assert.deepEqual(r.rooms[0].openings.map(o => [o.type, o.leadsTo]).sort(), [['door', 2], ['window', null]]);
+  assert.deepEqual(r.rooms[0].openings.map(o => [o.type, o.leadsTo]).sort(), [['door', 2], ['stairs', null], ['window', null]]);
+  assert.deepEqual(r.rooms[0].sides.filter(k => k !== 'wall'), ['stairs']);
   assert.equal(r.ai.flipped, camera === 'upside down');
   for (const c of calls) assert.ok(c.h.authorization === `Bearer ${KEY}` && c.q.model === 'claude-opus-5-6' && c.jpg[0] === 0xff && c.jpg[1] === 0xd8, JSON.stringify([c.h, c.q.model, c.jpg.length, c.jpg[0]]));
   if (process.argv[2]) (await import('node:fs')).writeFileSync(`${process.argv[2]}/photo-${camera[0]}.jpg`, calls.at(1).jpg);

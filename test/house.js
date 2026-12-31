@@ -44,12 +44,13 @@ export function describe(photo, house, floorY, noise = () => 0) {
     if (!floor && !ceiling) return [];
     const y = floor ? floorY : floorY + house.height;
     const along = to => { for (let t = 1; t > 0.04; t -= 0.05) { const q = mix(c, to, t), p = sees(...q) && at(q[0], y, q[1]); if (p) return p; } return null; };
-    return [{ id: null, floor, ceiling, edge: floor ? 'floor' : 'ceiling', wall_right: along(poly[(i + 1) % poly.length]), wall_left: along(poly[(i + poly.length - 1) % poly.length]) }];
+    return [{ id: null, right_side: room.sides?.[i] || 'wall', floor, ceiling, edge: floor ? 'floor' : 'ceiling', wall_right: along(poly[(i + 1) % poly.length]), wall_left: along(poly[(i + poly.length - 1) % poly.length]) }];
   });
   const openings = house.openings.filter(d => d.rooms.includes(n)).flatMap(d => {
     const [a, b] = d.at[d.rooms.indexOf(n)], y = d.type === 'window' ? floorY + 1 : floorY, left = at(a[0], y, a[1]), right = at(b[0], y, b[1]);
     return (left || right) && sees(...mix(a, b, 0.5)) ? [{ type: d.type, left, right, top: at(...(m => [m[0], floorY + (d.type === 'window' ? 2.1 : 2), m[1]])(mix(a, b, 0.5))), leads_to_room: d.type !== 'window' }] : [];
   });
+  (room.sides || []).forEach((type, i) => { if (type !== 'stairs') return; const a = poly[i], b = poly[(i + 1) % poly.length], left = at(a[0], floorY, a[1]), right = at(b[0], floorY, b[1]); if (left || right) openings.push({ type, left, right, top: null, leads_to_room: false }); });
   // Things for a traced room, each as places [x, height, z].
   const place = p => sees(p[0], p[2]) ? at(p[0], floorY + p[1], p[2]) : null;
   const fixtures = (house.fixtures || []).map(f => ({ type: f.type, at: place(f.at) })).filter(f => f.at), ceiling_lines = (house.folds || []).map(f => ({ start: place(f[0]), end: place(f[1]) }));

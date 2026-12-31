@@ -69,6 +69,7 @@ input[type=radio] { min-height: 0; width: 20px; height: 20px; flex: none; accent
 .swatch { display: inline-block; width: 26px; height: 26px; margin-right: 6px; border-radius: 6px; border: 1px solid var(--line); vertical-align: middle; }
 summary { padding: 14px 0; font-weight: 600; }
 #live { width: 150px; height: 150px; margin: 0 0 8px auto; }
+#live.left { margin: 0 auto 8px 0; }
 #live { pointer-events: auto; background: var(--panel) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2'%3E%3Cpath d='M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7'/%3E%3C/svg%3E") no-repeat right 8px top 8px / 20px; }
 #wallTag { position: absolute; left: 0; top: 0; padding: 4px 14px; border-radius: 20px; background: #59b3ff; color: #11161c; font-size: 20px; font-weight: 700; }
 #map { position: absolute; inset: 0; z-index: 2; pointer-events: auto; display: flex; flex-direction: column; gap: 8px; background: var(--bg); padding: max(44px, env(safe-area-inset-top)) 12px max(10px, env(safe-area-inset-bottom)); }
@@ -163,6 +164,6 @@ summary { padding: 14px 0; font-weight: 600; }
   </form>
 </div>
 <canvas id="gl"></canvas>
-<script type="module" src="app.js?v=19"></script>
+<script type="module" src="app.js?v=20"></script>
 </body>
 </html>
