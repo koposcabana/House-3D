@@ -1,6 +1,6 @@
 // What a traced room has besides its walls: ceiling heights that differ, ridges and folds, half walls, and small
 // things such as outlets. No browser dependencies.
-import { direction, heightAtVertical, hitHorizontal, feet, wallTop } from './core.js?v=21';
+import { direction, heightAtVertical, hitHorizontal, feet, wallTop } from './core.js?v=22';
 
 /** What a side of a room can be, with its color and what it is called in a sentence. */
 export const SIDES = {

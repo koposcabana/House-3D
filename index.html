@@ -96,6 +96,7 @@ summary { padding: 14px 0; font-weight: 600; }
   <fieldset id="kinds">
     <legend>How to scan</legend>
     <label><input type="radio" name="kind" value="trace" checked><span><b>Trace</b>Drag a green circle from corner to corner around one room, and confirm each one. No pictures. You can add doors, windows and outlets afterwards.</span></label>
+    <label><input type="radio" name="kind" value="corners"><span><b>Corners</b>Go around one room clockwise and take a picture of each corner from wherever you see it best. More angles make it more exact.</span></label>
     <label><input type="radio" name="kind" value="photo"><span><b>Photos</b>Take one picture at a time. A light shows where to stand next, room after room.</span></label>
   </fieldset>
   <details id="claudeBox">
@@ -167,6 +168,6 @@ summary { padding: 14px 0; font-weight: 600; }
   </form>
 </div>
 <canvas id="gl"></canvas>
-<script type="module" src="app.js?v=21"></script>
+<script type="module" src="app.js?v=22"></script>
 </body>
 </html>

@@ -37,6 +37,21 @@ export const SCHEMA = object({
   floor_color: maybe({ type: 'string' }, 'Hex color such as #8a6040.'),
 });
 
+/** The questions for one picture of one corner. */
+const SIDE = { type: 'string', enum: ['wall', 'stairs', 'wide opening', 'railing', 'unclear'] }, { corners, ...REST } = SCHEMA.properties;
+export const CORNER = object({ ...REST, corner: maybe(object({
+  floor: maybe(point, 'Where its upright line meets the floor. Null when furniture hides that place or it is outside the picture.'),
+  ceiling: maybe(point, 'Where its upright line meets the ceiling. Null when out of view.'),
+  line: maybe(point, 'Any place on its upright line that you can see clearly, as low as possible.'),
+  left_side: { ...SIDE, description: 'What the side of the room to the left of this corner is.' },
+  right_side: { ...SIDE, description: 'What the side of the room to the right of this corner is.' },
+}), 'The corner the person pointed at, or null when there is none near the middle of the picture.') });
+const ONE = `
+
+This time the person goes around the room and pictures one corner at a time, sometimes from several places.
+- Report only the corner they pointed at, in corner. They aimed the middle of the picture at it, so it is normally the one closest to the middle. A corner listed as known is one they already have. Do not report that one, unless it is clearly what they aimed at.
+- Never work out floor from where furniture stands. Use null and give line instead: the same corner from another place then settles where it is.`;
+
 /** The extra questions for a room that is already traced. */
 export const DETAILS = object({ ...SCHEMA.properties,
   fixtures: { type: 'array', items: object({ type: { type: 'string', enum: ['outlet', 'light switch', 'thermostat', 'vent', 'network jack'] }, at: point }) },
@@ -78,11 +93,11 @@ Openings
 Colors are the main wall color and the main floor color as they would look in plain daylight, without shadows or tint from lamps.`;
 
 /** The request for one picture. known is from Survey.known, and width and height are the picture's size in pixels. */
-export function request({ model, image, width, height, known, details = false }) {
+export function request({ model, image, width, height, known, details = false, one = false }) {
   const list = known.corners.filter(c => c.floor || c.x > 0 && c.x < 1).map(c => c.floor ? `${c.id}: expected near x ${Math.round(c.floor.x * width)}, y ${Math.round(c.floor.y * height)}` : `${c.id}: its upright line is expected near x ${Math.round(c.x * width)}, with its floor point outside the picture`);
   const text = [`This picture is ${width} by ${height} pixels.`, known.room ? `The room so far is called ${known.room}.` : '',
     list.length ? `Corners already known, with where they should be. Expected places can be off by a few percent. Reuse the id when you see the same corner, and report where you actually see it:\n${list.join('\n')}` : 'No known corner is expected in this picture.'].filter(Boolean).join('\n');
-  const body = { model, max_tokens: 12000, system: details ? SYSTEM + MORE : SYSTEM, output_config: { effort: 'medium', format: { type: 'json_schema', schema: details ? DETAILS : SCHEMA } },
+  const body = { model, max_tokens: 12000, system: details ? SYSTEM + MORE : one ? SYSTEM + ONE : SYSTEM, output_config: { effort: 'medium', format: { type: 'json_schema', schema: details ? DETAILS : one ? CORNER : SCHEMA } },
     messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: image } }, { type: 'text', text }] }] };
   // If a safety filter stops the first model by mistake, another one answers instead.
   return model.startsWith('claude-opus') ? { ...body, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } : body;
@@ -97,7 +112,8 @@ export function answer(message, width, height) {
   let a;
   try { a = JSON.parse(message.content.filter(b => b.type === 'text').map(b => b.text).join('')); } catch { throw new AskError('Claude’s answer could not be read. Send the picture again.', 'resend'); }
   const at = p => p && p.x >= 0 && p.x <= width && p.y >= 0 && p.y <= height ? { x: p.x / width, y: p.y / height } : null;
-  return { ...a, corners: a.corners.map(c => ({ ...c, floor: at(c.floor), ceiling: at(c.ceiling), wall_left: at(c.wall_left), wall_right: at(c.wall_right) })).filter(c => c.floor || c.ceiling),
+  const c = a.corner && { ...a.corner, floor: at(a.corner.floor), ceiling: at(a.corner.ceiling), line: at(a.corner.line) };
+  return { ...a, corner: c && (c.floor || c.ceiling || c.line) ? c : null, corners: (a.corners || []).map(c => ({ ...c, floor: at(c.floor), ceiling: at(c.ceiling), wall_left: at(c.wall_left), wall_right: at(c.wall_right) })).filter(c => c.floor || c.ceiling),
     openings: a.openings.map(o => ({ ...o, left: at(o.left), right: at(o.right), top: at(o.top) })).filter(o => o.left || o.right),
     fixtures: (a.fixtures || []).map(f => ({ ...f, at: at(f.at) })).filter(f => f.at), half_walls: (a.half_walls || []).map(w => ({ left: at(w.left), right: at(w.right), top: at(w.top) })).filter(w => w.left || w.right),
     ceiling_lines: (a.ceiling_lines || []).map(l => ({ start: at(l.start), end: at(l.end) })).filter(l => l.start || l.end) };
@@ -121,7 +137,7 @@ export class Claude {
   /** Switches to another key. */
   use(key) { this.key = key; this.client = null; }
   /** The library is only downloaded when this mode is used. */
-  load() { return this.loading ||= import('./claude/anthropic.js?v=21').catch(e => { this.loading = null; throw e; }); }
+  load() { return this.loading ||= import('./claude/anthropic.js?v=22').catch(e => { this.loading = null; throw e; }); }
   async describe(picture, signal) {
     const sdk = await this.load().catch(() => { throw new AskError('Claude’s connection code did not load. Check the connection, then send the picture again.', 'resend'); });
     this.client ||= new sdk.default({ apiKey: this.key, dangerouslyAllowBrowser: true, timeout: 90000, maxRetries: 2 });

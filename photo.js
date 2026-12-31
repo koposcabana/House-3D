@@ -1,10 +1,10 @@
 // Photo mode: one picture at a time. Claude finds the corners, and a light shows where to take the next picture.
-import * as C from './core.js?v=21';
-import { Survey, markNext } from './survey.js?v=21';
-import { FIXTURES, SIDES, steps, topEdge, topAt, say, lookAt, halfWallEnd, counts, footprint, thickness, usualThickness } from './extras.js?v=21';
-import { Painter, ring, nameWall } from './draw.js?v=21';
-import { turnTo, lostText } from './guide.js?v=21';
-import { FLOOR, CEILING } from './corner.js?v=21';
+import * as C from './core.js?v=22';
+import { Survey, markNext } from './survey.js?v=22';
+import { FIXTURES, SIDES, steps, topEdge, topAt, say, lookAt, halfWallEnd, counts, footprint, thickness, usualThickness } from './extras.js?v=22';
+import { Painter, ring, nameWall } from './draw.js?v=22';
+import { turnTo, lostText } from './guide.js?v=22';
+import { FLOOR, CEILING } from './corner.js?v=22';
 
 const GREEN = [0.25, 0.9, 0.45, 1], AMBER = [1, 0.75, 0.2, 1], WHITE = [1, 1, 1, 0.95], FAINT = [1, 1, 1, 0.3], BLUE = [0.35, 0.7, 1, 1], LIGHT = [1, 0.9, 0.45, 1];
 const OPENING = { door: [1, 0.64, 0.3, 1], window: [0.56, 0.83, 1, 1], 'wide opening': [0.85, 0.76, 1, 1], stairs: [1, 0.54, 0.82, 1], railing: [0.5, 0.88, 0.82, 1] }, TINT = [0.35, 0.7, 1, 0.16], PINK = [1, 0.54, 0.82, 1];
@@ -58,6 +58,14 @@ export function photoPrompt(s) {
     const title = s.hand ? 'Trace: the ceiling' : 'Mark the ceiling', type = button('typeHeight', 'Type the ceiling height'), alts = [type, button('skipHeight', 'Skip the ceiling height'), ...(s.hand ? [] : [button('take', 'Take a picture instead')])];
     if (s.blind) return { title, text: s.blind === 'tilt' ? 'The phone lost its place, but it can still measure. Stay where you are, and put the cross where the walls meet the ceiling.' : 'The phone lost its place. Type the height, or point at the floor for a moment.', main: button('mark', 'Next: the cross is on the ceiling', s.blind === 'tilt'), alts };
     return { title, text: `${p.text} Follow the yellow line up. Drag the green circle up or down until it sits where the walls meet the ceiling.${s.markerAt ? '' : ' Tilt up to see it.'}`.trim(), main: button('mark', 'Next: the green circle is right'), alts: [button('toCross', 'Move the circle to the cross'), ...alts] };
+  }
+  if (p.mark && s.views) {
+    // One corner at a time, from as many places as the person likes.
+    const v = s.views, first = p.mark === 'first', close = p.join && !s.marker?.closes ? [button('join', 'Close the room from here')] : [], more = button('take', 'Take another angle'), title = first ? 'Corners: first corner' : 'Corners: next corner, clockwise';
+    const kind = first ? [] : [button('chooseSide', s.side === 'wall' ? 'This side is not a wall' : `This side is not ${{ stairs: 'stairs', railing: 'a railing' }[s.side] || 'an opening'}`)], busy = v.pending ? ` Claude is still looking at ${v.pending} picture${v.pending > 1 ? 's' : ''}.` : '';
+    if (s.marker) return { title, text: `${s.marker.closes ? 'This is where you started.' : v.text} ${s.markerAt ? 'Check the green circle, and drag it if it is off.' : markerTurn(s)}${busy}`, main: button('mark', s.marker.closes ? 'Next: close the room' : 'Next: the green circle is right'), alts: [more, ...kind, ...close] };
+    if (v.count || v.pending) return { title, text: v.pending ? `Claude is looking for the corner. You can take another angle now.` : v.text, main: more, alts: [button('byCircle', 'Place it by hand instead'), ...kind, ...close] };
+    return { title, text: first ? 'Go to where you see one corner of the room best, with the floor in view. Put the cross on the corner and take a picture.' : `Find where ${SIDES[s.side].the} to the right of the yellow line ends. Go to where you see that corner best, put the cross on it and take a picture.`, main: take, alts: [button('byCircle', 'Place it by hand instead'), ...kind, ...close] };
   }
   if (p.mark) {
     const back = s.hand ? [] : [button('take', 'Take a picture instead')];
@@ -114,7 +122,7 @@ export class PhotoScan {
     this.space.addEventListener?.('reset', () => { if (this.hasResult) this.toast('The phone lost its place, so the outline may have shifted. The next pictures should line it up again.'); });
     this.hits = await this.session.requestHitTestSource({ space: await this.session.requestReferenceSpace('viewer') });
     this.session.requestAnimationFrame((t, f) => this.frame(t, f));
-    if (!this.hand) this.claude.load().catch(() => {});
+    if (!this.hand || this.one) this.claude.load().catch(() => {});
   }
 
   frame(time, f) {
@@ -287,7 +295,7 @@ export class PhotoScan {
 
   /** Keeps a guess of where the next corner is. What the on-phone model sees near the cross beats working it out. */
   guess(view, aspect, time) {
-    if (!this.marking) { if (!this.grab) this.marker = null; return; }
+    if (!this.marking) { if (!this.grab && !this.steady) this.marker = null; return; }
     const p = this.plan, s = this.survey;
     if (this.guessed !== p) {
       this.guessed = p; this.marker = null; this.hopes = []; this.side = s.sideOf(p.corner);
@@ -357,7 +365,7 @@ export class PhotoScan {
     const at = this.marker || C.hitHorizontal(ray, s.floorY, 12);
     if (!at) return 'Point at the floor, right at the corner.';
     if (c && flat(at, c) < 0.03) return 'That is the yellow corner. Mark the one after it.';
-    s.decide({ mark: { x: at.x, z: at.z, eye: camera }, from: p.mark === 'next' ? p.corner : null, side: this.chosenSide });
+    s.decide({ mark: { x: at.x, z: at.z, eye: camera }, from: p.mark === 'next' ? p.corner : null, side: this.chosenSide, ...this.learned?.(at) });
     return null;
   }
 
@@ -381,19 +389,23 @@ export class PhotoScan {
     this.send();
   }
 
+  /** Asks Claude about a picture, and once more when it turns out to be upside down. */
+  async ask(shot, what, stop) {
+    const ask = async () => this.claude.describe({ image: await jpeg(shot), width: shot.width, height: shot.height, ...what }, stop.signal);
+    let seen = await ask();
+    if (seen.upside_down && !stop.signal.aborted) {
+      // The camera picture arrived the wrong way up. Turn this one over, and all later ones.
+      this.eye.flip = !this.eye.flip; shot.spots = {};
+      turnOver(shot);
+      seen = await ask();
+    }
+    return { seen, spots: await shot.spots };
+  }
   async send() {
     const shot = this.last, stop = new AbortController();
     this.waiting = { since: performance.now(), stop }; this.problem = null; this.sent++;
     try {
-      const known = this.survey.known(shot.photo), ask = async () => this.claude.describe({ image: await jpeg(shot), width: shot.width, height: shot.height, known, details: !!this.trace }, stop.signal);
-      let seen = await ask();
-      if (seen.upside_down && !stop.signal.aborted) {
-        // The camera picture arrived the wrong way up. Turn this one over, and all later ones.
-        this.eye.flip = !this.eye.flip; shot.spots = {};
-        turnOver(shot);
-        seen = await ask();
-      }
-      const spots = await shot.spots;
+      const { seen, spots } = await this.ask(shot, { known: this.survey.known(shot.photo), details: !!this.trace }, stop);
       if (stop.signal.aborted) return;
       const corners = count(this.survey), before = this.survey.active.openings.length, asked = this.survey.waiting.length;
       this.survey.addPhoto(shot.photo, seen, spots);
@@ -569,9 +581,9 @@ export class PhotoScan {
   publish() {
     if (!this.ray) return;
     const s = this.survey, now = this.now = photoPrompt({ survey: s, plan: this.plan, camera: this.camera, dir: this.ray.dir, shots: s?.photos.length || 0, steadying: !!this.steady,
-      busy: this.waiting ? Math.floor((performance.now() - this.waiting.since) / 1000) : null, problem: this.problem, tracing: this.tracing, moving: this.moving, lining: this.lining, blind: this.blind, hand: this.hand ? this.about() : null, onFloor: !!(s && C.hitHorizontal(this.ray, s.floorY, 9)), choosing: this.choosing, side: this.side, markerAt: this.markerAt, details: !!this.trace, found: summary(s),
+      busy: this.waiting ? Math.floor((performance.now() - this.waiting.since) / 1000) : null, problem: this.problem, tracing: this.tracing, moving: this.moving, lining: this.lining, blind: this.blind, hand: this.hand ? this.about() : null, views: this.views, onFloor: !!(s && C.hitHorizontal(this.ray, s.floorY, 9)), choosing: this.choosing, side: this.side, markerAt: this.markerAt, details: !!this.trace, found: summary(s),
       hint: s?.waiting[0], marker: this.marking ? this.marker : null, dragging: !!this.grab, aimed: this.marking && this.marker ? true : this.tracing ? !this.tracing.type || !!this.spot() : this.plan?.mark === 'height' || !!(s && C.hitHorizontal(this.ray, s.floorY, 12)), slowFloor: performance.now() - this.started > 10000 });
-    this.show(now, !!(s?.log.length || this.lining || this.choosing || this.tracing || this.waiting || this.problem || this.undoTurn), { turn: s?.active.corners.length > 1, moved: !!this.undoTurn, lineUp: s?.active.corners.length > 0 && !this.blind, square: this.hand ? this.square : null });
+    this.show(now, !!(s?.log.length || this.views?.count || this.views?.pending || this.lining || this.choosing || this.tracing || this.waiting || this.problem || this.undoTurn), { turn: s?.active.corners.length > 1, moved: !!this.undoTurn, lineUp: s?.active.corners.length > 0 && !this.blind, square: this.hand ? this.square : null });
     const p = !this.waiting && !this.tracing && !s?.waiting.length && this.plan?.stand ? this.plan : null;
     const model = houseModel(s, this.scaleFactor), wall = p?.kind === 'wall' && p.wall !== undefined ? `Wall ${p.wall + 1}` : null;
     this.map({ ...model, active: wall ? model.walls.findIndex(w => w.name === wall) : -1, heading: Math.atan2(this.ray.dir.x, -this.ray.dir.z), you: [this.camera.x, this.camera.z], spots: this.pointed().map(k => ({ at: [k.x, k.z], color: k.color })), clear: this.markerAt, light: p && { at: [p.stand.x, p.stand.z], aim: [p.aim.x, p.aim.z] } });

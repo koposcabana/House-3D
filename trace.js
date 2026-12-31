@@ -1,7 +1,7 @@
 // Trace: the person drags a green circle from corner to corner around one room and confirms each one. No pictures.
-import * as C from './core.js?v=21';
-import { Survey, bearing } from './survey.js?v=21';
-import { PhotoScan } from './photo.js?v=21';
+import * as C from './core.js?v=22';
+import { Survey, bearing } from './survey.js?v=22';
+import { PhotoScan } from './photo.js?v=22';
 
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z), toward = (p, angle, d) => ({ x: p.x + Math.sin(angle) * d, z: p.z - Math.cos(angle) * d });
 const quarter = Math.PI / 2;
@@ -91,6 +91,8 @@ export class DragTrace extends PhotoScan {
     return r;
   }
   get scaleFactor() { return this.scale ? this.room.scale : 1; }
+  /** Doors and windows seen on the way. Sides that are not walls are kept apart. */
+  get openings() { return this.survey.active.openings.filter(o => o.mid && !o.side).map(({ type, a, b, low, high }) => ({ type, a: { x: a.x, z: a.z }, b: { x: b.x, z: b.z }, low, high })); }
   about() { const r = this.plan?.kind === 'done' ? this.room : null; return r ? `${r.corners.length} sides, ${Math.round(r.floorArea() * 10.7639)} sq ft.` : ' '; }
   back() {
     // The typed length goes first, because it came last.
@@ -99,8 +101,9 @@ export class DragTrace extends PhotoScan {
   }
   result() {
     const s = this.survey, room = this.room, sides = s.chain().map(c => c.side || 'wall');
-    const r = room.toResult({ version: this.version, mode: 'drag', date: new Date().toISOString(), rightAngles: this.square, heightFrom: this.heightFrom ?? null, sides, log: s.record() });
-    if (room.closed && sides.some(k => k !== 'wall')) r.openings = Survey.fromTrace({ floorY: s.floorY, height: s.active.height, corners: room.corners, eyes: [], sides }).details(r);
+    const r = room.toResult({ version: this.version, mode: 'drag', date: new Date().toISOString(), rightAngles: this.square, heightFrom: this.heightFrom ?? null, sides, name: s.active.name || null, wallColor: s.active.wallColor, floorColor: s.active.floorColor, log: s.record() });
+    const openings = this.openings;
+    if (room.closed && (openings.length || sides.some(k => k !== 'wall'))) r.openings = Survey.fromTrace({ floorY: s.floorY, height: s.active.height, corners: room.corners, eyes: [], sides, openings }).details(r);
     return r;
   }
 }

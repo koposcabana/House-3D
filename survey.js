@@ -1,7 +1,7 @@
 // Builds a house from pictures. Each picture comes with the phone's exact position and a list of what Claude saw in
 // it. This file turns those into rooms and picks the next place to stand. No browser dependencies.
-import { direction, hitHorizontal, heightAtVertical, transform, squareUp } from './core.js?v=21';
-import { SIDES, suggestions, topAt, moved, footprint } from './extras.js?v=21';
+import { direction, hitHorizontal, heightAtVertical, transform, squareUp } from './core.js?v=22';
+import { SIDES, suggestions, topAt, moved, footprint } from './extras.js?v=22';
 
 /** What to do when the person points out the next corner, after a side of this kind. */
 export const markNext = side => `Where does ${SIDES[side].the} to the right of the yellow line end?`;
@@ -30,7 +30,7 @@ const area = poly => poly.reduce((s, a, i) => { const b = poly[(i + 1) % poly.le
 
 /** One room. A corner's next is the corner at the right end of the wall on its right, seen from inside. */
 class Space {
-  constructor(id) { this.id = id; this.name = ''; this.corners = []; this.heights = []; this.openings = []; this.fixed = []; this.extras = []; this.hints = []; this.partials = []; this.sightings = []; this.leadsTo = new Map(); this.wallColor = this.floorColor = null; this.skipped = new Set(); }
+  constructor(id) { this.id = id; this.name = ''; this.corners = []; this.heights = []; this.openings = []; this.fixed = []; this.extras = []; this.hints = []; this.partials = []; this.sightings = []; this.measured = []; this.leadsTo = new Map(); this.wallColor = this.floorColor = null; this.skipped = new Set(); }
   get height() { const h = [...this.heights].sort((a, b) => a - b); return h.length ? h[h.length >> 1] : NaN; }
   corner(id) { return this.corners.find(c => c.id === id); }
   prev(c) { return this.corners.find(k => k.next === c.id); }
@@ -60,7 +60,9 @@ export class Survey {
     r.heights = [height]; this.count = n;
     // Each corner also remembers which traced wall starts there.
     r.corners = corners.map(([x, z], i) => ({ id: `C${i + 1}`, x, z, weight: 9, next: `C${(i + way) % n + 1}`, wall: way === 1 ? i : (i + n - 1) % n, left: true, right: true, leftWay: null, rightWay: null, leftEye: null, rightEye: null, eyes: [...eyes] }));
-    if (this.trace.sides) for (const c of r.corners) Object.assign(c, { side: this.trace.sides[c.wall], sideSet: true });
+    const { sides, openings = [], look = {} } = this.trace;
+    Object.assign(r, look); r.fixed = openings.map(o => ({ ...structuredClone(o), id: `D${++this.count}` }));
+    if (sides) for (const c of r.corners) Object.assign(c, { side: sides[c.wall], sideSet: true });
     this.placeOpenings(r);
   }
   start() { this.rooms = [new Space(1)]; this.active = this.rooms[0]; this.photos = []; this.count = 0; this.shifted = 0; this.tries = new Map(); }
@@ -80,7 +82,13 @@ export class Survey {
   run(e) {
     if (!e.photo) {
       const r = this.rooms.find(k => k.id === e.room) || this.active;
-      if (e.mark) this.mark(r, e.mark, r.corner(e.from), e.side);
+      if (e.mark) { const c = this.mark(r, e.mark, r.corner(e.from), e.side); if (e.after && !c.side) c.side = e.after; }
+      // What pictures of this one corner also showed.
+      for (const k of e.looks || []) {
+        r.name ||= k.name; r.wallColor = k.wallColor || r.wallColor; r.floorColor = k.floorColor || r.floorColor;
+        if (k.height) r.measured.push(k.height);
+        for (const o of k.openings) r.sightings.push({ ...structuredClone(o), id: `D${++this.count}`, leads: false });
+      }
       if (e.kind) Object.assign(r.corner(e.kind.id) || {}, { side: e.kind.type, sideSet: true });
       if (e.markHeight) { r.heights = [e.markHeight]; r.realHeight = e.real ?? null; }
       if (e.square) { const o = r.outline(); squareUp(o.map(c => [c.x, c.z]), true).corners.forEach(([x, z], i) => Object.assign(o[i], { x, z })); }
@@ -201,6 +209,7 @@ export class Survey {
       if (side) Object.assign(from, { side, sideSet: true });
     }
     this.link(room);
+    return c;
   }
 
   /** The room a picture belongs to. Walking through a doorway starts a new one. */

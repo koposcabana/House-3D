@@ -39,7 +39,7 @@ export async function open(browser, url, options, { before = async () => {}, fir
 export const settle = (page, n = 13) => page.evaluate(k => new Promise(r => { const end = fake.frames + k; const go = () => fake.frames >= end ? r() : setTimeout(go, 5); go(); }), n);
 export const aim = async (page, at, eye) => { await page.evaluate(([a, e]) => { fake.at = a; if (e) fake.eye = e; }, [at, eye]); await settle(page); };
 /** A stand-in for Claude that answers over the real connection code with what each picture would show. */
-export async function claude(page, house, floorY, { calls = [], failures = [], over = false } = {}) {
+export async function claude(page, house, floorY, { calls = [], failures = [], over = false, hidden = () => false } = {}) {
   await page.route('https://api.anthropic.com/**', async r => {
     const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
     if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers });
@@ -53,6 +53,10 @@ export async function claude(page, house, floorY, { calls = [], failures = [], o
     const s = describe({ camera: eye, matrix: pose, view, projection }, house, floorY), px = p => p && { x: Math.round(p.x * w), y: Math.round(p.y * high) };
     const body = { upside_down: over, ...s, corners: s.corners.map(c => ({ ...c, floor: px(c.floor), ceiling: px(c.ceiling), wall_left: px(c.wall_left), wall_right: px(c.wall_right) })), openings: s.openings.map(o => ({ ...o, left: px(o.left), right: px(o.right), top: px(o.top) })), fixtures: s.fixtures.map(f => ({ ...f, at: px(f.at) })), ceiling_lines: s.ceiling_lines.map(l => ({ start: px(l.start), end: px(l.end) })), half_walls: s.half_walls.map(w => ({ left: px(w.left), right: px(w.right), top: px(w.top) })) };
     over = false;
+    if (q.output_config.format.schema.properties.corner) {
+      const c = body.corners.filter(c => c.floor).sort((a, b) => Math.abs(a.floor.x - w / 2) - Math.abs(b.floor.x - w / 2))[0], hide = c && hidden(eye);
+      body.corner = c ? { floor: hide ? null : c.floor, ceiling: c.ceiling, line: { x: c.floor.x, y: c.floor.y - 60 }, left_side: 'wall', right_side: c.right_side } : null; delete body.corners;
+    }
     await send({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(body) }] });
   });
 }

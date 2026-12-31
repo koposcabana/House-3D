@@ -1,16 +1,17 @@
-import * as C from './core.js?v=21';
-import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=21';
-import { drawModel } from './model.js?v=21';
-import { Tilt } from './tilt.js?v=21';
-import { Painter, ring, nameWall } from './draw.js?v=21';
-import { PhotoScan } from './photo.js?v=21';
-import { SIDES } from './extras.js?v=21';
-import { DragTrace } from './trace.js?v=21';
-import { Survey } from './survey.js?v=21';
-import { Claude, MODELS, saved } from './ask.js?v=21';
-import { Eye } from './eye.js?v=21';
-import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=21';
-import { Gesture, Arc } from './gesture.js?v=21';
+import * as C from './core.js?v=22';
+import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=22';
+import { drawModel } from './model.js?v=22';
+import { Tilt } from './tilt.js?v=22';
+import { Painter, ring, nameWall } from './draw.js?v=22';
+import { PhotoScan } from './photo.js?v=22';
+import { SIDES } from './extras.js?v=22';
+import { DragTrace } from './trace.js?v=22';
+import { CornerShots } from './shots.js?v=22';
+import { Survey } from './survey.js?v=22';
+import { Claude, MODELS, saved } from './ask.js?v=22';
+import { Eye } from './eye.js?v=22';
+import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=22';
+import { Gesture, Arc } from './gesture.js?v=22';
 
 const $ = id => document.getElementById(id);
 const GREEN = [0.25, 0.9, 0.45, 1], AMBER = [1, 0.75, 0.2, 1], WHITE = [1, 1, 1, 0.95], FAINT = [1, 1, 1, 0.45], BLUE = [0.35, 0.7, 1, 1];
@@ -21,7 +22,7 @@ const REACH = { auto: 7, assist: 12, manual: 0 };
 // Corners this close to the cross are offered as choices when there are several.
 const PICK = { auto: 10, assist: 14, manual: 0 };
 const HOLD = 1500; // Milliseconds the cross must rest on a found corner before it is marked.
-const VERSION = 'web-0.12';
+const VERSION = 'web-0.13';
 const LINE = 0.0035, SAVED = 'room-scan-last';
 
 const tilt = new Tilt();
@@ -748,6 +749,7 @@ function showResult(r) {
     r.floorArea === null ? 'The room was not closed.' : `Floor area ${Math.round(r.floorArea * 10.7639)} sq ft.`,
     tops[0] < tops.at(-1) - 0.03 ? `Ceiling from ${C.feet(tops[0])} to ${C.feet(tops.at(-1))}.` : r.heightSet ? `Ceiling ${C.feet(r.height)}.` : 'Ceiling height not set.',
     r.scaleSet ? 'Scale set from your measurement.' : 'Scale not set, so sizes are the phone’s own estimate.',
+    r.claude?.sent && r.mode === 'corners' ? `From ${r.claude.sent} pictures, which cost about $${r.claude.dollars.toFixed(2)}.` : '',
     r.checkErrorPercent === null ? '' : `Second measurement: ${Math.abs(r.checkErrorPercent).toFixed(1)}% too ${r.checkErrorPercent >= 0 ? 'long' : 'short'}.`,
   ].filter(Boolean).join(' ');
   $('found').replaceChildren(...(r.openings || []).map(o => {
@@ -796,7 +798,7 @@ const photoTools = () => ({ eye, claude: new Claude(saved.key, saved.model), toa
 
 /** Carries a finished trace over to Photo mode in the same AR session, so both share one set of positions. */
 function addDetails(from) {
-  const r = from.room, done = from.result(), survey = Survey.fromTrace({ sides: done.sides, floorY: r.floorY, height: r.height, corners: r.corners.map(c => [...c]), eyes: [{ ...from.camera }, ...(from.eyes || [])] });
+  const r = from.room, done = from.result(), survey = Survey.fromTrace({ sides: done.sides, openings: from.openings, look: { name: done.name || '', wallColor: done.wallColor || null, floorColor: done.floorColor || null }, floorY: r.floorY, height: r.height, corners: r.corners.map(c => [...c]), eyes: [{ ...from.camera }, ...(from.eyes || [])] });
   from.over = true;
   $('mode').hidden = true;
   clearMarks();
@@ -823,9 +825,10 @@ async function start() {
     await gl.makeXRCompatible();
     show('overlay');
     closeDialog(); closeKey();
-    $('mode').hidden = !oldTrace || kind === 'photo';
+    $('mode').hidden = !oldTrace || kind !== 'trace';
     clearMarks();
-    scan = kind === 'photo' ? new PhotoScan(session, gl, photoTools()) : oldTrace ? new Scan(session, gl) : new DragTrace(session, gl, photoTools());
+    scan = kind === 'photo' ? new PhotoScan(session, gl, photoTools()) 
+      : kind === 'corners' ? new CornerShots(session, gl, photoTools()) : oldTrace ? new Scan(session, gl) : new DragTrace(session, gl, photoTools());
     session.addEventListener('end', () => {
       const s = scan;
       scan = null;
@@ -920,11 +923,11 @@ $('mode').onclick = () => {
 };
 /** Trace drags a circle from corner to corner. Photos sends pictures to Claude. */
 function setKind(k) {
-  kind = k === 'photo' ? k : 'trace';
+  kind = ['photo', 'corners'].includes(k) ? k : 'trace';
   try { localStorage.setItem('room-scan-kind', kind); } catch { /* Private browsing: the choice lasts until the page closes. */ }
   document.querySelector(`[name=kind][value=${kind}]`).checked = true;
-  $('claudeWhy').textContent = kind === 'photo' ? '' : 'Optional. After a trace, photos can add the doors, windows and stairs.';
-  $('claudeBox').open = kind === 'photo' && !saved.key;
+  $('claudeWhy').textContent = kind !== 'trace' ? '' : 'Optional. After a trace, photos can add the doors, windows and stairs.';
+  $('claudeBox').open = kind !== 'trace' && !saved.key;
   ready();
 }
 $('kinds').onchange = e => setKind(e.target.value);
@@ -966,7 +969,7 @@ $('keyForm').onsubmit = e => {
 };
 $('forget').onclick = () => { saved.key = ''; ready(); };
 function ready() {
-  const key = saved.key, photo = kind === 'photo';
+  const key = saved.key, photo = kind !== 'trace';
   $('keyForm').hidden = !!key; $('forget').hidden = !key;
   $('keyState').textContent = key ? `Key saved on this phone, ending in ${key.slice(-4)}.` : '';
   $('start').disabled = !supported || photo && !key;
