@@ -1,7 +1,7 @@
 // Builds a house from pictures. Each picture comes with the phone's exact position and a list of what Claude saw in
 // it. This file turns those into rooms and picks the next place to stand. No browser dependencies.
-import { direction, hitHorizontal, heightAtVertical, transform } from './core.js?v=16';
-import { suggestions, topAt, moved, footprint } from './extras.js?v=16';
+import { direction, hitHorizontal, heightAtVertical, transform } from './core.js?v=17';
+import { suggestions, topAt, moved, footprint } from './extras.js?v=17';
 
 const DEG = 180 / Math.PI, far = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 /** Compass direction from a to b: 0 is -z, growing clockwise seen from above, which is to the right. */

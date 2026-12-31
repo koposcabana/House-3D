@@ -7,11 +7,12 @@ const near = (a, b, e) => assert.ok(Math.abs(a - b) < e, `${a} should be ${b}`);
 const near2 = (a, b) => assert.ok(Math.hypot(a[0] - b[0], a[1] - b[1]) < 0.01, `${a} should be ${b}`);
 const shot = (page, n) => shots && page.screenshot({ path: `${shots}/${n}.png` });
 
-const page = await open({ camera: 'upright' }, { before: p => p.check('[name=mode][value=manual]') }), { S, W, D, FLOOR, CEIL } = await page.evaluate(() => fake);
+const page = await open({ camera: 'upright' }, { mode: null }), { S, W, D, FLOOR, CEIL } = await page.evaluate(() => fake);
 const floor = [[0, 0], [W, 0], [W, D], [0, D]], main = () => page.textContent('#main'), alt = text => page.click(`#alts button:has-text("${text}")`);
 const at = ([x, z], y = FLOOR) => ({ x, y, z });
 const tap = async () => { await page.click('#main'); await settle(page); };
 
+assert.equal(await page.textContent('#mode'), 'Manual', 'manual unless changed during a scan');
 await aim(page, at(floor[0]));
 assert.equal(await main(), 'Next: accept corner 1');
 await tap();

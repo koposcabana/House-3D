@@ -92,14 +92,8 @@ summary { padding: 14px 0; font-weight: 600; }
   <p id="ai"></p>
   <fieldset id="kinds">
     <legend>How to scan</legend>
-    <label><input type="radio" name="kind" value="trace" checked><span><b>Trace</b>Go around one room and mark its corners. Then add doors, windows and stairs with photos, if you want.</span></label>
+    <label><input type="radio" name="kind" value="trace" checked><span><b>Trace</b>Go around one room and mark its corners. Then add details such as doors, windows and outlets, by hand or with photos.</span></label>
     <label><input type="radio" name="kind" value="photo"><span><b>Photos</b>Take one picture at a time. A light shows where to stand next, room after room.</span></label>
-  </fieldset>
-  <fieldset id="modes">
-    <legend>Marking corners in Trace</legend>
-    <label><input type="radio" name="mode" value="auto" checked><span><b>Automatic</b>It finds the corner and marks it when you hold still.</span></label>
-    <label><input type="radio" name="mode" value="assist"><span><b>Assisted</b>Point near a corner. It locks on, and you tap Next.</span></label>
-    <label><input type="radio" name="mode" value="manual"><span><b>Manual</b>You put the cross exactly on the corner and tap Next.</span></label>
   </fieldset>
   <details id="claudeBox">
     <summary>Claude settings for photos</summary>
@@ -169,6 +163,6 @@ summary { padding: 14px 0; font-weight: 600; }
   </form>
 </div>
 <canvas id="gl"></canvas>
-<script type="module" src="app.js?v=16"></script>
+<script type="module" src="app.js?v=17"></script>
 </body>
 </html>

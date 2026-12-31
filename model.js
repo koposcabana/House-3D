@@ -1,5 +1,5 @@
-import { wallTop } from './core.js?v=16';
-import { FIXTURES } from './extras.js?v=16';
+import { wallTop } from './core.js?v=17';
+import { FIXTURES } from './extras.js?v=17';
 
 const OPENING = { 'half wall': '#ffffff',  door: '#ffa24d', window: '#8fd3ff', 'wide opening': '#d9c2ff', stairs: '#ff8ad0' };
 

@@ -194,7 +194,7 @@ async function align() {
 }
 // Corners marked a little off: 90° makes the walls square, off puts the marks back, and it applies to new corners too.
 async function square() {
-  const page = await open(browser, url, {}, { before: p => p.check('[name=mode][value=manual]') });
+  const page = await open(browser, url, {}, { mode: 'manual' });
   const { W, D, FLOOR, CEIL } = await page.evaluate(() => { fake.sofa = false; return fake; });
   const at = (x, z, y = FLOOR) => ({ x, y, z }), tap = async () => { await page.click('#main'); await settle(page); }, marks = [[0, 0], [W - 0.03, 0.12], [W - 0.1, D - 0.02], [0.04, D - 0.1]];
   await aim(page, at(0, 0)); await tap(); await aim(page, at(0, 0, CEIL)); await tap();

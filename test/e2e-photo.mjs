@@ -13,8 +13,7 @@ async function run(camera, trouble) {
   const page = await open(browser, url, { camera }, { first: 'picture of any corner', before: async page => {
     await claude(page, HOUSE, FLOOR, { calls, failures, over: camera === 'upside down' });
     assert.match(await text(page, '#version'), /^Version \d/); assert.ok(await page.isHidden('#update'));
-    assert.ok(await page.isVisible('#modes'));
-    await page.check('[name=kind][value=photo]'); assert.ok(await page.isHidden('#modes'));
+    await page.check('[name=kind][value=photo]');
     assert.equal(await text(page, '#start'), 'Add your key below first');
     await page.fill('#key', 'hello'); await page.click('#keyForm button'); assert.match(await text(page, '#keyState'), /does not look like/);
     await page.fill('#key', KEY); await page.click('#keyForm button'); assert.match(await text(page, '#keyState'), /ending in xxxx/);

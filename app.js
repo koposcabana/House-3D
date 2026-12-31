@@ -1,13 +1,13 @@
-import * as C from './core.js?v=16';
-import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=16';
-import { drawModel } from './model.js?v=16';
-import { Painter, ring, nameWall } from './draw.js?v=16';
-import { PhotoScan } from './photo.js?v=16';
-import { Survey } from './survey.js?v=16';
-import { Claude, MODELS, saved } from './ask.js?v=16';
-import { Eye } from './eye.js?v=16';
-import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=16';
-import { Gesture, Arc } from './gesture.js?v=16';
+import * as C from './core.js?v=17';
+import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=17';
+import { drawModel } from './model.js?v=17';
+import { Painter, ring, nameWall } from './draw.js?v=17';
+import { PhotoScan } from './photo.js?v=17';
+import { Survey } from './survey.js?v=17';
+import { Claude, MODELS, saved } from './ask.js?v=17';
+import { Eye } from './eye.js?v=17';
+import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=17';
+import { Gesture, Arc } from './gesture.js?v=17';
 
 const $ = id => document.getElementById(id);
 const GREEN = [0.25, 0.9, 0.45, 1], AMBER = [1, 0.75, 0.2, 1], WHITE = [1, 1, 1, 0.95], FAINT = [1, 1, 1, 0.45], BLUE = [0.35, 0.7, 1, 1];
@@ -18,10 +18,10 @@ const REACH = { auto: 7, assist: 12, manual: 0 };
 // Corners this close to the cross are offered as choices when there are several.
 const PICK = { auto: 10, assist: 14, manual: 0 };
 const HOLD = 1500; // Milliseconds the cross must rest on a found corner before it is marked.
-const VERSION = 'web-0.9.1';
+const VERSION = 'web-0.9.2';
 const LINE = 0.0035, SAVED = 'room-scan-last';
 
-let supported = null, scan = null, result = null, toastTimer, kind = 'trace', mode = 'auto';
+let supported = null, scan = null, result = null, toastTimer, kind = 'trace', mode = 'manual';
 
 const eye = new Eye((status, progress) => {
   $('ai').textContent = status === 'ready' ? 'Corner detection is ready.' : status === 'failed' ? 'Corner detection could not load. You can still scan by aiming and tapping.'
@@ -858,14 +858,12 @@ $('square').onclick = () => scan?.actions.push({ aim: aimNow(), run: s => { save
 $('turn').addEventListener('contextmenu', e => e.preventDefault());
 $('back').onclick = () => { if (scan?.press) scan.press('back'); else if (scan?.ray) scan.actions.push({ aim: aimNow(), run: (s, f) => { s.back(f); s.updateTarget(); s.publish(null); } }); };
 function setMode(m) {
-  mode = MODES[m] ? m : 'auto';
+  mode = MODES[m] ? m : 'manual';
   try { localStorage.setItem('room-scan-mode', mode); } catch { /* Private browsing: the choice lasts until the page closes. */ }
-  document.querySelector(`[name=mode][value=${mode}]`).checked = true;
   $('mode').textContent = MODES[mode];
   $('mode').setAttribute('aria-label', `Marking mode: ${MODES[mode]}. Tap to change.`);
   scan?.setMode?.();
 }
-$('modes').onchange = e => setMode(e.target.value);
 $('mode').onclick = () => {
   const all = Object.keys(REACH);
   setMode(all[(all.indexOf(mode) + 1) % all.length]);
@@ -876,13 +874,12 @@ function setKind(k) {
   kind = k === 'photo' ? k : 'trace';
   try { localStorage.setItem('room-scan-kind', kind); } catch { /* Private browsing: the choice lasts until the page closes. */ }
   document.querySelector(`[name=kind][value=${kind}]`).checked = true;
-  $('modes').hidden = kind === 'photo';
   $('claudeWhy').textContent = kind === 'photo' ? '' : 'Optional. After a trace, photos can add the doors, windows and stairs.';
   $('claudeBox').open = kind === 'photo' && !saved.key;
   ready();
 }
 $('kinds').onchange = e => setKind(e.target.value);
-try { setMode(localStorage.getItem('room-scan-mode')); } catch { setMode('auto'); }
+try { setMode(localStorage.getItem('room-scan-mode')); } catch { setMode('manual'); }
 $('finish').onclick = () => scan?.session.end();
 $('cancel').onclick = closeDialog;
 $('dialog').onsubmit = e => {
