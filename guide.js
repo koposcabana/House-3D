@@ -1,4 +1,4 @@
-import { feet, ceilingProblem } from './core.js?v=14';
+import { feet, ceilingProblem } from './core.js?v=15';
 
 const STEPS = ['Find the floor', 'First corner', 'Ceiling height', 'Other corners', 'Check the walls', 'Real size'];
 const at = (step, text, main, alts = []) => ({ step, title: `Step ${step} of ${STEPS.length}: ${STEPS[step - 1]}`, text, main, alts });
@@ -60,9 +60,10 @@ function current(s) {
   if (!n && many) return pick(2);
   if (!n) return at(2, spotted || 'Stand in the middle of the room. Put the cross on any corner where two walls meet the floor.', button('addCorner', 'Next: accept corner 1', aimed));
   if (!r.heightKnown) {
-    const problem = ceilingProblem(s.ceilingNow);
+    const problem = ceilingProblem(s.ceilingNow, s.lowCeiling);
     if (many) return pick(3);
-    return at(3, s.found === 'held' && !problem ? 'Ceiling corner found. Hold still.' : s.found === 'tap' && !problem ? 'Locked onto the ceiling corner. Tap to set it.' : s.found === 'near' ? 'I see the ceiling corner. Move the cross onto the green ring.' : problem || 'Follow the blue line up. Stop where the walls meet the ceiling.', button('setHeight', problem ? 'Set ceiling height' : `Set ceiling at ${feet(s.ceilingNow.height)}`, !problem));
+    return at(3, s.found === 'held' && !problem ? 'Ceiling corner found. Hold still.' : s.found === 'tap' && !problem ? 'Locked onto the ceiling corner. Tap to set it.' : s.found === 'near' ? 'I see the ceiling corner. Move the cross onto the green ring.' : problem || 'Follow the blue line up. Stop where the walls meet the ceiling.', button('setHeight', problem ? 'Set ceiling height' : `Set ceiling at ${feet(s.ceilingNow.height)}`, !problem),
+      s.lowCeiling ? [] : [button('lowHere', 'The ceiling is low or slanted here')]);
   }
   if (!r.closed) {
     const alts = [button('toggleCeiling', s.ceiling ? 'Aim at the floor instead' : 'Corner hidden? Use the ceiling')], next = n + 1;
@@ -109,5 +110,5 @@ function current(s) {
     return at(6, `One more to check the accuracy: measure wall ${second + 1}, the blue one.${find(s, second)} The scan says ${feet(r.length(second))}.`, button('typeWall', 'Type its real length'),
       [button('measureOther', 'Measure something else'), button('skipCheck', 'Skip')]);
   }
-  return at(6, 'Your room is ready. Do you want to add its doors, windows and stairs with photos?', button('details', 'Add doors and windows'), [button('finish', 'No, see my room')]);
+  return at(6, 'Your room is ready. Do you want to add doors, windows, slanted ceilings, half walls or outlets?', button('details', 'Add details'), [button('finish', 'No, see my room')]);
 }

@@ -1,13 +1,13 @@
-import * as C from './core.js?v=14';
-import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=14';
-import { drawModel } from './model.js?v=14';
-import { Painter, ring, nameWall } from './draw.js?v=14';
-import { PhotoScan } from './photo.js?v=14';
-import { Survey } from './survey.js?v=14';
-import { Claude, MODELS, saved } from './ask.js?v=14';
-import { Eye } from './eye.js?v=14';
-import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=14';
-import { Gesture, Arc } from './gesture.js?v=14';
+import * as C from './core.js?v=15';
+import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=15';
+import { drawModel } from './model.js?v=15';
+import { Painter, ring, nameWall } from './draw.js?v=15';
+import { PhotoScan } from './photo.js?v=15';
+import { Survey } from './survey.js?v=15';
+import { Claude, MODELS, saved } from './ask.js?v=15';
+import { Eye } from './eye.js?v=15';
+import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=15';
+import { Gesture, Arc } from './gesture.js?v=15';
 
 const $ = id => document.getElementById(id);
 const GREEN = [0.25, 0.9, 0.45, 1], AMBER = [1, 0.75, 0.2, 1], WHITE = [1, 1, 1, 0.95], FAINT = [1, 1, 1, 0.45], BLUE = [0.35, 0.7, 1, 1];
@@ -18,7 +18,7 @@ const REACH = { auto: 7, assist: 12, manual: 0 };
 // Corners this close to the cross are offered as choices when there are several.
 const PICK = { auto: 10, assist: 14, manual: 0 };
 const HOLD = 1500; // Milliseconds the cross must rest on a found corner before it is marked.
-const VERSION = 'web-0.8';
+const VERSION = 'web-0.9';
 const LINE = 0.0035, SAVED = 'room-scan-last';
 
 let supported = null, scan = null, result = null, toastTimer, kind = 'trace', mode = 'auto';
@@ -235,7 +235,7 @@ class Scan {
     const r = this.room;
     if (r.corners.length === 1 && !r.heightKnown) {
       const [x, z] = r.corners[0], h = C.heightAtVertical(ray, x, z, r.floorY);
-      return C.ceilingProblem(h) || Math.abs(h.side) > 0.35 ? null : { x, y: r.floorY + h.height, z };
+      return C.ceilingProblem(h, this.lowCeiling) || Math.abs(h.side) > 0.35 ? null : { x, y: r.floorY + h.height, z };
     }
     const p = C.hitHorizontal(ray, kind === CEILING ? r.floorY + r.height : r.floorY, 10);
     // A corner that is already marked is not the one to look for.
@@ -437,12 +437,14 @@ class Scan {
     return h && p ? { ...h, height: p.y - r.floorY, side: 0 } : h;
   }
   setHeight() {
-    const h = this.ceilingReading(), problem = C.ceilingProblem(h);
+    const h = this.ceilingReading(), problem = C.ceilingProblem(h, this.lowCeiling);
     if (!problem) this.room.setHeight(h.height);
     return problem;
   }
 
   close() { const e = this.room.close(); if (!e) this.ceiling = false; return e; }
+  /** Turns off the check for a ceiling that is too low, for a knee wall under a slanted ceiling. */
+  lowHere() { this.lowCeiling = true; toast('Mark the height here. You can mark the higher parts at the end, under Add details.'); }
   toggleCeiling() { this.ceiling = !this.ceiling; }
   enough() { this.room.walls[currentWall(this.room)].enough = true; }
   confirmWall() { this.room.walls[currentWall(this.room)].confirmed = true; }
@@ -550,7 +552,7 @@ class Scan {
       // A line to follow straight up from corner 1, with a mark at the height being read.
       const [x, z] = r.corners[0], h = this.ceilingReading();
       mesh.dashed({ x, y, z }, { x, y: y + 4, z }, LINE * 1.5, BLUE);
-      if (h && h.height > 0.3 && h.height < 6) this.ring({ x, y: y + h.height, z }, 0.12, C.ceilingProblem(h) ? AMBER : GREEN);
+      if (h && h.height > 0.3 && h.height < 6) this.ring({ x, y: y + h.height, z }, 0.12, C.ceilingProblem(h, this.lowCeiling) ? AMBER : GREEN);
     }
     // Where the model sees a corner, even when the cross is not on it yet.
     const choices = this.choices();
@@ -601,6 +603,7 @@ class Scan {
 
   /** Puts the one current instruction and its buttons on screen. */
   publish(problem) {
+    if (this.over) return;
     const r = this.room, p = this.now = problem ? { title: '', text: problem, main: null, alts: [] }
       : prompt({ ...this, ceilingNow: r.corners.length && !r.heightKnown ? this.ceilingReading() : null, dir: this.ray.dir, slowFloor: performance.now() - this.started > 10000,
         choices: this.choices().map(c => c.number), best: this.choices().length || this.choice.chosen ? this.choice.next?.number : null, chosen: this.choice.chosen?.number ?? null, faded: this.fadedNear().map(c => c.number), moving: this.moving,
@@ -696,9 +699,10 @@ function showResult(r) {
     cell(tr, `${Math.round((w.measured + w.seenOnly + w.blocked + w.beyond) * 100)}%`);
     return tr;
   }));
+  const tops = [...(r.ceiling?.corners || []), ...(r.ceiling?.folds || []).flatMap(f => [f.fromHeight, f.toHeight])].sort((a, b) => a - b);
   $('summary').textContent = [
     r.floorArea === null ? 'The room was not closed.' : `Floor area ${Math.round(r.floorArea * 10.7639)} sq ft.`,
-    r.heightSet ? `Ceiling ${C.feet(r.height)}.` : 'Ceiling height not set.',
+    tops[0] < tops.at(-1) - 0.03 ? `Ceiling from ${C.feet(tops[0])} to ${C.feet(tops.at(-1))}.` : r.heightSet ? `Ceiling ${C.feet(r.height)}.` : 'Ceiling height not set.',
     r.scaleSet ? 'Scale set from your measurement.' : 'Scale not set, so sizes are the phone’s own estimate.',
     r.checkErrorPercent === null ? '' : `Second measurement: ${Math.abs(r.checkErrorPercent).toFixed(1)}% too ${r.checkErrorPercent >= 0 ? 'long' : 'short'}.`,
   ].filter(Boolean).join(' ');
@@ -707,9 +711,16 @@ function showResult(r) {
     li.textContent = `${name}${o.wall ? ` on wall ${o.wall}` : ''}: ${C.feet(o.width)} wide${o.type === 'stairs' ? '' : `, ${C.feet(o.top - o.bottom)} tall`}`;
     return li;
   }));
+  const tell = text => $('found').append(Object.assign(document.createElement('li'), { textContent: text }));
+  for (const w of r.halfWalls || []) tell(`Half wall: ${C.feet(w.length)} long, ${C.feet(w.height)} tall`);
+  for (const f of r.ceiling?.folds || []) tell(`Ceiling ridge or fold: ${C.feet(f.fromHeight)} high${Math.abs(f.fromHeight - f.toHeight) > 0.05 ? ` at one end, ${C.feet(f.toHeight)} at the other` : ''}`);
+  for (const type of new Set((r.fixtures || []).map(f => f.type))) {
+    const all = r.fixtures.filter(f => f.type === type), on = [...new Set(all.map(f => f.wall))].sort().map(w => { const n = all.filter(f => f.wall === w).length; return `wall ${w}${n > 1 ? ` (${n})` : ''}`; });
+    tell(`${type[0].toUpperCase()}${type.slice(1)}${all.length > 1 ? type.endsWith('switch') ? 'es' : 's' : ''}: ${all.length}, on ${on.join(', ')}`);
+  }
   for (const [what, color] of [['Walls', r.wallColor], ['Floor', r.floorColor]]) if (color) $('found').append(Object.assign(document.createElement('li'), { textContent: `${what}: ` }));
   [...$('found').children].filter(li => /: $/.test(li.textContent)).forEach(li => { const i = document.createElement('i'); i.className = 'swatch'; i.style.background = li.textContent.startsWith('Walls') ? r.wallColor : r.floorColor; li.append(i); });
-  drawModel($('final'), { corners: r.corners, height: r.height ?? C.DEFAULT_HEIGHT, openings: r.openings || [], fills: r.closed && r.floorColor ? [{ corners: r.corners, color: r.floorColor }] : [],
+  drawModel($('final'), { corners: r.corners, height: r.height ?? C.DEFAULT_HEIGHT, tops: r.ceiling?.corners, folds: r.ceiling?.folds, marks: r.fixtures, halfWalls: r.halfWalls, openings: r.openings || [], fills: r.closed && r.floorColor ? [{ corners: r.corners, color: r.floorColor }] : [],
     walls: r.walls.map(w => ({ state: w.confirmed ? 2 : 1, label: C.feet(w.length) })) });
 }
 

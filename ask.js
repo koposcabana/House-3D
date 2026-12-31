@@ -36,6 +36,23 @@ export const SCHEMA = object({
   floor_color: maybe({ type: 'string' }, 'Hex color such as #8a6040.'),
 });
 
+/** The extra questions for a room that is already traced. */
+export const DETAILS = object({ ...SCHEMA.properties,
+  fixtures: { type: 'array', items: object({ type: { type: 'string', enum: ['outlet', 'light switch', 'thermostat', 'vent', 'network jack'] }, at: point }) },
+  half_walls: { type: 'array', items: object({
+    left: maybe(point, 'Where its left end meets the floor.'),
+    right: maybe(point, 'Where its right end meets the floor.'),
+    top: maybe(point, 'Its top edge, straight above the left end.'),
+  }) },
+  ceiling_lines: { type: 'array', items: object({ start: maybe(point, 'One end, where it meets a wall.'), end: maybe(point, 'The other end, where it meets a wall.') }) },
+});
+const MORE = `
+
+This room is already traced, so its details matter most.
+- fixtures are power outlets, light switches, thermostats, air vents and network or cable jacks on the walls. Give the middle of the cover plate. Report plates side by side in one frame once. Leave out anything you are not sure about, and do not report furniture, lamps, cords or pictures.
+- half_walls are low walls that stop well below the ceiling and stand in the room or stick out from a wall. Use null for an end out of view. Do not report counters, cabinets, railings or furniture. A low outer wall under a slanted ceiling is not one: report its corners instead, with ceiling where the walls meet the slanted ceiling.
+- ceiling_lines are the straight lines where two flat parts of the ceiling meet at an angle, such as the ridge of a slanted ceiling. Give both ends, where the line meets the walls, or null for an end out of view. Do not report beams, crown molding or the edges between walls and ceiling.`;
+
 const SYSTEM = `You help build an empty 3D outline of a home from phone pictures. For each picture, report where the walls meet. The app knows exactly where the phone was, so each point you give is turned into a real position. A wrong point bends a wall, so leave out what you cannot place well.
 
 Coordinates are pixels from the top left of the picture.
@@ -57,11 +74,11 @@ Openings
 Colors are the main wall color and the main floor color as they would look in plain daylight, without shadows or tint from lamps.`;
 
 /** The request for one picture. known is from Survey.known, and width and height are the picture's size in pixels. */
-export function request({ model, image, width, height, known }) {
+export function request({ model, image, width, height, known, details = false }) {
   const list = known.corners.filter(c => c.floor || c.x > 0 && c.x < 1).map(c => c.floor ? `${c.id}: expected near x ${Math.round(c.floor.x * width)}, y ${Math.round(c.floor.y * height)}` : `${c.id}: its upright line is expected near x ${Math.round(c.x * width)}, with its floor point outside the picture`);
   const text = [`This picture is ${width} by ${height} pixels.`, known.room ? `The room so far is called ${known.room}.` : '',
     list.length ? `Corners already known, with where they should be. Expected places can be off by a few percent. Reuse the id when you see the same corner, and report where you actually see it:\n${list.join('\n')}` : 'No known corner is expected in this picture.'].filter(Boolean).join('\n');
-  const body = { model, max_tokens: 12000, system: SYSTEM, output_config: { effort: 'medium', format: { type: 'json_schema', schema: SCHEMA } },
+  const body = { model, max_tokens: 12000, system: details ? SYSTEM + MORE : SYSTEM, output_config: { effort: 'medium', format: { type: 'json_schema', schema: details ? DETAILS : SCHEMA } },
     messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: image } }, { type: 'text', text }] }] };
   // If a safety filter stops the first model by mistake, another one answers instead.
   return model.startsWith('claude-opus') ? { ...body, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } : body;
@@ -77,7 +94,9 @@ export function answer(message, width, height) {
   try { a = JSON.parse(message.content.filter(b => b.type === 'text').map(b => b.text).join('')); } catch { throw new AskError('Claude’s answer could not be read. Send the picture again.', 'resend'); }
   const at = p => p && p.x >= 0 && p.x <= width && p.y >= 0 && p.y <= height ? { x: p.x / width, y: p.y / height } : null;
   return { ...a, corners: a.corners.map(c => ({ ...c, floor: at(c.floor), ceiling: at(c.ceiling), wall_left: at(c.wall_left), wall_right: at(c.wall_right) })).filter(c => c.floor || c.ceiling),
-    openings: a.openings.map(o => ({ ...o, left: at(o.left), right: at(o.right), top: at(o.top) })).filter(o => o.left || o.right) };
+    openings: a.openings.map(o => ({ ...o, left: at(o.left), right: at(o.right), top: at(o.top) })).filter(o => o.left || o.right),
+    fixtures: (a.fixtures || []).map(f => ({ ...f, at: at(f.at) })).filter(f => f.at), half_walls: (a.half_walls || []).map(w => ({ left: at(w.left), right: at(w.right), top: at(w.top) })).filter(w => w.left || w.right),
+    ceiling_lines: (a.ceiling_lines || []).map(l => ({ start: at(l.start), end: at(l.end) })).filter(l => l.start || l.end) };
 }
 
 /** Says in plain words what went wrong and what to do. */
@@ -98,7 +117,7 @@ export class Claude {
   /** Switches to another key. */
   use(key) { this.key = key; this.client = null; }
   /** The library is only downloaded when this mode is used. */
-  load() { return this.loading ||= import('./claude/anthropic.js?v=14').catch(e => { this.loading = null; throw e; }); }
+  load() { return this.loading ||= import('./claude/anthropic.js?v=15').catch(e => { this.loading = null; throw e; }); }
   async describe(picture, signal) {
     const sdk = await this.load().catch(() => { throw new AskError('Claude’s connection code did not load. Check the connection, then send the picture again.', 'resend'); });
     this.client ||= new sdk.default({ apiKey: this.key, dangerouslyAllowBrowser: true, timeout: 90000, maxRetries: 2 });

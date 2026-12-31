@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { serve, launch, open as openPage, settle, aim, claude } from './page.mjs';
 const shots = process.argv[2], { url, server } = await serve({ 'ai/ort.wasm.min.mjs': 'test/fake-ort.js' }), browser = await launch(), open = (options, more) => openPage(browser, url, options, more);
 const step = page => page.textContent('#step');
+const near = (a, b, e) => assert.ok(Math.abs(a - b) < e, `${a} should be ${b}`);
 const near2 = (a, b) => assert.ok(Math.hypot(a[0] - b[0], a[1] - b[1]) < 0.01, `${a} should be ${b}`);
 const shot = (page, n) => shots && page.screenshot({ path: `${shots}/${n}.png` });
 
@@ -82,7 +83,7 @@ await page.fill('#real', '4 m'); await page.click('#save'); await settle(page);
 assert.match(await step(page), /^One more/);
 await alt('Measure something else'); await aim(page, at(floor[1])); await tap(); await aim(page, at(floor[2])); await page.click('#main'); await settle(page);
 await page.fill('#real', '3 m'); await page.click('#save'); await settle(page);
-assert.equal(await main(), 'Add doors and windows');
+assert.equal(await main(), 'Add details');
 await page.evaluate(() => { fake.lost = true; });
 await settle(page);
 assert.match(await step(page), /lost its place/);
@@ -91,23 +92,31 @@ await page.evaluate(() => { fake.lost = false; });
 await settle(page);
 // Doors, windows and stairs, on the same room. The first picture asks for the key.
 const traced = await page.evaluate(() => JSON.parse(localStorage.getItem('room-scan-last'))), press = async a => { await page.click(`#controls button[data-action="${a}"]`); await settle(page); };
-await claude(page, { height: CEIL - FLOOR, rooms: [{ name: 'office', poly: floor }], openings: [{ type: 'door', rooms: [0], at: [[[W, 1], [W, 1.8]]] }, { type: 'window', rooms: [0], at: [[[1, 0], [2, 0]]] }] }, FLOOR);
+const calls = [];
+await claude(page, { height: CEIL - FLOOR, rooms: [{ name: 'office', poly: floor }], openings: [{ type: 'door', rooms: [0], at: [[[W, 1], [W, 1.8]]] }, { type: 'window', rooms: [0], at: [[[1, 0], [2, 0]]] }], fixtures: [{ type: 'outlet', at: [3, 0.4, 0] }, { type: 'light switch', at: [W, 1.2, 2] }] }, FLOOR, { calls });
 await page.click('#main'); await settle(page);
-assert.match(await page.textContent('#title'), /^Doors and windows: picture 1/); assert.ok(await page.isHidden('#mode'));
+assert.match(await page.textContent('#title'), /^Details: picture 1/); assert.ok(await page.isHidden('#mode')); assert.ok(await page.isHidden('#square'));
 const plan = () => page.evaluate(() => { const { plan: p, survey: s } = scanNow; return { kind: p.kind, wall: p.wall, stand: p.stand, aim: p.aim, photos: s.photos.length }; });
-let p = await plan();
+let p = await plan(), asked = 0;
+// Each thing Claude suggests is lit up and waits for a yes or no.
+const answerAll = async () => { while (await page.evaluate(() => scanNow.survey.waiting.length)) { const { type, at: q } = await page.evaluate(() => scanNow.survey.waiting[0].item); await aim(page, { x: q.x, y: FLOOR + q.h, z: q.z }); assert.match(await step(page), new RegExp(`${type} on wall [12]\\. Is it in the right place`)); if (!asked++) await shot(page, '7-check'); await press('hintYes'); } };
 await aim(page, p.aim, { x: p.stand.x, y: 0, z: p.stand.z });
 assert.equal(await page.textContent('#wallTag:not([hidden])'), `Wall ${p.wall + 1}`);
 await press('take'); assert.ok(await page.isVisible('#keyDialog')); await shot(page, '6-key');
 await page.fill('#keyLater', 'x'); await page.click('#keyDialog button:has-text("Save")'); assert.match(await page.textContent('#keyProblem'), /does not look/);
 await page.fill('#keyLater', `sk-ant-${'x'.repeat(30)}`); await page.click('#keyDialog button:has-text("Save")'); assert.ok(await page.isHidden('#keyDialog'));
 for (let i = 1; (p = await plan()).kind !== 'done'; i++) {
+  await answerAll();
+  if ((p = await plan()).kind === 'done') break;
   assert.ok(i < 16, `never finished: ${await step(page)}`);
   await aim(page, p.aim, { x: p.stand.x, y: 0, z: p.stand.z });
   if (i === 2) await shot(page, '6-doors');
   await page.click('#controls button[data-action=take]');
   await page.waitForFunction(n => scanNow.survey.photos.length === n && !scanNow.waiting, i, { timeout: 8000 }).catch(async e => { throw new Error(`${i} ${await step(page)} ${page.errors} ${await page.evaluate(() => JSON.stringify([scanNow.problem, scanNow.waiting, scanNow.steady, scanNow.eye.status, scanNow.survey.photos.length]))} ${e.message}`); }); await settle(page);
 }
+await answerAll();
+assert.match(await step(page), /1 outlet/); assert.match(await step(page), /1 light switch/);
+assert.ok(calls.length && calls.every(c => c.q.output_config.format.schema.properties.fixtures));
 console.log('pictures after the trace:', (await plan()).photos);
 assert.match(await step(page), /1 door/); assert.match(await step(page), /1 window/);
 // Turning here keeps the traced walls and turns the view of them, around the corner in the cross.
@@ -123,26 +132,42 @@ const k = (now.c.y - FLOOR) / -now.d.y; near2([now.c.x + k * now.d.x, now.c.z + 
 await page.click('#back:has-text("Undo move")'); await settle(page); near2(arm(await sees()), arm(was));
 // Marking by hand: a wide opening on wall 3, undone once, and stairs.
 const V = (x, y, z) => ({ x, y, z }), eye = V(W / 2, 0, D / 2);
-await press('trace'); await shot(page, '6-kinds'); await press('trace:wide opening');
+await press('trace'); await shot(page, '6-kinds'); await press('group:opening'); await press('trace:wide opening');
 await aim(page, V(3, FLOOR + 0.02, D), eye); await press('point');
 await aim(page, V(W, 0.3, 1.5)); await press('point'); assert.match(await page.textContent('#toast'), /same wall/);
 await aim(page, V(1, FLOOR + 2.1, D)); await shot(page, '6-mark'); await press('point');
 assert.match(await step(page), /1 wide opening/);
 await page.click('#back'); await settle(page); assert.doesNotMatch(await step(page), /wide opening/);
-await press('trace'); await press('trace:stairs');
+await press('trace'); await press('group:opening'); await press('trace:stairs');
 await aim(page, V(0.3, FLOOR, 1)); await press('point'); await aim(page, V(0.3, FLOOR, 2)); await press('point');
 assert.match(await step(page), /stairs/);
+// An attic: knee walls 1 and 3, a ridge between walls 2 and 4, one corner put back up, a half wall and two outlets.
+const start = async (g, t) => { await press('trace'); await press(`group:${g}`); await press(`trace:${t}`); }, mark = async (x, h, z) => { await aim(page, V(x, FLOOR + h, z)); await press('point'); };
+await start('shape', 'knee wall'); await mark(2, 1.2, 0); await start('shape', 'knee wall'); await mark(2, 1.2, D);
+await start('shape', 'ceiling ridge or fold'); await mark(W, 2.6, D / 2); await aim(page, V(0, FLOOR + 2.6, D / 2)); await shot(page, '7-ridge'); await press('point');
+await start('shape', 'ceiling at a corner'); await aim(page, V(0, FLOOR + 1.5, 0)); await shot(page, '7-corner'); await press('point');
+await start('shape', 'half wall'); await mark(0.05, 0, 2); await mark(1.2, 0, 2.05); await aim(page, V(1.2, FLOOR + 1.05, 2)); await shot(page, '7-half'); await press('point');
+await start('fixture', 'outlet'); await mark(1, 0.3, D); await mark(2.5, 0.3, D); await shot(page, '7-outlets'); await mark(3, 0.3, D); await page.click('#back'); await settle(page);
+assert.match(await step(page), /Marked: 2/); await press('untrace');
+assert.match(await step(page), /3 outlets/); assert.match(await step(page), /1 half wall/);
 await page.click('#live'); await settle(page); await shot(page, '6-map'); await page.click('#closeMap');
 await page.click('#main');
 await page.waitForSelector('#result:not([hidden])');
-await shot(page, '5-result');
+await page.evaluate(() => { document.getElementById('gl').style.display = 'none'; });
+if (shots) await page.screenshot({ path: `${shots}/5-result.png`, fullPage: true });
 const r = await page.evaluate(() => JSON.parse(localStorage.getItem('room-scan-last')));
 console.log(JSON.stringify(r));
-const near = (a, b, e) => assert.ok(Math.abs(a - b) < e, `${a} should be ${b}`);
 [4, 3, 4, 3].forEach((l, i) => near(r.walls[i].length, l, 0.02));
 near(r.height, 2.5, 0.02); near(r.floorArea, 12, 0.1); near(r.scaleFactor, 1 / S, 0.005); near(r.checkErrorPercent, 0, 0.5);
 assert.deepEqual([r.corners, r.walls.map(w => w.length)], [traced.corners, traced.walls.map(w => w.length)], 'photos never change the traced shape');
 assert.deepEqual(r.openings.map(o => [o.type, o.wall]), [['door', 2], ['window', 1], ['stairs', 4]].sort((a, b) => r.openings.findIndex(o => o.type === a[0]) - r.openings.findIndex(o => o.type === b[0])));
+const q = 1 / S;
+[1.5, 1.2, 1.2, 1.2].forEach((h, i) => near(r.ceiling.corners[i], h * q, 0.03));
+near(r.ceiling.folds[0].fromHeight, 2.6 * q, 0.03); near(r.ceiling.folds[0].from[1], D / 2 * q, 0.03);
+near(r.halfWalls[0].length, 1.2 * q, 0.05); near(r.halfWalls[0].height, 1.05 * q, 0.03); near(r.halfWalls[0].from[0], 0, 0.01); near(r.halfWalls[0].from[1], r.halfWalls[0].to[1], 0.01);
+assert.deepEqual(r.fixtures.map(f => [f.type, f.wall]).sort(), [['light switch', 2], ['outlet', 1], ['outlet', 3], ['outlet', 3]]);
+for (const f of r.fixtures) near(f.height, (f.type === 'outlet' ? f.wall === 1 ? 0.4 : 0.3 : 1.2) * q, 0.06);
+assert.match(await page.textContent('#found'), /Outlets: 3, on wall 1, wall 3 \(2\)/); assert.match(await page.textContent('#summary'), /Ceiling from/);
 const found = t => r.openings.find(o => o.type === t);
 near(found('door').width, 0.8 / S, 0.12); near(found('window').width, 1 / S, 0.12); near(found('stairs').width, 1 / S, 0.05);
 assert.match(await page.textContent('#found'), /Door on wall 2/); assert.ok(!JSON.stringify(r).includes('sk-ant'));
@@ -157,6 +182,9 @@ assert.deepEqual(page.errors, []);
 // A phone without anchors or depth still works.
 const bare = await open({ bare: true });
 await aim(bare, at(floor[0])); await bare.click('#main'); await settle(bare);
+await aim(bare, at(floor[0], FLOOR + 1.2)); assert.ok(await bare.isDisabled('#main'));
+await bare.click('#alts button:has-text("low or slanted")'); await settle(bare);
+await bare.click('#main'); await settle(bare); assert.match(await bare.textContent('#title'), /Other corners/);
 await bare.click('#finish');
 await bare.waitForSelector('#result:not([hidden])');
 assert.deepEqual(bare.errors, []);

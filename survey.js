@@ -1,6 +1,7 @@
 // Builds a house from pictures. Each picture comes with the phone's exact position and a list of what Claude saw in
 // it. This file turns those into rooms and picks the next place to stand. No browser dependencies.
-import { direction, hitHorizontal, heightAtVertical, transform } from './core.js?v=14';
+import { direction, hitHorizontal, heightAtVertical, transform } from './core.js?v=15';
+import { suggestions, topAt, moved } from './extras.js?v=15';
 
 const DEG = 180 / Math.PI, far = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 /** Compass direction from a to b: 0 is -z, growing clockwise seen from above, which is to the right. */
@@ -27,7 +28,7 @@ const area = poly => poly.reduce((s, a, i) => { const b = poly[(i + 1) % poly.le
 
 /** One room. A corner's next is the corner at the right end of the wall on its right, seen from inside. */
 class Space {
-  constructor(id) { this.id = id; this.name = ''; this.corners = []; this.heights = []; this.openings = []; this.fixed = []; this.sightings = []; this.leadsTo = new Map(); this.wallColor = this.floorColor = null; this.skipped = new Set(); }
+  constructor(id) { this.id = id; this.name = ''; this.corners = []; this.heights = []; this.openings = []; this.fixed = []; this.extras = []; this.hints = []; this.partials = []; this.sightings = []; this.leadsTo = new Map(); this.wallColor = this.floorColor = null; this.skipped = new Set(); }
   get height() { const h = [...this.heights].sort((a, b) => a - b); return h.length ? h[h.length >> 1] : NaN; }
   corner(id) { return this.corners.find(c => c.id === id); }
   prev(c) { return this.corners.find(k => k.next === c.id); }
@@ -66,7 +67,7 @@ export class Survey {
    */
   addPhoto(photo, seen, spots = {}) { const p = this.plan(photo.camera, photo); this.apply({ photo, seen, spots, through: p.kind === 'door', wanted: p.kind + (p.door || p.corner || '') }); }
   /** The person's own decisions: { mark: { x, z, eye }, from: id or null }, where eye is where the phone was,, { markHeight: meters },
-   * { opening: { type, a, b, low, high } }, { join: [from, to] }, { skipWall: id }, { skipDoor: id }, { skipHeight: true }. */
+   * { add: an item for extras.js }, { hints: [ids], yes }, { opening: { type, a, b, low, high } }, { join: [from, to] }, { skipWall: id }, { skipDoor: id }, { skipHeight: true }. */
   decide(what) { this.apply({ room: this.active.id, ...what }); }
   apply(entry) { this.log.push(entry); this.run(entry); }
   /** Takes back the last picture or decision by working everything out again without it. */
@@ -77,7 +78,9 @@ export class Survey {
       const r = this.rooms.find(k => k.id === e.room) || this.active;
       if (e.mark) this.mark(r, e.mark, r.corner(e.from));
       if (e.markHeight) r.heights = [e.markHeight];
-      if (e.opening) r.fixed.push({ ...e.opening, id: `D${++this.count}` });
+      if (e.opening) r.fixed.push({ ...structuredClone(e.opening), id: `D${++this.count}` });
+      if (e.add) r.extras.push(structuredClone(e.add));
+      for (const h of r.hints) if (e.hints?.includes(h.id)) { h.answer = e.yes; if (e.yes) r.extras.push(structuredClone(h.item)); }
       if (e.join) r.corner(e.join[0]).next = e.join[1];
       if (e.skipWall) r.skipped.add(e.skipWall);
       if (e.skipHeight) r.heights.push(2.44);
@@ -99,7 +102,10 @@ export class Survey {
     for (const o of seen.openings || []) room.sightings.push({ id: `D${++this.count}`, type: o.type, eye: photo.camera, left: look(o.left), right: look(o.right), top: look(o.top), leads: !this.trace && !['window', 'stairs'].includes(o.type) && !!o.leads_to_room });
     this.placeOpenings(room);
     this.connect();
+    if (this.trace) for (const item of suggestions(room, photo, seen, this.floorY, (eye, dir) => this.onWall(room, eye, dir))) room.hints.push({ id: `H${++this.count}`, item, answer: null });
   }
+  /** What Claude suggested that the person has not answered yet. */
+  get waiting() { return this.active.hints.filter(h => h.answer === null); }
 
   /** Places a corner the person pointed at. It is the right end of the wall that starts at from. */
   mark(room, p, from) {
@@ -156,7 +162,9 @@ export class Survey {
     return [...corners].sort((a, b) => (a.floor || a.ceiling)?.x - (b.floor || b.ceiling)?.x).flatMap(c => {
       const low = c.floor && exact(c.floor, spots.floor), high = c.ceiling && exact(c.ceiling, spots.ceiling);
       let at = low && hitHorizontal(ray(low), this.floorY, 9);
-      if (at && high) { const h = heightAtVertical(ray(high), at.x, at.z, this.floorY); if (h && h.height > 1.9 && h.height < 6 && Math.abs(h.side) < 0.5) room.heights.push(h.height); }
+      // A traced room has its height, and its ceiling may differ from corner to corner. See suggestions in extras.js.
+      if (this.trace && !at) return [];
+      if (at && high && !this.trace) { const h = heightAtVertical(ray(high), at.x, at.z, this.floorY); if (h && h.height > 1.9 && h.height < 6 && Math.abs(h.side) < 0.5) room.heights.push(h.height); }
       if (!at && high) {
         // In a small room the floor and ceiling do not fit in one picture. Above a corner that is already placed, the
         // ceiling alone gives the height.
@@ -195,6 +203,7 @@ export class Survey {
     for (const r of this.rooms) {
       for (const c of r.corners) { Object.assign(c, move(c)); c.eyes = c.eyes.map(move); for (const k of ['leftEye', 'rightEye']) c[k] &&= move(c[k]); }
       for (const s of r.sightings) s.eye = move(s.eye);
+      for (const k of [...r.fixed, ...r.extras, ...r.partials, ...r.hints.map(h => h.item)]) moved(k, move);
       this.placeOpenings(r);
     }
   }
@@ -419,11 +428,24 @@ export class Survey {
     return s;
   }
 
-  /** Doors, windows and stairs in a traced room, in the units and place of its result. */
-  details(result) {
+  /** Turns places in a traced room into the units and place of its result. */
+  toTrace(result) {
     const r = this.active, [p, q] = [r.corner('C1'), r.corner('C2')], [P, Q] = result.corners, k = result.scaleFactor, n = x => Math.round(x * 1000) / 1000;
     const t = Math.atan2(Q[1] - P[1], Q[0] - P[0]) - Math.atan2(q.z - p.z, q.x - p.x);
     const place = c => [n(P[0] + k * (Math.cos(t) * (c.x - p.x) - Math.sin(t) * (c.z - p.z))), n(P[1] + k * (Math.sin(t) * (c.x - p.x) + Math.cos(t) * (c.z - p.z)))];
+    return { k, n, place };
+  }
+  /** Ceiling heights, half walls and small items in a traced room, in the units and place of its result. */
+  extras(result) {
+    const r = this.active, { k, n, place } = this.toTrace(result), of = kind => r.extras.filter(e => e.kind === kind);
+    return { ceiling: { corners: result.corners.map((_, i) => n(topAt(r, `C${i + 1}`) * k)), folds: of('fold').map(e => ({ from: place(e.a), to: place(e.b), fromHeight: n(e.a.h * k), toHeight: n(e.b.h * k) })) },
+      halfWalls: of('half wall').map(e => ({ from: place(e.a), to: place(e.b), length: n(far(e.a, e.b) * k), height: n(e.high * k) })),
+      fixtures: of('fixture').map(e => ({ type: e.type, wall: r.corner(e.at.corner).wall + 1, at: place(e.at), height: n(e.at.h * k) })) };
+  }
+
+  /** Doors, windows and stairs in a traced room, in the units and place of its result. */
+  details(result) {
+    const r = this.active, { k, n, place } = this.toTrace(result);
     const off = (a, b, c) => { const l = far(a, b) ** 2, u = Math.min(1, Math.max(0, ((c.x - a.x) * (b.x - a.x) + (c.z - a.z) * (b.z - a.z)) / l)); return far(c, { x: a.x + u * (b.x - a.x), z: a.z + u * (b.z - a.z) }); };
     return r.openings.filter(o => o.mid).map(o => {
       const near = r.walls().map(([a, b]) => ({ wall: a.wall + 1, d: Math.max(off(a, b, o.a), off(a, b, o.b)) })).sort((a, b) => a.d - b.d)[0];

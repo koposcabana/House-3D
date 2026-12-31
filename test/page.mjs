@@ -50,7 +50,7 @@ export async function claude(page, house, floorY, { calls = [], failures = [], o
     if (fail) return send({ stop_reason: fail === 'cut' ? 'max_tokens' : 'refusal', content: [] });
     const { eye, at } = await page.evaluate(() => ({ eye: fake.eye, at: fake.at })), { pose, view, projection } = look(eye, at, true);
     const s = describe({ camera: eye, matrix: pose, view, projection }, house, floorY), px = p => p && { x: Math.round(p.x * w), y: Math.round(p.y * high) };
-    const body = { upside_down: over, ...s, corners: s.corners.map(c => ({ ...c, floor: px(c.floor), ceiling: px(c.ceiling), wall_left: px(c.wall_left), wall_right: px(c.wall_right) })), openings: s.openings.map(o => ({ ...o, left: px(o.left), right: px(o.right), top: px(o.top) })) };
+    const body = { upside_down: over, ...s, corners: s.corners.map(c => ({ ...c, floor: px(c.floor), ceiling: px(c.ceiling), wall_left: px(c.wall_left), wall_right: px(c.wall_right) })), openings: s.openings.map(o => ({ ...o, left: px(o.left), right: px(o.right), top: px(o.top) })), fixtures: s.fixtures.map(f => ({ ...f, at: px(f.at) })), ceiling_lines: s.ceiling_lines.map(l => ({ start: px(l.start), end: px(l.end) })), half_walls: s.half_walls.map(w => ({ left: px(w.left), right: px(w.right), top: px(w.top) })) };
     over = false;
     await send({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(body) }] });
   });

@@ -14,6 +14,8 @@ Hold the round arrow button to open an arc, then slide up to turn the room count
 
 The home page offers Trace (one room, by aiming at corners) and Photos (room after room). When a trace is finished, the same photos can add its doors, windows and stairs. `Survey.fromTrace` locks the traced shape, so pictures only add to it. Each one can also be marked by hand with two taps, which needs no API key.
 
+Ceiling heights at each corner, knee walls, ridges, half walls, outlets, switches, thermostats, vents and network jacks work the same way (`extras.js`). When Claude sees one of these in a picture, the app lights it up and asks before adding it.
+
 ## Photos
 
 `photo.js` takes one picture at a time. `ask.js` sends it to Claude through Anthropic's own library in `claude/`, and gets back where the walls meet, doors, windows and colors. `survey.js` turns those places into walls using the phone's exact position, and picks where to stand next, room after room. A light shows the place.

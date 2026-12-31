@@ -72,12 +72,23 @@ export function heightAtVertical(ray, x, z, y) {
   return { height: o.y + t * d.y - y, side: (-px * d.z + pz * d.x) / n, distance: Math.hypot(x - o.x, z - o.z) };
 }
 
-/** Why a ceiling reading cannot be right, or null when it can. */
-export function ceilingProblem(h) {
+/**
+ * The top edge of the wall from a to b as [{ at: [x, z], h }]. ha and hb are the ceiling heights at its ends. Where the
+ * end of a ridge or fold touches the wall, the edge bends to meet it.
+ */
+export function wallTop(a, b, ha, hb, folds = []) {
+  const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1;
+  const bends = folds.flatMap(f => [[f.from, f.fromHeight], [f.to, f.toHeight]]).map(([p, h]) => ({ at: p, h, t: ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / l, off: Math.abs((p[0] - a[0]) * dz - (p[1] - a[1]) * dx) / l }))
+    .filter(p => p.off < 0.12 && p.t > 0.05 && p.t < l - 0.05).sort((p, q) => p.t - q.t);
+  return [{ at: a, h: ha }, ...bends.map(({ at, h }) => ({ at, h })), { at: b, h: hb }];
+}
+
+/** Why a ceiling reading cannot be right, or null when it can. low means the person said this corner has a low ceiling. */
+export function ceilingProblem(h, low = false) {
   if (!h) return 'Corner 1 is behind you. Turn around to face it.';
   if (Math.abs(h.side) > Math.max(0.4, h.distance * 0.2)) return `Move the cross ${h.side > 0 ? 'left' : 'right'}, onto the blue line above corner 1.`;
-  if (h.height < 1.2) return 'Tilt further up, to where the walls meet the ceiling.';
-  if (h.height < 1.9) return `That makes the ceiling only ${feet(h.height)} high. If the cross is on the ceiling, tap Back and mark corner 1 again.`;
+  if (h.height < (low ? 0.4 : 1.2)) return 'Tilt further up, to where the walls meet the ceiling.';
+  if (h.height < 1.9 && !low) return `That makes the ceiling only ${feet(h.height)} high. If the cross is on the ceiling, tap Back and mark corner 1 again.`;
   if (h.height > 6) return `That makes the ceiling ${feet(h.height)} high. If the cross is on the ceiling, tap Back and mark corner 1 again.`;
   return null;
 }

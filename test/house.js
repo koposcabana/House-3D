@@ -40,7 +40,7 @@ export function describe(photo, house, floorY, noise = () => 0) {
   const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
   const corners = poly.flatMap((c, i) => {
     if (!sees(...c) || house.blind && c[0] === house.blind[0] && c[1] === house.blind[1]) return [];
-    const floor = at(c[0], floorY, c[1]), ceiling = at(c[0], floorY + house.height, c[1]);
+    const floor = at(c[0], floorY, c[1]), ceiling = at(c[0], floorY + (house.tops?.[i] ?? house.height), c[1]);
     if (!floor && !ceiling) return [];
     const y = floor ? floorY : floorY + house.height;
     const along = to => { for (let t = 1; t > 0.04; t -= 0.05) { const q = mix(c, to, t), p = sees(...q) && at(q[0], y, q[1]); if (p) return p; } return null; };
@@ -50,5 +50,9 @@ export function describe(photo, house, floorY, noise = () => 0) {
     const [a, b] = d.at[d.rooms.indexOf(n)], y = d.type === 'window' ? floorY + 1 : floorY, left = at(a[0], y, a[1]), right = at(b[0], y, b[1]);
     return (left || right) && sees(...mix(a, b, 0.5)) ? [{ type: d.type, left, right, top: at(...(m => [m[0], floorY + (d.type === 'window' ? 2.1 : 2), m[1]])(mix(a, b, 0.5))), leads_to_room: d.type !== 'window' }] : [];
   });
-  return { room_name: room.name, corners, openings, wall_color: '#e8e0d0', floor_color: '#8a6040' };
+  // Things for a traced room, each as places [x, height, z].
+  const place = p => sees(p[0], p[2]) ? at(p[0], floorY + p[1], p[2]) : null;
+  const fixtures = (house.fixtures || []).map(f => ({ type: f.type, at: place(f.at) })).filter(f => f.at), ceiling_lines = (house.folds || []).map(f => ({ start: place(f[0]), end: place(f[1]) }));
+  const half_walls = (house.halfWalls || []).map(w => ({ left: place([w[0][0], 0, w[0][1]]), right: place([w[1][0], 0, w[1][1]]), top: place([w[0][0], w[2], w[0][1]]) }));
+  return { fixtures, ceiling_lines, half_walls, room_name: room.name, corners, openings, wall_color: '#e8e0d0', floor_color: '#8a6040' };
 }

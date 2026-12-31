@@ -1,17 +1,22 @@
-const OPENING = { door: '#ffa24d', window: '#8fd3ff', 'wide opening': '#d9c2ff', stairs: '#ff8ad0' };
+import { wallTop } from './core.js?v=15';
+import { FIXTURES } from './extras.js?v=15';
+
+const OPENING = { 'half wall': '#ffffff',  door: '#ffa24d', window: '#8fd3ff', 'wide opening': '#d9c2ff', stairs: '#ff8ad0' };
 
 /**
  * Draws one or more rooms as a small 3D outline. A wall joins a corner to the next one unless it has ends. active is the wall to light up, and tilt goes from 0 (side view) to 1 (from above). openings are
- * doors, windows and stairs as { type, from, to, bottom, top }. fills are floors to color, and light is where to stand next and what to point at. heading turns it so that up is the way the user faces, and you marks where they stand.
+ * doors, windows and stairs as { type, from, to, bottom, top }. tops are the ceiling heights at the corners when they differ, folds are
+ * ridges as { from, to, fromHeight, toHeight }, marks are outlets and the like as { type, at, height }, and halfWalls are { from, to, height }. fills are floors to color, and light is where to stand next and what to point at. heading turns it so that up is the way the user faces, and you marks where they stand.
  */
-export function drawModel(canvas, { corners, walls, height, heading = 0, you = null, fills = [], light = null, active = -1, tilt = 0.6, openings = [] }) {
+export function drawModel(canvas, { corners, walls, height, heading = 0, you = null, fills = [], light = null, active = -1, tilt = 0.6, openings = [], tops = null, folds = [], marks = [], halfWalls = [] }) {
   const ratio = devicePixelRatio || 1, W = canvas.clientWidth, H = canvas.clientHeight, g = canvas.getContext('2d');
   if (canvas.width !== Math.round(W * ratio)) { canvas.width = Math.round(W * ratio); canvas.height = Math.round(H * ratio); }
   g.setTransform(ratio, 0, 0, ratio, 0, 0);
   g.clearRect(0, 0, W, H);
   if (!corners.length && !light) return;
   const cos = Math.cos(-heading), sin = Math.sin(-heading);
-  const flat = ([x, z]) => [x * cos - z * sin, (x * sin + z * cos) * tilt], low = corners.map(flat), me = you && flat(you), rise = 0.625 * Math.sqrt(1 - tilt * tilt), high = low.map(([x, y]) => [x, y - height * rise]);
+  const flat = ([x, z]) => [x * cos - z * sin, (x * sin + z * cos) * tilt], low = corners.map(flat), me = you && flat(you), rise = 0.625 * Math.sqrt(1 - tilt * tilt), up = ([x, y], h) => [x, y - h * rise], topOf = i => tops?.[i] ?? height, high = [...low.map((p, i) => up(p, topOf(i))), ...folds.flatMap(f => [up(flat(f.from), f.fromHeight), up(flat(f.to), f.toHeight)])];
+  openings = [...openings, ...halfWalls.map(w => ({ type: 'half wall', from: w.from, to: w.to, bottom: 0, top: w.height }))];
   const glow = light && [flat(light.at), flat(light.aim)], shown = [...low, ...(me ? [me] : []), ...(glow ? [glow[0]] : [])], xs = shown.map(p => p[0]), ys = [...shown, ...high].map(p => p[1]);
   const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
   const k = Math.min((W - 60) / Math.max(0.5, x1 - x0), (H - 40) / Math.max(0.5, y1 - y0));
@@ -33,21 +38,28 @@ export function drawModel(canvas, { corners, walls, height, heading = 0, you = n
   }
   const ends = (w, i) => w.ends || [i, (i + 1) % low.length];
   walls.forEach((w, n) => {
-    const [i, j] = ends(w, n);
+    const [i, j] = ends(w, n), top = wallTop(corners[i], corners[j], topOf(i), topOf(j), folds).map(p => up(flat(p.at), p.h));
     g.strokeStyle = w.state === 2 ? '#40e673' : w.state === 1 ? '#fff' : '#ffbf33';
     if (n === active) {
       g.fillStyle = 'rgba(89, 179, 255, .45)'; g.strokeStyle = '#59b3ff';
-      g.beginPath(); [low[i], low[j], high[j], high[i]].forEach((p, k) => g[k ? 'lineTo' : 'moveTo'](...at(p))); g.fill();
+      g.beginPath(); [low[i], low[j], ...[...top].reverse()].forEach((p, k) => g[k ? 'lineTo' : 'moveTo'](...at(p))); g.fill();
     }
-    line(low[i], low[j], n === active ? 5 : 2.5); line(high[i], high[j], 1); line(low[i], high[i], 1); line(low[j], high[j], 1);
+    line(low[i], low[j], n === active ? 5 : 2.5); top.slice(1).forEach((p, k) => line(top[k], p, 1)); line(low[i], high[i], 1); line(low[j], high[j], 1);
   });
+  g.strokeStyle = '#ff8ad0';
+  for (const f of folds) line(up(flat(f.from), f.fromHeight), up(flat(f.to), f.toHeight), 2);
   for (const o of openings) {
-    const a = flat(o.from), b = flat(o.to), up = ([x, y], h) => [x, y - h * rise], color = OPENING[o.type] || '#fff';
+    const a = flat(o.from), b = flat(o.to), color = OPENING[o.type] || '#fff';
     g.strokeStyle = g.fillStyle = color;
     if (o.type === 'stairs') { for (const h of [0, 0.18, 0.36, 0.54]) line(up(a, h), up(b, h), 2); continue; }
     g.globalAlpha = 0.35;
     g.beginPath(); [up(a, o.bottom), up(b, o.bottom), up(b, o.top), up(a, o.top)].forEach((p, i, q) => { g[i ? 'lineTo' : 'moveTo'](...at(p)); }); g.closePath(); g.fill();
     g.globalAlpha = 1; g.lineWidth = 2; g.stroke();
+  }
+  for (const k of marks) {
+    const [x, y] = at(up(flat(k.at), k.height)), s = W > 300 ? 5 : 3;
+    g.fillStyle = FIXTURES[k.type]; g.strokeStyle = '#11161c'; g.lineWidth = 1.5;
+    g.fillRect(x - s, y - s, 2 * s, 2 * s); g.strokeRect(x - s, y - s, 2 * s, 2 * s);
   }
   g.fillStyle = '#fff';
   low.forEach(p => { g.beginPath(); g.arc(...at(p), 3, 0, 7); g.fill(); });
