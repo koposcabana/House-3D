@@ -62,14 +62,21 @@ async function run(options) {
   const shown = i => page.evaluate(i => { const m = scanNow.seen, c = scanNow.survey.chain()[i], [x, y, w] = [0, 1, 3].map(k => m[k] * c.x + m[4 + k] * scanNow.survey.floorY + m[8 + k] * c.z + m[12 + k]); return [(x / w + 1) / 2 * innerWidth, (1 - y / w) / 2 * innerHeight]; }, i);
   const off = async i => { const [a, b] = [await shown(i), await real(P[i])]; return Math.hypot(a[0] - b[0], a[1] - b[1]); }, look = async i => aim(page, inward(P[i], 0.25));
   await look(0); assert.ok(await off(0) > 25, `starts off by ${await off(0)}`);
-  await page.click('#lineUp'); await settle(page); assert.match(await step(), /The whole room moves/); await shot('line-1');
+  await page.click('#lineUp'); await settle(page); assert.match(await step(), /the room jumps there/); await shot('line-1');
   { const [a, b] = [await shown(0), await real(P[0])]; await pull([90, 330], [90 + b[0] - a[0], 330 + b[1] - a[1]]); } assert.ok(await off(0) < 4, `off by ${await off(0)}`);
-  assert.match(await step(), /turn the room around the yellow one/);
+  assert.match(await step(), /tap another dot/);
   await look(1); await pull(await shown(1), await real(P[1])); await shot('line-2'); assert.ok(await off(1) < 6, `off by ${await off(1)}`);
   await next();
   for (const i of [0, 2]) { await look(i); assert.ok(await off(i) < 9, `corner ${i} off by ${await off(i)}`); }
   assert.deepEqual(await corners(), before, 'the room itself did not change');
   assert.equal(await page.textContent('#back'), 'Undo move'); await page.click('#back'); await settle(page); await look(0); assert.ok(await off(0) > 25, 'Back undoes it');
+  // The quick way: tap where the yellow corner belongs, tap another dot, then tap where that one belongs.
+  const touch = async p => { await page.mouse.click(...p); await settle(page); };
+  await page.click('#lineUp'); await settle(page);
+  for (let k = 0; k < 4 && await page.evaluate(() => scanNow.lining.lit !== scanNow.survey.chain()[0].id); k++) await alt('Select the next corner');
+  await touch(await real(P[0])); assert.ok(await off(0) < 4, `tapped, off by ${await off(0)}`);
+  await look(1); await touch(await shown(1)); assert.match(await step(), /turns around the blue one/); await shot('line-3'); await touch(await real(P[1])); assert.ok(await off(1) < 6, `tapped, off by ${await off(1)}`);
+  await look(0); assert.ok(await off(0) < 9, 'the first corner stays'); await alt('Put it back'); assert.ok(await off(0) > 25);
   // Too far off to drag: the cross brings a corner over.
   await page.click('#lineUp'); await settle(page); await aim(page, { ...P[0], y: FLOOR }); await alt('Bring the yellow corner to the cross');
   await alt('Put it back'); assert.equal(await page.textContent('#title'), 'Outline done');

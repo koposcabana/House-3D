@@ -1,5 +1,5 @@
-import { wallTop } from './core.js?v=24';
-import { FIXTURES, SIDES, steps } from './extras.js?v=24';
+import { wallTop } from './core.js?v=25';
+import { FIXTURES, SIDES, steps } from './extras.js?v=25';
 
 const OPENING = { 'half wall': '#ffffff',  door: '#ffa24d', window: '#8fd3ff', 'wide opening': '#d9c2ff', stairs: SIDES.stairs.color, railing: SIDES.railing.color };
 
