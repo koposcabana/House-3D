@@ -1,9 +1,9 @@
-import * as C from './core.js?v=7';
-import { prompt, currentWall, wallsToMeasure } from './guide.js?v=7';
-import { drawModel } from './model.js?v=7';
-import { Eye } from './eye.js?v=7';
-import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=7';
-import { Gesture } from './gesture.js?v=7';
+import * as C from './core.js?v=8';
+import { prompt, currentWall, wallsToMeasure } from './guide.js?v=8';
+import { drawModel } from './model.js?v=8';
+import { Eye } from './eye.js?v=8';
+import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=8';
+import { Gesture } from './gesture.js?v=8';
 
 const $ = id => document.getElementById(id);
 const GREEN = [0.25, 0.9, 0.45, 1], AMBER = [1, 0.75, 0.2, 1], WHITE = [1, 1, 1, 0.95], FAINT = [1, 1, 1, 0.45], BLUE = [0.35, 0.7, 1, 1];
@@ -230,7 +230,7 @@ class Scan {
   lockedOn() {
     this.lockAngle = null;
     let best = null;
-    if (!this.ray || this.moving || !this.wanted() || this.choices().length) return null;
+    if (!this.ray || this.moving || !this.wanted() || this.choice.chosen || this.choices().length) return null;
     for (const p of this.spotted(this.wanted())) {
       const a = C.angleTo(this.ray, p);
       if (!this.choice.faded.has(p) && (this.lockAngle === null || a < this.lockAngle)) { this.lockAngle = a; best = p; }
@@ -238,9 +238,16 @@ class Scan {
     return best && this.lockAngle < REACH[mode] ? best : null;
   }
 
-  /** Uses the numbered corner the person chose, and sets the others aside. */
+  /** Highlights the number the person tapped. Nothing is marked until Next. */
   pick(f, p) {
-    if (!p) return 'That corner is no longer in view.';
+    const t = p && this.sights[p.kind].points.find(k => k.number === p.number);
+    if (!t) return 'That corner is no longer in view.';
+    this.choice.chosen = t;
+    return null;
+  }
+  /** Next: marks the chosen corner, and sets the others aside. */
+  accept(f, p) {
+    if (!p) { this.choice.chosen = null; return 'That corner is no longer in view.'; }
     const r = this.room, first = r.corners.length === 1 && !r.heightKnown;
     let error = null;
     if (first && p.kind === CEILING) r.setHeight(p.y - r.floorY);
@@ -339,19 +346,23 @@ class Scan {
 
   /** Remembers how each corner was marked, so the modes can be compared afterwards. */
   noteMark(action, found, auto) {
-    if (['addCorner', 'setHeight', 'fixCorner', 'pick'].includes(action)) this.marks.push({ what: action, mode, found, auto });
+    if (['addCorner', 'addHere', 'setHeight', 'fixCorner', 'accept'].includes(action)) this.marks.push({ what: action, mode, found, auto });
   }
 
   setMode() { this.sights[FLOOR].clear(); this.sights[CEILING].clear(); this.choice.clear(); this.heldSince = 0; this.undone = null; }
 
   updateTarget() {
     const r = this.room;
-    this.target = null; this.snapped = false; this.targetCorner = -1;
+    this.target = this.spot = null; this.snapped = false; this.targetCorner = -1;
     if (!this.ray || Number.isNaN(r.floorY)) return;
     const y = this.ceiling && r.heightKnown ? r.floorY + r.height : r.floorY, hit = C.hitHorizontal(this.ray, y, 12);
     if (!hit) return;
-    let best = 0.2;
-    r.corners.forEach((c, i) => { const d = Math.hypot(c[0] - hit.x, c[1] - hit.z); if (i !== this.fixing[0] && d < best) { best = d; this.targetCorner = i; } });
+    this.spot = hit;
+    // Corners can be close together, so while marking them only the exact spot counts as already marked. Corner 1
+    // reaches further once the room can be closed.
+    const marking = !r.closed && !this.measuring, reach = i => !marking || i === 0 && r.corners.length > 2 ? 0.2 : 0.05;
+    let best = Infinity;
+    r.corners.forEach((c, i) => { const d = Math.hypot(c[0] - hit.x, c[1] - hit.z); if (i !== this.fixing[0] && d < reach(i) && d < best) { best = d; this.targetCorner = i; } });
     const seen = this.targetCorner < 0 && this.wanted() && (r.heightKnown || !r.corners.length) && this.lockedOn();
     if (seen) { this.snapped = true; this.target = { x: seen.x, y, z: seen.z }; return; }
     const c = this.targetCorner >= 0 ? r.corners[this.targetCorner] : this.suggestions.find(s => Math.hypot(s[0] - hit.x, s[1] - hit.z) < 0.15);
@@ -370,6 +381,9 @@ class Scan {
     this.anchors.push(this.pin(f, t.x, r.floorY, t.z));
     return null;
   }
+
+  /** Marks the exact spot under the cross, even right beside corner 1. */
+  addHere(f) { this.target = this.spot; this.targetCorner = -1; return this.addCorner(f); }
 
   ceilingReading() {
     const r = this.room, [x, z] = r.corners[0], h = C.heightAtVertical(this.ray, x, z, r.floorY), p = this.wanted() === CEILING && this.lockedOn();
@@ -457,7 +471,7 @@ class Scan {
   }
 
   result() {
-    return this.room.toResult({ version: 'web-0.4.1', date: new Date().toISOString(), depth: this.depthReads ? this.session.depthType || 'unspecified' : 'none',
+    return this.room.toResult({ version: 'web-0.4.2', date: new Date().toISOString(), depth: this.depthReads ? this.session.depthType || 'unspecified' : 'none',
       anchors: this.anchors.some(a => a.anchor), planes: this.features.has('plane-detection'),
       ai: { status: eye.blind ? 'no camera access' : eye.status, looks: eye.looks, ms: Math.round(eye.ms), flipped: eye.flip, backs: this.undos, marks: this.marks }, realigned: this.realigned });
   }
@@ -491,8 +505,8 @@ class Scan {
     const choices = this.choices();
     const faded = this.fadedNear();
     if (!this.moving) {
-      for (const p of faded) this.ring(p, 0.04, FAINT);
-      if (choices.length) for (const p of choices) this.ring(p, p === this.choice.best ? 0.08 : 0.05, GREEN);
+      for (const p of faded) this.ring(p, p === this.choice.chosen ? 0.08 : 0.04, p === this.choice.chosen ? GREEN : FAINT);
+      if (choices.length) for (const p of choices) this.ring(p, p === this.choice.next ? 0.08 : 0.05, this.choice.chosen && p !== this.choice.next ? FAINT : GREEN);
       else if (this.wanted()) for (const p of this.spotted(this.wanted())) if (!this.choice.faded.has(p)) this.ring(p, 0.14, GREEN);
     }
     if (this.moving?.pivot != null) { const [x, z] = r.corners[this.moving.pivot]; this.ring({ x, y, z }, 0.12, AMBER); if (r.heightKnown) this.ring({ x, y: y + r.height, z }, 0.12, AMBER); }
@@ -527,7 +541,7 @@ class Scan {
       const x = (q.x / w + 1) / 2 * innerWidth, ring = (1 - q.y / w) / 2 * innerHeight;
       let y = ring - 30;
       while (placed.some(o => Math.hypot(o.x - x, o.y - y) < 30)) y -= 6;
-      placed.push({ x, y, ring, number: p.number, look: p === this.choice.best ? 'best' : this.choice.faded.has(p) ? 'faded' : '' });
+      placed.push({ x, y, ring, number: p.number, look: p === this.choice.next ? 'best' : this.choice.chosen || this.choice.faded.has(p) ? 'faded' : '' });
     }
     this.tags = placed;
     const box = $('tags');
@@ -547,7 +561,7 @@ class Scan {
   publish(problem) {
     const r = this.room, p = this.now = problem ? { title: '', text: problem, main: null, alts: [] }
       : prompt({ ...this, ceilingNow: r.corners.length && !r.heightKnown ? this.ceilingReading() : null, dir: this.ray.dir, slowFloor: performance.now() - this.started > 10000,
-        choices: this.choices().map(c => c.number), best: this.choices().length ? this.choice.best?.number : null, faded: this.fadedNear().map(c => c.number), moving: this.moving,
+        choices: this.choices().map(c => c.number), best: this.choices().length || this.choice.chosen ? this.choice.next?.number : null, chosen: this.choice.chosen?.number ?? null, faded: this.fadedNear().map(c => c.number), moving: this.moving,
         found: this.lockAngle !== null && this.wanted() ? this.heldSince ? 'held' : this.lockAngle < REACH[mode] ? mode === 'assist' ? 'tap' : null : this.lockAngle < 25 ? 'near' : null : null });
     $('title').textContent = p.title;
     if ($('step').textContent !== p.text) $('step').textContent = p.text;
@@ -560,8 +574,8 @@ class Scan {
       $('alts').dataset.key = key;
       $('alts').replaceChildren(...p.alts.map(b => { const el = document.createElement('button'); set(el, b); return el; }));
     }
-    // The preferred corner has the main button. The others, and any set aside earlier, are listed beside each other.
-    const picks = [...(p.picks || []).filter(n => n !== p.best).map(n => [n, '']), ...(p.faded || []).map(n => [n, 'faded'])], shown = picks.join(';');
+    // Next accepts the highlighted corner. The others, and any set aside earlier, are listed beside each other.
+    const picks = [...(p.picks || []).filter(n => n !== p.best).map(n => [n, p.chosen ? 'faded' : '']), ...(p.faded || []).filter(n => n !== p.best).map(n => [n, 'faded'])], shown = picks.join(';');
     $('picks').hidden = !picks.length;
     if ($('picks').dataset.key !== shown) {
       $('picks').dataset.key = shown;
@@ -668,10 +682,10 @@ $('controls').addEventListener('click', e => {
 function act(action, aim, number) {
   scan?.actions.push({ aim, run: (s, f) => {
     // The prompt may have moved on since the tap, for example when a wall was finished.
-    const offered = action === 'pick' ? s.wanted() : [s.now?.main, ...(s.now?.alts || [])].some(b => b?.action === action);
+    const offered = action === 'pick' ? s.wanted() || s.fadedNear().length : [s.now?.main, ...(s.now?.alts || [])].some(b => b?.action === action);
     if (!offered) return;
     $('toast').hidden = true;
-    const found = action === 'pick' || !!s.lockedOn() && s.targetCorner < 0, error = s[action](f, aim.seen.find(p => p.number === Number(number)));
+    const found = action === 'accept' || !!s.lockedOn() && s.targetCorner < 0, error = s[action](f, aim.seen.find(p => p.number === Number(number)));
     s.beforeMove = null;
     if (!error) s.noteMark(action, found, false);
     if (error) toast(error); else navigator.vibrate?.(30);

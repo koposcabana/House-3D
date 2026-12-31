@@ -23,7 +23,7 @@ test('steps come in order, each with at most one main button', () => {
   r.floorY = -1.4; assert.equal(now().main.action, 'addCorner');
   r.addCorner(0, 0); assert.equal(now({ ceilingNow: { height: 1.4, side: 0, distance: 2 } }).main.enabled, false);
   assert.match(now({ ceilingNow: { height: 2.5, side: 0, distance: 2 } }).main.label, /8' 2.5"/);
-  r.setHeight(2.5); assert.equal(now().main.label, 'Mark corner 2');
+  r.setHeight(2.5); assert.equal(now().main.label, 'Next: accept corner 2');
   r.addCorner(4, 0); r.addCorner(4, 3); assert.equal(now({ targetCorner: 0 }).main.action, 'close');
   r.close(); assert.equal(now().step, 5);
   r.walls.forEach(w => { w.confirmed = true; }); assert.equal(now().main.action, 'typeWall');

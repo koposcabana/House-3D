@@ -16,13 +16,13 @@ async function scan(camera, browser) {
   await aim(page, off(F[0], CEIL)); await page.waitForFunction(() => /Hold still/.test(document.getElementById('step').textContent), null, { timeout: 8000 });
   if (process.argv[2]) await page.screenshot({ path: `${process.argv[2]}/ai-${camera.replace(' ', '-')}.png` });
   await until('Step 4');
-  for (const i of [1, 2]) { await aim(page, off(F[i], FLOOR)); await until(`Mark corner ${i + 2}`); }
+  for (const i of [1, 2]) { await aim(page, off(F[i], FLOOR)); await until(`Next: accept corner ${i + 2}`); }
   // Back must stick: the corner is not marked again until the phone has turned away.
-  await page.click('#back'); await until('Mark corner 3');
+  await page.click('#back'); await until('Next: accept corner 3');
   await new Promise(r => setTimeout(r, 4500));
-  assert.equal(await page.textContent('#main'), 'Mark corner 3');
-  await aim(page, off(F[1], FLOOR)); await settle(page); await aim(page, off(F[2], FLOOR)); await until('Mark corner 4');
-  await aim(page, off(F[3], FLOOR)); await until('Mark corner 5');
+  assert.equal(await page.textContent('#main'), 'Next: accept corner 3');
+  await aim(page, off(F[1], FLOOR)); await settle(page); await aim(page, off(F[2], FLOOR)); await until('Next: accept corner 4');
+  await aim(page, off(F[3], FLOOR)); await until('Next: accept corner 5');
   await aim(page, off(F[0], FLOOR)); await until('Close the room');
   await page.click('#main'); await settle(page);
   await page.click('#finish'); await page.waitForSelector('#result:not([hidden])');
@@ -41,16 +41,16 @@ async function modes() {
   const { W, FLOOR, CEIL } = await page.evaluate(() => { fake.sofa = false; return fake; });
   await page.click('#mode'); assert.equal(await text(page, '#mode'), 'Assisted');
   await aim(page, { x: 0.15, y: FLOOR, z: 0.12 });
-  await page.waitForFunction(() => /Tap to mark/.test(document.getElementById('step').textContent), null, { timeout: 8000 });
+  await page.waitForFunction(() => /Tap Next/.test(document.getElementById('step').textContent), null, { timeout: 8000 });
   await pause(2500);
-  assert.equal(await text(page, '#main'), 'Mark corner 1', 'assisted never marks by itself');
+  assert.equal(await text(page, '#main'), 'Next: accept corner 1', 'assisted never marks by itself');
   await page.click('#main'); await settle(page);
   await aim(page, { x: 0.1, y: CEIL, z: 0.1 });
   await page.waitForFunction(() => /Tap to set/.test(document.getElementById('step').textContent), null, { timeout: 8000 });
   await page.click('#main'); await settle(page);
   await page.click('#mode'); assert.equal(await text(page, '#mode'), 'Manual');
   await aim(page, { x: W - 0.15, y: FLOOR, z: 0.1 }); await pause(2000);
-  assert.equal(await text(page, '#main'), 'Mark corner 2');
+  assert.equal(await text(page, '#main'), 'Next: accept corner 2');
   assert.doesNotMatch(await text(page, '#step'), /green ring|Locked/);
   await page.click('#main'); await settle(page);
   await page.click('#finish'); await page.waitForSelector('#result:not([hidden])');
@@ -61,6 +61,23 @@ async function modes() {
   assert.ok(Math.abs(r.walls[0].length - Math.hypot(W - 0.15, 0.1)) < 0.04, `wall ${r.walls[0].length}`);
   assert.deepEqual(page.errors, []);
   return ['modes', r.ai];
+}
+// Corners 12 cm apart: Next takes each one, including one right beside corner 1.
+async function close() {
+  const page = await open(browser, url, {});
+  const { FLOOR, CEIL } = await page.evaluate(() => { fake.sofa = false; return fake; }), next = async want => { assert.equal(await text(page, '#main'), want); await page.click('#main'); await settle(page); };
+  await page.click('#mode'); await page.click('#mode');
+  await aim(page, { x: 0, y: FLOOR, z: 0.12 }); await next('Next: accept corner 1');
+  await aim(page, { x: 0, y: CEIL, z: 0.12 }); await page.click('#main'); await settle(page);
+  await aim(page, { x: 0.12, y: FLOOR, z: 0.12 }); await next('Next: accept corner 2');
+  assert.ok(await page.isDisabled('#main'), 'a second tap on the same spot does nothing');
+  await aim(page, { x: 0.12, y: FLOOR, z: 0 }); await next('Next: accept corner 3');
+  await aim(page, { x: 0.02, y: FLOOR, z: 0.02 });
+  assert.equal(await text(page, '#main'), 'Close the room');
+  await page.click('#alts button:has-text("No, this is corner 4")'); await settle(page);
+  assert.equal((await page.evaluate(() => new Promise(r => setTimeout(() => r(JSON.parse(localStorage.getItem('room-scan-last'))), 2100)))).corners.length, 4);
+  assert.deepEqual(page.errors, []);
+  return ['close'];
 }
 // A pipe boxed into the corner makes three small corners. The person picks each by number.
 async function jog() {
@@ -77,10 +94,18 @@ async function jog() {
   assert.deepEqual(await tags(), first);
   assert.equal(first.length, 3);
   assert.equal(first.filter(t => t.look === 'best').length, 1);
-  assert.equal(await main(), `Use number ${first.find(t => t.look === 'best').n}`);
+  assert.equal(await main(), `Next: accept number ${first.find(t => t.look === 'best').n}`);
   if (process.argv[2]) await page.screenshot({ path: `${process.argv[2]}/ai-pick.png` });
   // Left to right as seen from the middle of the room: (0, J), (J, J), (J, 0).
-  const use = async n => { await page.click(`#controls button[data-action=pick][data-number="${n}"]`); await settle(page); };
+  const choose = async n => { await page.click(`#picks button[data-number="${n}"]`); await settle(page); }, next = async () => { await page.click('#main'); await settle(page); };
+  const use = async n => { if (await main() !== `Next: accept number ${n}`) await choose(n); assert.equal(await main(), `Next: accept number ${n}`); await next(); };
+  // Tapping numbers only moves the highlight, as often as wanted. Next accepts.
+  for (const n of [first[0].n, first[1].n, first[2].n].filter(n => n !== first.find(t => t.look === 'best').n)) {
+    await choose(n);
+    assert.match(await text(page, '#title'), /Step 2/);
+    assert.deepEqual((await tags()).map(t => [t.n, t.look]), first.map(t => [t.n, t.n === n ? 'best' : 'faded']));
+  }
+  if (process.argv[2]) await page.screenshot({ path: `${process.argv[2]}/ai-chosen.png` });
   await use(first[2].n);
   assert.match(await text(page, '#title'), /Step 3/);
   assert.deepEqual((await tags()).map(t => [t.n, t.look]), first.slice(0, 2).map(t => [t.n, 'faded']), 'the others fade');
@@ -94,9 +119,11 @@ async function jog() {
   await aim(page, { x: J, y: FLOOR, z: J });
   await wait('I see 2 corners', 'offers the rest');
   // This time tap the number in the view itself.
-  const next = (await tags()).at(-2);
-  await page.mouse.click(next.x, next.y); await settle(page);
-  assert.equal(await main(), 'Mark corner 3');
+  const tag = (await tags()).at(-2);
+  await page.mouse.click(tag.x, tag.y); await settle(page);
+  assert.equal(await main(), `Next: accept number ${tag.n}`);
+  await next();
+  assert.equal(await main(), 'Next: accept corner 3');
   assert.deepEqual((await tags()).map(t => t.look), ['faded']);
   await page.click('#finish'); await page.waitForSelector('#result:not([hidden])');
   const r = await page.evaluate(() => JSON.parse(localStorage.getItem('room-scan-last')));
@@ -140,5 +167,5 @@ async function align() {
   assert.deepEqual(page.errors, []);
   return ['align', m, slid];
 }
-try { for (const x of await Promise.all([jog(), align(), modes(), scan('upright', browser), scan('upside down', browser)])) console.log(JSON.stringify(x)); console.log('aim-only scan passed'); }
+try { for (const x of await Promise.all([jog(), close(), align(), modes(), scan('upright', browser), scan('upside down', browser)])) console.log(JSON.stringify(x)); console.log('aim-only scan passed'); }
 finally { await browser.close(); server.close(); }

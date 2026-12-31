@@ -11,16 +11,16 @@ const at = ([x, z], y = FLOOR) => ({ x, y, z });
 const tap = async () => { await page.click('#main'); await settle(page); };
 
 await aim(page, at(floor[0]));
-assert.equal(await main(), 'Mark corner 1');
+assert.equal(await main(), 'Next: accept corner 1');
 await tap();
 assert.match(await step(page), /^Tilt further up/);
 assert.ok(await page.isDisabled('#main'));
 await aim(page, at(floor[0], CEIL - 0.1)); await shot(page, '0-ceiling');
 await aim(page, at(floor[0], CEIL)); await tap();
-for (const i of [1, 2]) { await aim(page, at(floor[i])); assert.equal(await main(), `Mark corner ${i + 1}`); if (i === 2) await shot(page, '1-corner'); await tap(); }
+for (const i of [1, 2]) { await aim(page, at(floor[i])); assert.equal(await main(), `Next: accept corner ${i + 1}`); if (i === 2) await shot(page, '1-corner'); await tap(); }
 // Back removes only the last corner, and the hidden-corner option marks it from the ceiling.
 await page.click('#back'); await settle(page);
-assert.equal(await main(), 'Mark corner 3');
+assert.equal(await main(), 'Next: accept corner 3');
 await alt('Corner hidden?'); await aim(page, at(floor[2], CEIL)); await tap();
 await alt('Aim at the floor');
 await aim(page, at(floor[3])); await tap();

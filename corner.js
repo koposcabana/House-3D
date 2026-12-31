@@ -124,12 +124,16 @@ export class Sightings {
 /** The numbered corners on offer. The list holds still long enough to read and tap, and one is preferred. */
 export class Choices {
   constructor() { this.clear(); }
-  clear() { this.list = []; this.best = null; this.changed = 0; this.faded = new Set(); }
+  clear() { this.list = []; this.best = this.chosen = null; this.changed = 0; this.faded = new Set(); }
   /** Sets the current offer aside. Those corners can still be picked. */
-  fade() { for (const t of this.list) this.faded.add(t); this.list = []; this.best = null; }
+  fade() { for (const t of this.list) this.faded.add(t); this.list = []; this.best = this.chosen = null; }
+  /** The one the Next button accepts: the person's own choice, otherwise the preferred one. */
+  get next() { return this.chosen || this.best; }
 
   /** tracks are the corners to consider, angle gives degrees from the cross, and limit is how far away counts. */
   update(now, tracks, angle, limit) {
+    // Aiming somewhere else drops a choice that was never accepted.
+    if (this.chosen && angle(this.chosen) > limit + 20) this.chosen = null;
     const keep = this.list.filter(t => tracks.includes(t) && angle(t) < limit + 6);
     const more = tracks.filter(t => !keep.includes(t) && !this.faded.has(t) && angle(t) < limit);
     const add = more.length && (keep.length < 2 || now - this.changed > 3000) ? more.sort((a, b) => angle(a) - angle(b)).slice(0, 5 - keep.length) : [];
