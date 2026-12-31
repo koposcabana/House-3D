@@ -1,10 +1,10 @@
 // Photo mode: one picture at a time. Claude finds the corners, and a light shows where to take the next picture.
-import * as C from './core.js?v=28';
-import { Survey, markNext } from './survey.js?v=28';
-import { FIXTURES, SIDES, isStairs, isOpen, typeName, steps, topEdge, topAt, say, lookAt, halfWallEnd, counts, footprint, thickness, usualThickness } from './extras.js?v=28';
-import { Painter, ring, dot, nameWall } from './draw.js?v=28';
-import { turnTo, lostText } from './guide.js?v=28';
-import { FLOOR, CEILING } from './corner.js?v=28';
+import * as C from './core.js?v=29';
+import { Survey, markNext } from './survey.js?v=29';
+import { FIXTURES, SIDES, isStairs, isOpen, typeName, steps, topEdge, topAt, say, lookAt, halfWallEnd, counts, footprint, thickness, usualThickness } from './extras.js?v=29';
+import { Painter, ring, dot, nameWall } from './draw.js?v=29';
+import { turnTo, lostText } from './guide.js?v=29';
+import { FLOOR, CEILING } from './corner.js?v=29';
 
 const GREEN = [0.25, 0.9, 0.45, 1], AMBER = [1, 0.75, 0.2, 1], WHITE = [1, 1, 1, 0.95], FAINT = [1, 1, 1, 0.3], BLUE = [0.35, 0.7, 1, 1], LIGHT = [1, 0.9, 0.45, 1];
 const OPENING = { door: [1, 0.64, 0.3, 1], window: [0.56, 0.83, 1, 1], 'wide opening': [0.85, 0.76, 1, 1], stairs: [1, 0.54, 0.82, 1], 'stairs down': [1, 0.54, 0.82, 1], railing: [0.5, 0.88, 0.82, 1] }, TINT = [0.35, 0.7, 1, 0.16], PINK = [1, 0.54, 0.82, 1];
@@ -584,7 +584,7 @@ export class PhotoScan {
     const at = this.marker?.free && this.touch?.marker || this.marker || C.hitHorizontal(ray, s.floorY, 12);
     if (!at) return 'Point at the floor, right at the corner.';
     if (c && flat(at, c) < 0.03) return 'That is the yellow corner. Mark the one after it.';
-    s.decide({ mark: { x: at.x, z: at.z, eye: camera }, from: p.mark === 'next' ? p.corner : null, side: this.chosenSide, ...this.learned?.(at) });
+    s.decide({ mark: { x: at.x, z: at.z, eye: camera }, from: p.mark === 'next' ? p.corner : null, side: this.chosenSide, picked: this.sidePicked === p, ...this.learned?.(at) });
     return null;
   }
 
@@ -769,7 +769,7 @@ export class PhotoScan {
       else if (action === 'back') this.back();
       else if (action === 'redo') this.redoStep();
       else {
-        this.survey.decide(action === 'join' ? { join: p.join, side: this.chosenSide } : action === 'skipWall' ? { skipWall: p.corner } : action === 'skipHeight' ? { skipHeight: true } : { skipDoor: p.door });
+        this.survey.decide(action === 'join' ? { join: p.join, side: this.chosenSide, picked: this.sidePicked === p } : action === 'skipWall' ? { skipWall: p.corner } : action === 'skipHeight' ? { skipHeight: true } : { skipDoor: p.door });
         this.replan(); this.save(this.result());
       }
       navigator.vibrate?.(30);

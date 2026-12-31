@@ -130,3 +130,29 @@ test('moving a corner keeps right angles while they are on, and only then', () =
   s.decide({ moveWall: { id: b, by: -9 } }); assert.ok(at(b)[0] > 5.4); s.undo(); s.undo();
   s.decide({ square: false }); s.decide({ move: { id: c, x: 6, z: 4.5 } }); assert.deepEqual(at(b), before[1]);
 });
+
+/** A 4 by 3 m room placed corner by corner, with these sides as pictures named them. */
+function placed(sides, corners = [[0, 0], [4, 0], [4, 3], [0, 3]], picked = []) {
+  const s = new Survey(FLOOR), eye = { x: 2, y: 0, z: 1.5 }, id = [];
+  s.hand = true;
+  corners.forEach(([x, z], i) => { s.decide({ mark: { x, z, eye }, from: id.at(-1) ?? null, side: i ? sides[i - 1] : null, picked: picked.includes(i - 1) }); id.push(s.active.corners.at(-1).id); });
+  s.decide({ join: [id.at(-1), id[0]], side: sides.at(-1), picked: picked.includes(corners.length - 1) });
+  const ray = (x, y, z) => { const d = [x - eye.x, y - eye.y, z - eye.z], l = Math.hypot(...d); return { x: d[0] / l, y: d[1] / l, z: d[2] / l }; };
+  const look = (type, [ax, az], [bx, bz]) => { s.active.sightings.push({ id: `T${s.active.sightings.length}`, type, eye, left: ray(ax, FLOOR, az), right: ray(bx, FLOOR, bz), top: null, leads: false }); s.placeOpenings(s.active); };
+  return { s, look, sides: () => s.chain().map(c => c.side || 'wall'), found: () => s.active.openings.filter(o => o.mid).map(o => o.type) };
+}
+test('stairs on sides that touch are one flight, on the longest side or the one the person picked', () => {
+  const at = [[0, 0], [4, 0], [4, 0.05], [4, 0.95], [3.5, 0.95], [3.5, 3], [0, 3]], sides = ['wall', 'stairs', 'stairs', 'stairs', 'wall', 'wall', 'wall'];
+  const r = placed(sides, at); assert.deepEqual(r.sides(), ['wall', 'wall', 'stairs', 'wall', 'wall', 'wall', 'wall']); assert.deepEqual(r.found(), ['stairs']);
+  r.look('stairs', [3.4, 0.3], [3.9, 1.4]); assert.deepEqual(r.found(), ['stairs'], 'seen again from another angle');
+  assert.deepEqual(placed(sides, at, [3]).sides(), ['wall', 'wall', 'wall', 'stairs', 'wall', 'wall', 'wall']);
+  assert.deepEqual(Survey.replay(r.s.record()).chain().map(c => c.side || 'wall'), r.sides());
+  assert.deepEqual(placed(['stairs', 'wall', 'stairs', 'wall']).found(), ['stairs', 'stairs'], 'stairs on far sides both count');
+});
+test('a door lies on one wall and counts once', () => {
+  const r = placed(['wall', 'wall', 'wall', 'wall']);
+  r.look('door', [2.6, 3], [3.5, 3]); assert.deepEqual(r.found(), ['door']);
+  r.look('door', [3.2, 2.95], [3.45, 2.95]); assert.deepEqual(r.found(), ['door'], 'a sliver of it');
+  r.look('door', [2.2, 1.2], [3.9, 2.9]); assert.deepEqual(r.found(), ['door'], 'straight across the room');
+  r.look('door', [0, 2.2], [0, 1.3]); assert.deepEqual(r.found(), ['door', 'door'], 'another wall');
+});
