@@ -47,6 +47,9 @@ async function run(camera, trouble) {
   const onScreen = p => page.evaluate(q => { const m = scanNow.mesh.m, [x, y, w] = [0, 1, 3].map(i => m[i] * q.x + m[4 + i] * q.y + m[8 + i] * q.z + m[12 + i]); return [(x / w + 1) / 2 * innerWidth, (1 - y / w) / 2 * innerHeight]; }, { ...p, y: FLOOR });
   const drag = async (p, q) => { await page.mouse.move(...await onScreen(p)); await page.mouse.down(); await page.mouse.move(...await onScreen(q), { steps: 8 }); await page.mouse.up(); await settle(page); };
   await drag(await circle(), { x: W - 0.2, z: 0.2 }); near(await circle(), W - 0.2, 0.2); await settle(page, 60); near(await circle(), W - 0.2, 0.2);
+  // A stray tap leaves it there. Undo puts it back, and from there a tap still places it.
+  await page.mouse.click(...await onScreen({ x: W, z: 0 })); await settle(page); near(await circle(), W - 0.2, 0.2);
+  await page.click('#back'); await settle(page); near(await circle(), W, 0);
   await page.mouse.click(...await onScreen({ x: W, z: 0 })); await settle(page); near(await circle(), W, 0, 0.02);
   await page.click('#main'); await settle(page);
   const read = () => page.evaluate(() => scanNow.survey.active.corners.map(c => [c.x, c.z, !!c.next])), c = await read();

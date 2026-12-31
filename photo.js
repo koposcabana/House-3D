@@ -1,10 +1,10 @@
 // Photo mode: one picture at a time. Claude finds the corners, and a light shows where to take the next picture.
-import * as C from './core.js?v=30';
-import { Survey, markNext } from './survey.js?v=30';
-import { FIXTURES, SIDES, isStairs, isOpen, typeName, steps, topEdge, topAt, say, lookAt, halfWallEnd, counts, footprint, thickness, usualThickness } from './extras.js?v=30';
-import { Painter, ring, dot, nameWall } from './draw.js?v=30';
-import { turnTo, lostText } from './guide.js?v=30';
-import { FLOOR, CEILING } from './corner.js?v=30';
+import * as C from './core.js?v=31';
+import { Survey, markNext } from './survey.js?v=31';
+import { FIXTURES, SIDES, isStairs, isOpen, typeName, steps, topEdge, topAt, say, lookAt, halfWallEnd, counts, footprint, thickness, usualThickness } from './extras.js?v=31';
+import { Painter, ring, dot, nameWall } from './draw.js?v=31';
+import { turnTo, lostText } from './guide.js?v=31';
+import { FLOOR, CEILING } from './corner.js?v=31';
 
 const GREEN = [0.25, 0.9, 0.45, 1], AMBER = [1, 0.75, 0.2, 1], WHITE = [1, 1, 1, 0.95], FAINT = [1, 1, 1, 0.3], BLUE = [0.35, 0.7, 1, 1], LIGHT = [1, 0.9, 0.45, 1];
 const OPENING = { door: [1, 0.64, 0.3, 1], window: [0.56, 0.83, 1, 1], 'wide opening': [0.85, 0.76, 1, 1], stairs: [1, 0.54, 0.82, 1], 'stairs down': [1, 0.54, 0.82, 1], railing: [0.5, 0.88, 0.82, 1] }, TINT = [0.35, 0.7, 1, 0.16], PINK = [1, 0.54, 0.82, 1];
@@ -109,7 +109,7 @@ export class PhotoScan {
   constructor(session, gl, tools) {
     Object.assign(this, tools, { session, gl });
     this.floor = new C.FloorFinder(); this.mesh = new C.LineMesh(); this.painter = new Painter(gl);
-    this.survey ||= null; this.plan = null; this.tracing = null; this.moves = []; this.moving = null; this.history = []; this.redone = []; this.sizing = null; this.reading = []; this.answers = []; this.unsent = []; this.checking = false; this.leaving = false; this.marker = null; this.grab = null; this.side = 'wall'; this.sidePicked = null; this.choosing = null; this.lining = null; this.picked = null; this.tall = C.DEFAULT_HEIGHT; this.tallSet = true; this.actions = []; this.frames = 0; this.lastLook = 0; this.started = performance.now();
+    this.survey ||= null; this.plan = null; this.tracing = null; this.moves = []; this.moving = null; this.history = []; this.redone = []; this.sizing = null; this.circles = []; this.reading = []; this.answers = []; this.unsent = []; this.checking = false; this.leaving = false; this.marker = null; this.grab = null; this.side = 'wall'; this.sidePicked = null; this.choosing = null; this.lining = null; this.picked = null; this.tall = C.DEFAULT_HEIGHT; this.tallSet = true; this.actions = []; this.frames = 0; this.lastLook = 0; this.started = performance.now();
     this.camera = { x: 0, y: 0, z: 0 }; this.ray = null; this.lens = null; this.sent = 0; this.waiting = null; this.problem = null; this.last = null; this.steady = null;
     this.eye.attach(session, gl);
   }
@@ -227,7 +227,11 @@ export class PhotoScan {
     if (this.lining) { this.bring(step(this.survey.active.corner(this.lining.lit))); this.lining.pivot ||= this.lining.lit; }
     else if (this.picked) this.movePicked(step(this.survey.active.corner(this.picked.id)));
     else if (this.plan?.mark === 'height') { this.tallSet = true; this.tall = Math.min(7, Math.max(0.4, this.tall + up * 0.01)); }
-    else if (this.marking && this.marker) this.setMarker(step(this.marker.free && this.touch?.marker || this.marker), true);
+    else if (this.marking && this.marker) {
+      if (!(performance.now() - this.nudged < 1500)) this.keepCircle();
+      this.nudged = performance.now();
+      this.setMarker(step(this.marker.free && this.touch?.marker || this.marker), true);
+    }
   }
   /** Which arrows to show. */
   get arrows() { return this.blind || this.waiting || this.steady || this.choosing || this.moving || this.tracing ? null : this.lining || this.picked || this.marking && this.marker ? 'all' : this.plan?.mark === 'height' ? 'up' : null; }
@@ -272,6 +276,11 @@ export class PhotoScan {
   floorAt([x, y]) { return this.lens && this.ray && this.survey ? C.hitHorizontal({ origin: this.camera, dir: C.direction(this.lens.matrix, this.lens.projection, x, y) }, this.survey.floorY, 9) : null; }
   /** How high a line of sight passes over the corner where the ceiling is being marked, or null. */
   heightAt(dir, origin = this.camera) { const c = this.survey.active.corner(this.plan.corner); return C.heightAtVertical({ origin, dir }, c.x, c.z, this.survey.floorY)?.height ?? null; }
+  /** Remembers where the circle is before it moves, so that Undo can put it back. A free circle has no place yet. */
+  keepCircle() {
+    if (this.circles.plan !== this.plan) { this.circles = []; this.circles.plan = this.plan; }
+    this.circles.push(this.marker?.free || !this.marker ? null : { ...this.marker });
+  }
   setMarker(at) { this.marker = { x: at.x, z: at.z, touched: true }; }
   /** How many pixels a place on the screen is from a line in the room, or Infinity when the line is out of view. */
   offLine(a, b, at) {
@@ -327,7 +336,7 @@ export class PhotoScan {
         const a = pick.wall || pick.top, b = this.survey.active.corner(a.next), l = flat(a, b), start = pick.wall && this.floorAt(from);
         if (pick.wall && !start) return;
         this.grab = { ...pick, start, nx: (b.z - a.z) / l, nz: (a.x - b.x) / l, by: 0, a: { x: a.x, z: a.z }, before: this.places(), high: this.survey.active.height, heights: this.survey.active.heights };
-      } else this.grab = { ...pick, to: this.offset(pick, from), before: this.places() };
+      } else { if (pick.marker) this.keepCircle(); this.grab = { ...pick, to: this.offset(pick, from), before: this.places() }; }
     }
     if (this.grab.wall || this.grab.top) { this.dragLine(this.grab, from, to); return; }
     const g = this.grab, at = this.floorAt(g.to(to));
@@ -410,7 +419,8 @@ export class PhotoScan {
     if (near?.d < 34 && !(own < near.d)) { if (near.c.id !== this.picked?.id) this.pick(near.c); navigator.vibrate?.(20); return; }
     if (this.picked) return;
     const p = this.marking && this.floorAt(at);
-    if (p) this.setMarker(p);
+    if (this.marking && this.marker?.touched) return; // It only moves by dragging and arrows once it has been placed, so a stray tap does nothing.
+    if (p) { this.keepCircle(); this.setMarker(p); }
     else if (this.plan?.mark === 'height' && !this.lineUnder(at)?.wall) return; // Here only a tap right on the line of a side counts.
     else if (!this.marking && !this.trace && this.ray && this.survey && !this.waiting && !this.steady && !this.moving) {
       // Tapping a side that is already there asks what it is.
@@ -828,6 +838,7 @@ export class PhotoScan {
     if (this.tracing) { const t = this.tracing; if (t.points.length) t.points.pop(); else if (t.done) { t.done--; this.undoStep(); } else if (t.type) t.type = null; else if (t.group) t.group = null; else this.tracing = null; return; }
     if (this.waiting || this.problem) { this.waiting?.stop.abort(); this.waiting = this.problem = this.last = null; this.unsent = []; return; }
     if (this.reading.length) { this.reading.pop().stop.abort(); this.toast('Left that picture out.'); return; }
+    if (this.marking && this.circles.plan === this.plan && this.circles.length) { this.marker = this.circles.pop(); return; }
     if (this.plan?.mark && !this.survey.plan(this.camera, this.lens).mark) { this.replan(); return; } // Only leaves marking by hand.
     this.undoStep();
   }
@@ -849,7 +860,7 @@ export class PhotoScan {
       busy: this.waiting ? Math.floor((performance.now() - this.waiting.since) / 1000) : null, problem: this.problem, tracing: this.tracing, moving: this.moving, sizing: this.sizing, lining: this.lining, picked: this.picked && { square: s.isSquare(s.active, s.active.corner(this.picked.id)) }, blind: this.blind, hand: this.hand ? this.about() : null, views: this.views, free: !this.tallSet, onFloor: !!(s && C.hitHorizontal(this.ray, s.floorY, 9)), choosing: this.choosing, side: this.side, markerAt: this.markerAt, ceilingShows: this.ceilingShows, details: !!this.trace, found: summary(s),
       hint: this.checking && s?.waiting[0], reading: this.reading.length, marker: this.marking ? this.marker : null, dragging: !!this.grab, aimed: this.marking && this.marker ? true : this.tracing ? !this.tracing.type || !!this.spot() : this.plan?.mark === 'height' || !!(s && C.hitHorizontal(this.ray, s.floorY, 12)), slowFloor: performance.now() - this.started > 10000 });
     this.sync();
-    this.show(now, this.unfinished || this.history.length > 0, { redo: !this.unfinished && this.redone.length > 0, turn: s?.active.corners.length > 1, lineUp: s?.active.corners.length > 0 && !this.blind, square: this.trace ? null : this.square, arrows: this.arrows });
+    this.show(now, this.unfinished || this.history.length > 0 || this.marking && this.circles.plan === this.plan && this.circles.length > 0, { redo: !this.unfinished && this.redone.length > 0, turn: s?.active.corners.length > 1, lineUp: s?.active.corners.length > 0 && !this.blind, square: this.trace ? null : this.square, arrows: this.arrows });
     const p = !this.waiting && !this.tracing && this.plan?.stand ? this.plan : null;
     const model = houseModel(s, this.scaleFactor), wall = p?.kind === 'wall' && p.wall !== undefined ? `Wall ${p.wall + 1}` : null;
     this.map({ ...model, active: wall ? model.walls.findIndex(w => w.name === wall) : -1, heading: Math.atan2(this.ray.dir.x, -this.ray.dir.z), you: [this.camera.x, this.camera.z], spots: this.pointed().map(k => ({ at: [k.x, k.z], color: k.color })), clear: this.markerAt, light: p && { at: [p.stand.x, p.stand.z], aim: [p.aim.x, p.aim.z] } });

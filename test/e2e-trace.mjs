@@ -6,13 +6,15 @@ const near = (p, q, e = 0.03) => assert.ok(p && Math.hypot(p.x - q.x, p.z - q.z)
 
 async function run(options) {
   const page = await open(browser, url, options, { query: '', first: 'Start at any corner' }), { W, D, FLOOR, CEIL } = await page.evaluate(() => fake), P = [{ x: 0, z: 0 }, { x: W, z: 0 }, { x: W, z: D }, { x: 0, z: D }];
-  const shot = n => process.argv[2] && page.screenshot({ path: `${process.argv[2]}/trace-${n}.png` });
+  const shot = async n => { await still(); return picture(n); }, picture = n => process.argv[2] && page.screenshot({ path: `${process.argv[2]}/trace-${n}.png` });
   const step = () => page.textContent('#step'), main = () => page.textContent('#main'), next = async () => { await page.click('#main'); await settle(page); }, alt = async t => { await page.click(`#alts button:has-text("${t}")`); await settle(page); };
   const circle = () => page.evaluate(() => scanNow.marker), corners = () => page.evaluate(() => scanNow.survey.chain().map(c => ({ x: c.x, z: c.z })));
   // Where a place in the real room is on the screen, whatever the outline thinks.
   const real = async (p, y = FLOOR) => page.evaluate(async ([q, y]) => { const { look } = await import('./test/math.js'), { view, projection: P } = look(fake.eye, fake.at, true), v = [0, 1, 2].map(i => view[i] * q.x + view[4 + i] * y + view[8 + i] * q.z + view[12 + i]), w = -v[2]; return [((P[0] * v[0] + P[8] * v[2]) / w + 1) / 2 * innerWidth, (1 - (P[5] * v[1] + P[9] * v[2]) / w) / 2 * innerHeight]; }, [p, y]);
   const pull = async (a, b) => { await page.mouse.move(...a); await page.mouse.down(); await page.mouse.move(a[0] + 40, a[1] - 40, { steps: 4 }); await page.mouse.move(...b, { steps: 10 }); await settle(page, 4); await page.mouse.up(); await settle(page); };
   const inward = (p, k = 0.35) => ({ x: p.x + (W / 2 - p.x) * k, y: FLOOR, z: p.z + (D / 2 - p.z) * k });
+  // Nothing may change place from one step to the next.
+  const spots = {}, still = async () => { for (const id of ['main', 'back', 'redo', 'finish', 'live', 'arrows', 'panel', 'lineUp', 'square', 'turn']) { const b = await page.locator(`#${id}`).boundingBox(); if (!b) continue; const at = JSON.stringify(b); spots[id] ??= at; assert.equal(at, spots[id], `${id} moved at "${await page.textContent('#title')}"`); } };
   assert.ok(await page.isHidden('#mode')); assert.ok(await page.isHidden('#lineUp'));
   assert.doesNotMatch(await page.textContent('#alts'), /picture/i);
   const by = async (from, to) => { const [a, b] = [await real(from), await real(to)]; await pull([90, 330], [90 + b[0] - a[0], 330 + b[1] - a[1]]); }; // The finger stays well away from the circle.
@@ -117,7 +119,17 @@ async function run(options) {
   assert.deepEqual(page.errors, []);
   return `${JSON.stringify(options)} ${r.corners.length} corners, ${r.floorArea} m2, ${r.height} m`;
 }
+/** With the real pause: a touch right after a button does nothing, and neither does one on the panel, the text or beside the arrows. */
+async function strays() {
+  const page = await open(browser, url, {}, { query: '', first: 'Start at any corner', quiet: 400 }), circle = () => page.evaluate(() => ({ ...scanNow.marker, corners: scanNow.survey.active.corners.length }));
+  await aim(page, { x: 0.5, y: fakeFloor, z: 0.5 }); await page.waitForTimeout(450);
+  for (const [x, y] of [[200, 90], [30, 560], [206, 700]]) await page.mouse.click(x, y); await settle(page); assert.ok((await circle()).free, 'taps on the text, between the arrows and on the panel');
+  await page.click('#main'); await page.mouse.click(150, 400); await settle(page); const now = await circle(); assert.equal(now.corners, 1); assert.ok(now.free, 'a tap right after Next');
+  await page.waitForTimeout(450); await page.mouse.click(150, 400); await settle(page); assert.ok(!(await circle()).free, 'a tap later on counts');
+  assert.deepEqual(page.errors, []); return 'stray touches do nothing';
+}
+const fakeFloor = -1.4;
 process.on('unhandledRejection', () => {});
-try { for (const x of await Promise.all([run({}), run({ camera: 'upright' }), run({ tilt: true })])) console.log(x); console.log('drag trace passed'); }
+try { for (const x of await Promise.all([run({}), run({ camera: 'upright' }), run({ tilt: true }), strays()])) console.log(x); console.log('drag trace passed'); }
 catch (e) { console.error(e); process.exitCode = 1; }
 finally { await browser.close(); server.close(); }

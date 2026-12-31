@@ -1,17 +1,17 @@
-import * as C from './core.js?v=30';
-import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=30';
-import { drawModel } from './model.js?v=30';
-import { Tilt } from './tilt.js?v=30';
-import { Painter, ring, nameWall } from './draw.js?v=30';
-import { PhotoScan } from './photo.js?v=30';
-import { SIDES, isStairs, typeName } from './extras.js?v=30';
-import { DragTrace } from './trace.js?v=30';
-import { CornerShots } from './shots.js?v=30';
-import { Survey } from './survey.js?v=30';
-import { Claude, MODELS, saved } from './ask.js?v=30';
-import { Eye } from './eye.js?v=30';
-import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=30';
-import { Gesture, Arc } from './gesture.js?v=30';
+import * as C from './core.js?v=31';
+import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=31';
+import { drawModel } from './model.js?v=31';
+import { Tilt } from './tilt.js?v=31';
+import { Painter, ring, nameWall } from './draw.js?v=31';
+import { PhotoScan } from './photo.js?v=31';
+import { SIDES, isStairs, typeName } from './extras.js?v=31';
+import { DragTrace } from './trace.js?v=31';
+import { CornerShots } from './shots.js?v=31';
+import { Survey } from './survey.js?v=31';
+import { Claude, MODELS, saved } from './ask.js?v=31';
+import { Eye } from './eye.js?v=31';
+import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=31';
+import { Gesture, Arc } from './gesture.js?v=31';
 
 const $ = id => document.getElementById(id);
 const GREEN = [0.25, 0.9, 0.45, 1], AMBER = [1, 0.75, 0.2, 1], WHITE = [1, 1, 1, 0.95], FAINT = [1, 1, 1, 0.45], BLUE = [0.35, 0.7, 1, 1];
@@ -22,7 +22,7 @@ const REACH = { auto: 7, assist: 12, manual: 0 };
 // Corners this close to the cross are offered as choices when there are several.
 const PICK = { auto: 10, assist: 14, manual: 0 };
 const HOLD = 1500; // Milliseconds the cross must rest on a found corner before it is marked.
-const VERSION = 'web-0.21';
+const VERSION = 'web-0.22';
 const LINE = 0.0035, SAVED = 'room-scan-last';
 
 const tilt = new Tilt();
@@ -664,6 +664,13 @@ class Scan {
   }
 }
 
+// A finger that comes down just as the choices change was meant for what was there before. For this long after a change,
+// or after any button, such a touch does nothing.
+const QUIET = 400;
+let quietFrom = -Infinity, changedAt = -Infinity;
+const quiet = () => performance.now() - quietFrom < QUIET;
+$('overlay').addEventListener('click', e => { if (e.target.closest('button')) quietFrom = performance.now(); }, true);
+
 /** Puts one instruction and its buttons on screen. */
 function showPrompt(p) {
   $('title').textContent = p.title;
@@ -672,6 +679,9 @@ function showPrompt(p) {
   $('main').hidden = !p.main;
   if (p.main) set($('main'), p.main);
   // Rebuilt only when the choices change, so a button is never swapped out mid-tap.
+  const now = [p.main?.action, ...p.alts.map(b => b.action)].join();
+  if ($('panel').dataset.now !== now) { $('panel').dataset.now = now; quietFrom = changedAt = performance.now(); }
+  $('alts').classList.toggle('many', p.alts.length > 4); $('alts').classList.toggle('below', !!p.main);
   const key = p.alts.map(b => b.action + b.label).join();
   if ($('alts').dataset.key !== key) {
     $('alts').dataset.key = key;
@@ -684,8 +694,8 @@ function showPrompt(p) {
 let map = null, mapView = null;
 /** Draws the model small, and also large while the full view is open. */
 function showMap(model) {
-  // It moves out of the way of something to drag.
-  if (model.clear) { const l = $('live'), { top, bottom } = l.getBoundingClientRect(), [x, y] = model.clear; $('dock').classList.toggle('left', x > 0.5 && y * innerHeight > top - 60 && y * innerHeight < bottom + 60); } else $('dock').classList.remove('left');
+  // It fades when something to drag is behind it.
+  if (model.clear) { const l = $('live'), { top, bottom } = l.getBoundingClientRect(), [x, y] = model.clear; l.classList.toggle('see', x > 0.5 && y * innerHeight > top - 30 && y * innerHeight < bottom + 30); } else $('live').classList.remove('see');
   map = model;
   drawModel($('live'), { ...model, walls: model.walls.map((w, i) => i === model.active && w.name ? { ...w, label: w.name } : w) });
   if (!mapView) return;
@@ -792,9 +802,9 @@ function showHouse(r, cell) {
 }
 
 /** Takes down everything that is placed over the camera view, and closes the full-screen wireframe. */
-function clearMarks() { $('picks').hidden = true; $('tags').replaceChildren(); $('wallTag').hidden = true; $('turn').hidden = $('square').hidden = $('lineUp').hidden = $('arrows').hidden = true; closeMap(); }
+function clearMarks() { $('picks').hidden = true; $('tags').replaceChildren(); $('wallTag').hidden = true; $('turn').hidden = $('square').hidden = $('lineUp').hidden = $('arrows').hidden = $('side').hidden = true; closeMap(); }
 const photoTools = () => ({ eye, claude: new Claude(saved.key, saved.model), toast, save, version: VERSION, map: showMap, wallTag: $('wallTag'), askKey, askLength, tilt, saved, details: addDetails,
-  show: (p, canUndo = false, { turn = false, redo = false, lineUp = false, square = null, arrows = null } = {}) => { showPrompt(p); $('back').textContent = 'Undo'; $('back').disabled = !canUndo; $('redo').hidden = false; $('redo').disabled = !redo; $('turn').hidden = !turn; $('lineUp').hidden = !lineUp; $('arrows').hidden = !arrows; $('arrows').dataset.show = arrows; $('square').hidden = square === null; $('square').setAttribute('aria-pressed', !!square); } });
+  show: (p, canUndo = false, { turn = false, redo = false, lineUp = false, square = null, arrows = null } = {}) => { showPrompt(p); $('back').textContent = 'Undo'; $('back').disabled = !canUndo; $('redo').hidden = false; $('redo').disabled = !redo; $('turn').hidden = !turn; $('lineUp').hidden = !lineUp; $('side').hidden = !turn && !lineUp && square === null; $('arrows').hidden = !arrows; $('arrows').dataset.show = arrows; $('square').hidden = square === null; $('square').setAttribute('aria-pressed', !!square); } });
 
 /** Carries a finished trace over to Photo mode in the same AR session, so both share one set of positions. */
 function addDetails(from) {
@@ -853,6 +863,7 @@ $('controls').addEventListener('pointerdown', () => { aimAtTouch = aimNow(); sca
 $('controls').addEventListener('click', e => {
   const { action, number } = e.target.closest('button')?.dataset || {}, aim = aimAtTouch || aimNow();
   aimAtTouch = null;
+  if (action && e.target.closest('#panel') && performance.now() - changedAt < QUIET) return;
   if (action && scan?.press) scan.press(action);
   else if (action === 'enough' && scan?.lostAt != null) scan.enough(); // Needs no aim, so it works while the phone is lost.
   else if (action && aim) act(action, aim, number);
@@ -886,7 +897,7 @@ const gesture = new Gesture({
   },
 });
 const place = ([x, y]) => [x / innerWidth, y / innerHeight];
-$('pad').addEventListener('pointerdown', e => gesture.down(e.pointerId, e.clientX, e.clientY));
+$('pad').addEventListener('pointerdown', e => !quiet() && gesture.down(e.pointerId, e.clientX, e.clientY));
 $('pad').addEventListener('pointermove', e => gesture.move(e.pointerId, e.clientX, e.clientY));
 $('pad').addEventListener('pointerup', e => gesture.up(e.pointerId));
 $('pad').addEventListener('pointercancel', e => gesture.up(e.pointerId, true));
