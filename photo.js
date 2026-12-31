@@ -1,10 +1,10 @@
 // Photo mode: one picture at a time. Claude finds the corners, and a light shows where to take the next picture.
-import * as C from './core.js?v=10';
-import { Survey } from './survey.js?v=10';
-import { Painter, ring } from './draw.js?v=10';
-import { turnTo, lostText } from './guide.js?v=10';
-import { drawModel } from './model.js?v=10';
-import { FLOOR, CEILING } from './corner.js?v=10';
+import * as C from './core.js?v=11';
+import { Survey } from './survey.js?v=11';
+import { Painter, ring } from './draw.js?v=11';
+import { turnTo, lostText } from './guide.js?v=11';
+import { drawModel } from './model.js?v=11';
+import { FLOOR, CEILING } from './corner.js?v=11';
 
 const GREEN = [0.25, 0.9, 0.45, 1], AMBER = [1, 0.75, 0.2, 1], WHITE = [1, 1, 1, 0.95], FAINT = [1, 1, 1, 0.3], BLUE = [0.35, 0.7, 1, 1], LIGHT = [1, 0.9, 0.45, 1];
 const LINE = 0.0035, NEAR = 0.6, ON_TARGET = 12;
@@ -20,7 +20,13 @@ export function photoPrompt(s) {
   if (s.problem) return { title, text: s.problem.message, main: s.problem.fix === 'resend' ? button('resend', 'Send it again') : s.problem.fix === 'key' ? button('finish', 'Finish') : button('take', 'Take picture'), alts: s.problem.fix === 'retake' ? [] : [button('take', 'Take a new picture')] };
   const p = s.plan, take = button('take', 'Take picture');
   if (p.kind === 'done') return { title: 'All done', text: p.text, main: button('finish', 'See my house'), alts: [button('take', 'Take another picture')] };
+  if (p.mark) {
+    const height = p.mark === 'height', back = button('take', 'Take a picture instead');
+    return { title: height ? 'Mark the ceiling' : 'Mark the corner yourself', text: p.text, main: button('mark', height ? 'Next: this is the ceiling' : 'Next: this is the corner', s.aimed),
+      alts: [...(p.join ? [button('join', 'It is one I already have: close the room')] : []), ...(height ? [button('skipHeight', 'Skip the ceiling height')] : []), back] };
+  }
   const alts = [];
+  if (p.kind === 'corner' || p.kind === 'start') alts.push(button('byHand', p.corner ? 'Mark the next corner myself' : 'Mark a corner myself'));
   if (p.join) alts.push(button('join', 'Those two corners share one wall'));
   if (p.kind === 'wall') alts.push(button('skipWall', 'Skip this wall'));
   if (p.kind === 'ceiling') alts.push(button('skipHeight', 'Skip the ceiling height'));
@@ -97,6 +103,23 @@ export class PhotoScan {
   }
   begun(y) { this.survey = new Survey(y); this.replan(); }
   replan() { this.plan = this.survey.plan(this.camera, this.lens); }
+  /** Remembers the aim from when a finger landed, because tapping nudges the phone. */
+  touched() { this.touch = this.ray && { ray: this.ray, camera: { ...this.camera } }; }
+  /** Marks the corner or ceiling under the cross. Returns what is wrong, or null. */
+  mark() {
+    const s = this.survey, p = this.plan, { ray, camera } = this.touch || { ray: this.ray, camera: { ...this.camera } }, c = s.active.corner(p.corner);
+    if (p.mark === 'height') {
+      const h = C.heightAtVertical(ray, c.x, c.z, s.floorY), problem = C.ceilingProblem(h);
+      if (problem) return problem;
+      s.decide({ markHeight: h.height });
+      return null;
+    }
+    const at = C.hitHorizontal(ray, s.floorY, 12);
+    if (!at) return 'Point at the floor, right at the corner.';
+    if (c && flat(at, c) < 0.03) return `That is ${s.label(c)}. Mark the next one.`;
+    s.decide({ mark: { x: at.x, z: at.z, eye: camera }, from: p.mark === 'next' ? p.corner : null });
+    return null;
+  }
 
   /** Waits until the phone is still, so that the picture is sharp, but no longer than two seconds. */
   settle(time, view, aspect, before) {
@@ -136,7 +159,7 @@ export class PhotoScan {
       this.survey.addPhoto(shot.photo, seen, spots);
       this.last = null;
       const more = count(this.survey) - corners;
-      this.toast(more > 0 ? `Added ${more} corner${more > 1 ? 's' : ''}.` : 'No new corner in that one. It still helps.');
+      this.toast(more > 0 ? `Added ${more} corner${more > 1 ? 's' : ''}.` : seen.corners.length ? 'No new corner in that one. It still helps.' : 'Claude saw no corner in that picture.');
       navigator.vibrate?.([40, 60, 40]);
       this.replan();
       this.save(this.result());
@@ -156,6 +179,11 @@ export class PhotoScan {
       else if (action === 'stop') { this.waiting?.stop.abort(); this.waiting = null; this.last = null; }
       else if (action === 'finish') this.session.end();
       else if (action === 'useFloor') { if (this.hit === null) this.toast('Nothing found there yet. Move slowly and try again.'); else this.begun(this.hit); }
+      else if (action === 'byHand') this.plan = { ...p, mark: p.corner ? 'next' : 'first', stand: null, aim: null, text: p.corner ? `Follow the wall to the right of the yellow line at ${this.survey.label(this.survey.active.corner(p.corner))}. Put the cross on the next corner, right where the walls meet the floor.` : 'Put the cross on any corner, right where the walls meet the floor.' };
+      else if (action === 'mark') {
+        const problem = this.mark();
+        if (problem) this.toast(problem); else { this.replan(); this.save(this.result()); }
+      }
       else if (action === 'back') this.back();
       else {
         this.survey.decide(action === 'join' ? { join: p.join } : action === 'skipWall' ? { skipWall: p.corner } : action === 'skipHeight' ? { skipHeight: true } : { skipDoor: p.door });
@@ -169,6 +197,7 @@ export class PhotoScan {
   back() {
     this.steady = null;
     if (this.waiting || this.problem) { this.waiting?.stop.abort(); this.waiting = this.problem = this.last = null; return; }
+    if (this.plan?.mark && !this.survey.plan(this.camera, this.lens).mark) { this.replan(); return; } // Only leaves marking by hand.
     if (!this.survey?.log.length) return;
     this.survey.undo(); this.replan(); this.save(this.result());
   }
@@ -176,13 +205,13 @@ export class PhotoScan {
   result() {
     const ms = [...this.claude.ms].sort((a, b) => a - b);
     return this.survey.toResult({ version: this.version, mode: 'photo', date: new Date().toISOString(), finished: this.plan.kind === 'done',
-      ai: { model: this.claude.model, sent: this.sent, typicalMs: ms[ms.length >> 1] ?? null, dollars: +this.claude.cost.toFixed(3), phoneModel: this.eye.status, flipped: this.eye.flip } });
+      ai: { model: this.claude.model, sent: this.sent, typicalMs: ms[ms.length >> 1] ?? null, marked: this.survey.log.filter(e => e.mark || e.markHeight).length, dollars: +this.claude.cost.toFixed(3), phoneModel: this.eye.status, flipped: this.eye.flip }, log: this.survey.record() });
   }
 
   publish() {
     if (!this.ray) return;
     const s = this.survey, now = this.now = photoPrompt({ survey: s, plan: this.plan, camera: this.camera, dir: this.ray.dir, shots: s?.photos.length || 0, steadying: !!this.steady,
-      busy: this.waiting ? Math.floor((performance.now() - this.waiting.since) / 1000) : null, problem: this.problem, slowFloor: performance.now() - this.started > 10000 });
+      busy: this.waiting ? Math.floor((performance.now() - this.waiting.since) / 1000) : null, problem: this.problem, aimed: this.plan?.mark === 'height' || !!(s && C.hitHorizontal(this.ray, s.floorY, 12)), slowFloor: performance.now() - this.started > 10000 });
     this.show(now, !!(s?.log.length || this.waiting || this.problem));
     const p = !this.waiting && this.plan?.stand ? this.plan : null;
     drawModel(this.canvas, { ...houseModel(s), heading: Math.atan2(this.ray.dir.x, -this.ray.dir.z), you: [this.camera.x, this.camera.z], light: p && { at: [p.stand.x, p.stand.z], aim: [p.aim.x, p.aim.z] } });
@@ -205,6 +234,12 @@ export class PhotoScan {
           const [lo, hi] = o.type === 'window' ? [y + 0.9, y + 2] : [y, y + 2.03], q = [[o.a, lo], [o.b, lo], [o.b, hi], [o.a, hi]].map(([c, h]) => ({ x: c.x, y: h, z: c.z }));
           q.forEach((a, i) => mesh.line(a, q[(i + 1) % 4], LINE, BLUE));
         }
+      }
+      if (p?.mark === 'next' && !this.waiting) {
+        // The wall to follow starts at this line, and the dashes run to where the cross meets the floor.
+        const c = s.active.corner(p.corner), at = C.hitHorizontal(this.ray, y, 12);
+        mesh.line({ x: c.x, y, z: c.z }, { x: c.x, y: y + 2.4, z: c.z }, LINE * 3, LIGHT);
+        if (at) { mesh.dashed({ x: c.x, y, z: c.z }, at, LINE, BLUE); ring(mesh, at, 0.05, LINE, BLUE); }
       }
       if (p?.stand && !this.waiting && !this.steady) this.light(p, y);
     }

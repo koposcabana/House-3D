@@ -54,6 +54,14 @@ async function run(camera, trouble) {
     return ['trouble', calls.length];
   }
   await take(1);
+  // Marking by hand: the cross on the next corner, then Next. Back undoes it.
+  await page.click('#alts button:has-text("Mark the next corner myself")'); await settle(page);
+  await aim(page, { x: W, y: FLOOR, z: 0 }); await shot(page, `${camera[0]}-mark`);
+  await page.click('#main'); await settle(page);
+  const c = await page.evaluate(() => scanNow.survey.active.corners.map(c => [c.x, c.z, !!c.next]));
+  assert.ok(c.length === 2 && c[0][2] && Math.hypot(c[1][0] - W, c[1][1]) < 0.02, JSON.stringify(c));
+  await page.click('#back'); await settle(page);
+  assert.equal(await page.evaluate(() => scanNow.survey.active.corners.length), 1);
   let i = 1, away = false, door = false;
   for (let p; (p = await plan()).kind !== 'done'; i++) {
     assert.ok(i < 45, `never finished: ${await text(page, '#step')}`);

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Survey } from '../survey.js';
 import { look } from './math.js';
-import { HOUSE, describe, inRoom } from './house.js';
+import { HOUSE, describe, inRoom, pointOut } from './house.js';
 
 const FLOOR = -1.4;
 export function shoot(stand, aim) {
@@ -15,7 +15,8 @@ function walk(house, { noise, start = { x: 2.5, z: 2 }, aim = { x: 0, y: -0.2, z
   let photo = shoot(start, aim);
   for (let i = 0; i < 60; i++) {
     s.addPhoto(drift ? drift(photo, i) : photo, describe(photo, house, FLOOR, noise));
-    const p = s.plan(photo.camera, photo);
+    let p = s.plan(photo.camera, photo);
+    if (p.mark) { steps.push(`mark ${p.mark}`); p = pointOut(s, p, photo.camera, house); }
     steps.push(`${p.kind}:${p.corner || p.door || ''}`);
     if (p.kind === 'done') return { s, steps };
     assert.ok(p.stand && p.aim, JSON.stringify(p) + steps.join(' '));
@@ -39,6 +40,17 @@ test('follows the light through a two-room house with an L-shaped kitchen', () =
   same(r, HOUSE, 0.02);
   assert.deepEqual(r.rooms[0].openings.map(o => [o.type, o.leadsTo]).sort(), [['door', 2], ['window', null]]);
   assert.deepEqual(r.rooms[1].openings.map(o => [o.type, o.leadsTo]), [['door', 1]]);
+});
+test('a saved record gives the same house again', () => {
+  const { s } = walk(HOUSE), again = Survey.replay(s.record());
+  assert.deepEqual(again.toResult().rooms.map(r => [r.name, r.closed, r.corners.length, r.openings.length]), s.toResult().rooms.map(r => [r.name, r.closed, r.corners.length, r.openings.length]));
+});
+test('never asks for one view more than twice, and carries on once the person marks the corner', () => {
+  // Claude never sees the corner at (5, 4).
+  const blind = { ...HOUSE, blind: [5, 4] }, { s, steps } = walk(blind);
+  assert.ok(steps.includes('mark next'), steps.join(' '));
+  same(s.toResult(), HOUSE, 0.06);
+  for (const a of s.photos) assert.ok(s.photos.filter(b => Math.hypot(a.camera.x - b.camera.x, a.camera.z - b.camera.z) < 0.3 && Math.abs(s.facing(a) - s.facing(b)) < 0.05).length <= 3);
 });
 test('copes with places that are about 1% off', () => {
   let seed = 7;

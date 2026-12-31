@@ -10,6 +10,8 @@ After changing a script, raise the `?v=` number on every import so phones do not
 
 `photo.js` takes one picture at a time. `ask.js` sends it to Claude through Anthropic's own library in `claude/`, and gets back where the walls meet, doors, windows and colors. `survey.js` turns those places into walls using the phone's exact position, and picks where to stand next, room after room. A light shows the place.
 
+When the same view has been tried twice without finding the next corner, the person marks it with the cross instead. The results hold a `log` of every answer without the pictures, and `Survey.replay` works a scan out again from it.
+
 The person types their own Anthropic API key, which is kept in that browser's storage and sent only to Anthropic. Never put a key in these files. Other pages on the same web address can read that storage, so use a key with a low spending limit.
 
 ## Lining up

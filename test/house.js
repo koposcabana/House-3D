@@ -12,6 +12,20 @@ export const HOUSE = { height: 2.5, rooms: [
 ] };
 export const inRoom = (p, poly) => { let odd = false; poly.forEach((a, i) => { const b = poly[(i + 1) % poly.length]; if (a[1] > p.z !== b[1] > p.z && p.x < (b[0] - a[0]) * (p.z - a[1]) / (b[1] - a[1]) + a[0]) odd = !odd; }); return odd; };
 
+/** Does what the survey asks a person to point out, 1 cm off. Returns the next plan. */
+export function pointOut(s, plan, camera, house) {
+  for (let i = 0; plan.mark && i < 9; i++) {
+    if (plan.mark === 'height') s.decide({ markHeight: house.height });
+    else {
+      const from = plan.mark === 'next' ? s.active.corner(plan.corner) : null, near = (r, p) => Math.min(...r.poly.map(c => Math.hypot(c[0] - p.x, c[1] - p.z)));
+      const { poly } = [...house.rooms].sort((a, b) => near(a, from || camera) - near(b, from || camera))[0], n = from ? poly.map((c, k) => [Math.hypot(c[0] - from.x, c[1] - from.z), k]).sort((a, b) => a[0] - b[0])[0][1] + 1 : 0, [x, z] = poly[n % poly.length];
+      s.decide({ mark: { x: x + 0.01, z, eye: camera }, from: from?.id ?? null });
+    }
+    plan = s.plan(camera);
+  }
+  return plan;
+}
+
 export function describe(photo, house, floorY, noise = () => 0) {
   const n = house.rooms.findIndex(r => inRoom(photo.camera, r.poly)), room = house.rooms[n];
   if (!room) return { room_name: '', corners: [], openings: [], wall_color: null, floor_color: null };
@@ -25,7 +39,7 @@ export function describe(photo, house, floorY, noise = () => 0) {
   const at = (x, y, z) => { const q = inPicture(photo, { x, y, z }); return q && q.x > 0.01 && q.x < 0.99 && q.y > 0.01 && q.y < 0.99 ? { x: q.x + noise(), y: q.y + noise() } : null; };
   const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
   const corners = poly.flatMap((c, i) => {
-    if (!sees(...c)) return [];
+    if (!sees(...c) || house.blind && c[0] === house.blind[0] && c[1] === house.blind[1]) return [];
     const floor = at(c[0], floorY, c[1]), ceiling = at(c[0], floorY + house.height, c[1]);
     if (!floor && !ceiling) return [];
     const y = floor ? floorY : floorY + house.height;

@@ -1,12 +1,12 @@
-import * as C from './core.js?v=10';
-import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=10';
-import { drawModel } from './model.js?v=10';
-import { Painter, ring } from './draw.js?v=10';
-import { PhotoScan } from './photo.js?v=10';
-import { Claude, MODELS, saved } from './ask.js?v=10';
-import { Eye } from './eye.js?v=10';
-import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=10';
-import { Gesture } from './gesture.js?v=10';
+import * as C from './core.js?v=11';
+import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=11';
+import { drawModel } from './model.js?v=11';
+import { Painter, ring } from './draw.js?v=11';
+import { PhotoScan } from './photo.js?v=11';
+import { Claude, MODELS, saved } from './ask.js?v=11';
+import { Eye } from './eye.js?v=11';
+import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=11';
+import { Gesture } from './gesture.js?v=11';
 
 const $ = id => document.getElementById(id);
 const GREEN = [0.25, 0.9, 0.45, 1], AMBER = [1, 0.75, 0.2, 1], WHITE = [1, 1, 1, 0.95], FAINT = [1, 1, 1, 0.45], BLUE = [0.35, 0.7, 1, 1];
@@ -17,7 +17,7 @@ const REACH = { auto: 7, assist: 12, manual: 0 };
 // Corners this close to the cross are offered as choices when there are several.
 const PICK = { auto: 10, assist: 14, manual: 0 };
 const HOLD = 1500; // Milliseconds the cross must rest on a found corner before it is marked.
-const VERSION = 'web-0.5.1';
+const VERSION = 'web-0.5.2';
 const LINE = 0.0035, SAVED = 'room-scan-last';
 
 let supported = null, scan = null, result = null, toastTimer, mode = 'auto';
@@ -698,7 +698,7 @@ async function start() {
 // Tapping nudges the phone, so an action uses the aim from the moment the finger landed.
 let aimAtTouch = null;
 const aimNow = () => scan?.ray && scan.sights ? { ray: scan.ray, camera: scan.camera, seen: [FLOOR, CEILING].flatMap(kind => scan.sights[kind].points.map(p => ({ ...p, kind }))) } : null;
-$('controls').addEventListener('pointerdown', () => { aimAtTouch = aimNow(); });
+$('controls').addEventListener('pointerdown', () => { aimAtTouch = aimNow(); scan?.touched?.(); });
 $('controls').addEventListener('click', e => {
   const { action, number } = e.target.closest('button')?.dataset || {}, aim = aimAtTouch || aimNow();
   aimAtTouch = null;
