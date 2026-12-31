@@ -1,10 +1,10 @@
 // Photo mode: one picture at a time. Claude finds the corners, and a light shows where to take the next picture.
-import * as C from './core.js?v=33';
-import { Survey, markNext } from './survey.js?v=33';
-import { FIXTURES, SIDES, isStairs, isOpen, typeName, steps, topEdge, topAt, say, lookAt, halfWallEnd, counts, footprint, thickness, usualThickness } from './extras.js?v=33';
-import { Painter, ring, dot, nameWall } from './draw.js?v=33';
-import { turnTo, lostText } from './guide.js?v=33';
-import { FLOOR, CEILING } from './corner.js?v=33';
+import * as C from './core.js?v=34';
+import { Survey, markNext } from './survey.js?v=34';
+import { FIXTURES, SIDES, isStairs, isOpen, typeName, steps, topEdge, topAt, say, lookAt, halfWallEnd, counts, footprint, thickness, usualThickness } from './extras.js?v=34';
+import { Painter, ring, dot, nameWall } from './draw.js?v=34';
+import { turnTo, lostText } from './guide.js?v=34';
+import { FLOOR, CEILING } from './corner.js?v=34';
 
 const GREEN = [0.25, 0.9, 0.45, 1], AMBER = [1, 0.75, 0.2, 1], WHITE = [1, 1, 1, 0.95], FAINT = [1, 1, 1, 0.3], BLUE = [0.35, 0.7, 1, 1], LIGHT = [1, 0.9, 0.45, 1];
 const OPENING = { door: [1, 0.64, 0.3, 1], window: [0.56, 0.83, 1, 1], 'wide opening': [0.85, 0.76, 1, 1], stairs: [1, 0.54, 0.82, 1], 'stairs down': [1, 0.54, 0.82, 1], railing: [0.5, 0.88, 0.82, 1] }, TINT = [0.35, 0.7, 1, 0.16], PINK = [1, 0.54, 0.82, 1];
@@ -45,6 +45,15 @@ export function photoPrompt(s) {
   if (s.choosing) return { title: 'What is this side?', text: `What runs along the ${s.choosing.corner ? 'blue' : 'green'} line on the floor?`, main: null, alts: [...Object.entries(SIDES).map(([k, v]) => button(`side:${k}`, v.label)), ...(s.hand && s.choosing.corner ? [button('typeSide', 'Type its real length')] : []), button('keepSide', 'Cancel')] };
   if (s.steadying) return { title, text: 'Hold still.', main: null, alts: [] };
   if (s.busy !== null) return { title, text: `Claude is looking at the picture. ${s.busy} s`, main: null, alts: [button('stop', 'Cancel this picture')] };
+  if (s.walk && !s.plan?.mark) {
+    const w = s.walk, count = `${w.sent} picture${w.sent === 1 ? '' : 's'}, about $${w.dollars.toFixed(2)}`, name = s.survey.active.name, title = `Walkthrough${name ? `: ${name}` : ''} (${count})`;
+    const end = button('end', w.ending ? 'Stop now without them' : 'Done: see my house'), corner = button('corner', 'Place a corner myself'), room = button('newRoom', 'I am in a new room');
+    if (s.problem) return { title, text: s.problem.message, main: s.problem.fix === 'camera' ? null : s.problem.fix === 'key' ? button('newKey', 'Enter another key') : button('go', 'Carry on'), alts: [end] };
+    if (w.ending) return { title, text: `Finishing. Claude is still looking at ${w.reading} picture${w.reading === 1 ? '' : 's'}.`, main: null, alts: [end] };
+    if (w.full) return { title, text: `That is ${count}. Take up to 40 more?`, main: button('go', 'Yes, keep going'), alts: [corner, end] };
+    if (w.paused) return { title, text: 'Paused. No pictures are taken. You can drag corners and walls, or tap a wall to say what it is.', main: button('go', 'Carry on'), alts: [corner, end] };
+    return { title, text: w.behind ? 'Hold on a moment, Claude is catching up.' : !w.sent ? 'Walk slowly and look around. Point at where the walls meet the floor. Pictures are taken on their own.' : w.hint, main: button('pause', 'Pause'), alts: [corner, room, end] };
+  }
   if (s.problem) return { title, text: s.problem.message, main: s.problem.fix === 'resend' ? button('resend', 'Send it again') : ['key', 'camera'].includes(s.problem.fix) ? button('finish', 'Finish') : button('take', 'Take picture'), alts: [...(s.problem.fix === 'retake' ? [] : [button('take', 'Take a new picture')]), ...(s.details ? [button('trace', 'Mark one myself')] : []), ...(s.details && s.problem.fix === 'key' ? [button('newKey', 'Enter another key')] : [])] };
   const p = s.plan, take = button('take', 'Take picture');
   if (s.hint) {
@@ -80,7 +89,7 @@ export function photoPrompt(s) {
     return { title: `Draw: ${type}`, text: `Put the green circle at the floor ${type === 'window' ? 'under' : 'at'} the ${a ? 'other' : 'first'} edge of the ${type}. ${markerTurn(s)}`.trim(), main: button('putHere', a ? `Next: the ${type} ends here` : `Next: the ${type} starts here`), alts: [button('putOff', 'Cancel'), ...(s.marker.free ? [] : [button('aim', 'Aim with the phone')])] };
   }
   if (p.mark) {
-    const back = s.hand ? [] : [button('take', 'Take a picture instead')];
+    const back = s.hand ? [] : [s.walk ? button('noCorner', 'Go on without it') : button('take', 'Take a picture instead')];
     return { title: s.hand ? p.mark === 'first' ? 'Trace: first corner' : 'Trace: next corner' : 'Mark the corner yourself', text: [p.mark === 'next' ? markNext(s.side) : p.text, s.marker ? s.marker.closes ? 'The green circle is back where you started.' : s.marker.free ? 'Point the phone until the green circle sits there. You can also drag anywhere, or use the arrows.' : s.hand ? 'Drag anywhere to move the green circle. The arrows move it in small steps.' : s.dragging ? 'Let go when the circle is on the corner.' : s.marker.touched ? `Drag the green circle until it sits ${isStairs(s.side) ? 'on the end of that step, at the floor' : 'where the two sides meet at the floor'}.` : 'The green circle is my guess. Drag it onto the corner if it is off.' : 'Put the cross there, right at the floor, or tap the spot.', s.marker ? markerTurn(s) : ''].filter(Boolean).join(' '), main: button('mark', s.marker?.closes ? 'Next: close the room' : s.marker ? 'Next: the green circle is right' : 'Next: the corner is at the cross', s.aimed),
       alts: [...(p.mark === 'next' ? [button('chooseSide', s.hand ? `Drawing: ${s.side === 'wide opening' ? 'opening' : typeName(s.side)}. Change` : s.side === 'wall' ? 'This side is not a wall' : `This side is not ${{ stairs: 'stairs', 'stairs down': 'stairs', railing: 'a railing' }[s.side] || 'an opening'}`)] : []), ...(p.join && !s.marker?.closes ? [button('join', s.hand ? 'Close the room from here' : 'It is one I already have: close the room')] : []), ...(s.marker && !s.marker.free ? [s.hand ? button('aim', 'Aim with the phone') : button('toCross', 'Move the circle to the cross')] : []), ...back] };
   }
@@ -863,7 +872,7 @@ export class PhotoScan {
   publish() {
     if (!this.ray) return;
     const s = this.survey, now = this.now = photoPrompt({ survey: s, plan: this.plan, camera: this.camera, dir: this.ray.dir, shots: s?.photos.length || 0, steadying: !!this.steady,
-      busy: this.waiting ? Math.floor((performance.now() - this.waiting.since) / 1000) : null, problem: this.problem, tracing: this.tracing, moving: this.moving, sizing: this.sizing, lining: this.lining, putting: this.putting, picked: this.picked && { square: s.isSquare(s.active, s.active.corner(this.picked.id)) }, blind: this.blind, hand: this.hand ? this.about() : null, views: this.views, free: !this.tallSet, onFloor: !!(s && C.hitHorizontal(this.ray, s.floorY, 9)), choosing: this.choosing, side: this.side, markerAt: this.markerAt, ceilingShows: this.ceilingShows, details: !!this.trace, found: summary(s),
+      busy: this.waiting ? Math.floor((performance.now() - this.waiting.since) / 1000) : null, problem: this.problem, tracing: this.tracing, moving: this.moving, sizing: this.sizing, lining: this.lining, putting: this.putting, walk: this.walk, picked: this.picked && { square: s.isSquare(s.active, s.active.corner(this.picked.id)) }, blind: this.blind, hand: this.hand ? this.about() : null, views: this.views, free: !this.tallSet, onFloor: !!(s && C.hitHorizontal(this.ray, s.floorY, 9)), choosing: this.choosing, side: this.side, markerAt: this.markerAt, ceilingShows: this.ceilingShows, details: !!this.trace, found: summary(s),
       hint: this.checking && s?.waiting[0], reading: this.reading.length, marker: this.marking ? this.marker : null, dragging: !!this.grab, aimed: this.marking && this.marker ? true : this.tracing ? !this.tracing.type || !!this.spot() : this.plan?.mark === 'height' || !!(s && C.hitHorizontal(this.ray, s.floorY, 12)), slowFloor: performance.now() - this.started > 10000 });
     this.sync();
     this.show(now, this.unfinished || this.history.length > 0 || this.marking && this.circles.plan === this.plan && this.circles.length > 0, { redo: !this.unfinished && this.redone.length > 0, turn: s?.active.corners.length > 1, lineUp: s?.active.corners.length > 0 && !this.blind, square: this.trace ? null : this.square, arrows: this.arrows });

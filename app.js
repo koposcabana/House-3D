@@ -1,21 +1,22 @@
-import * as C from './core.js?v=33';
-import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=33';
-import { drawModel } from './model.js?v=33';
-import { Tilt } from './tilt.js?v=33';
-import { Painter, ring, nameWall } from './draw.js?v=33';
-import { PhotoScan } from './photo.js?v=33';
-import { View } from './view.js?v=33';
-import { drawPlan } from './plan.js?v=33';
-import { drawSolid } from './solid.js?v=33';
-import { asBuilt, parts, level } from './parts.js?v=33';
-import { SIDES, isStairs, typeName } from './extras.js?v=33';
-import { DragTrace } from './trace.js?v=33';
-import { CornerShots } from './shots.js?v=33';
-import { Survey } from './survey.js?v=33';
-import { Claude, MODELS, saved } from './ask.js?v=33';
-import { Eye } from './eye.js?v=33';
-import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=33';
-import { Gesture, Arc } from './gesture.js?v=33';
+import * as C from './core.js?v=34';
+import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=34';
+import { drawModel } from './model.js?v=34';
+import { Tilt } from './tilt.js?v=34';
+import { Painter, ring, nameWall } from './draw.js?v=34';
+import { PhotoScan } from './photo.js?v=34';
+import { View } from './view.js?v=34';
+import { drawPlan } from './plan.js?v=34';
+import { drawSolid } from './solid.js?v=34';
+import { asBuilt, parts, level } from './parts.js?v=34';
+import { SIDES, isStairs, typeName } from './extras.js?v=34';
+import { DragTrace } from './trace.js?v=34';
+import { Walk } from './walk.js?v=34';
+import { CornerShots } from './shots.js?v=34';
+import { Survey } from './survey.js?v=34';
+import { Claude, MODELS, saved } from './ask.js?v=34';
+import { Eye } from './eye.js?v=34';
+import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=34';
+import { Gesture, Arc } from './gesture.js?v=34';
 
 const $ = id => document.getElementById(id);
 const GREEN = [0.25, 0.9, 0.45, 1], AMBER = [1, 0.75, 0.2, 1], WHITE = [1, 1, 1, 0.95], FAINT = [1, 1, 1, 0.45], BLUE = [0.35, 0.7, 1, 1];
@@ -26,7 +27,7 @@ const REACH = { auto: 7, assist: 12, manual: 0 };
 // Corners this close to the cross are offered as choices when there are several.
 const PICK = { auto: 10, assist: 14, manual: 0 };
 const HOLD = 1500; // Milliseconds the cross must rest on a found corner before it is marked.
-const VERSION = 'web-0.24';
+const VERSION = 'web-0.25';
 const LINE = 0.0035, SAVED = 'room-scan-last';
 
 const tilt = new Tilt();
@@ -859,7 +860,7 @@ async function start() {
     $('mode').hidden = !oldTrace || kind !== 'trace'; $('redo').hidden = oldTrace && kind === 'trace'; $('redo').disabled = true; $('back').textContent = $('redo').hidden ? 'Back' : 'Undo';
     clearMarks();
     scan = kind === 'photo' ? new PhotoScan(session, gl, photoTools()) 
-      : kind === 'corners' ? new CornerShots(session, gl, photoTools()) : oldTrace ? new Scan(session, gl) : new DragTrace(session, gl, photoTools());
+      : kind === 'walk' ? new Walk(session, gl, photoTools()) : kind === 'corners' ? new CornerShots(session, gl, photoTools()) : oldTrace ? new Scan(session, gl) : new DragTrace(session, gl, photoTools());
     session.addEventListener('end', () => {
       const s = scan;
       scan = null;
@@ -971,7 +972,7 @@ $('mode').onclick = () => {
 };
 /** Trace drags a circle from corner to corner. Photos sends pictures to Claude. */
 function setKind(k) {
-  kind = ['photo', 'corners'].includes(k) ? k : 'trace';
+  kind = ['photo', 'corners', 'walk'].includes(k) ? k : 'trace';
   try { localStorage.setItem('room-scan-kind', kind); } catch { /* Private browsing: the choice lasts until the page closes. */ }
   document.querySelector(`[name=kind][value=${kind}]`).checked = true;
   $('claudeWhy').textContent = kind !== 'trace' ? '' : 'Optional. After a trace, photos can add the doors, windows and stairs.';

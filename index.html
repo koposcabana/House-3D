@@ -109,7 +109,7 @@ summary { padding: 14px 0; font-weight: 600; }
 <body>
 <main id="home">
   <h1>Room Scan</h1>
-  <p>Walk around and build an empty 3D outline of your home, live. Only photos you take for Claude leave this phone.</p>
+  <p>Walk around and build an empty 3D outline of your home, live. Only the pictures for Claude leave this phone.</p>
   <p id="version" role="status"></p>
   <button id="update" hidden>Get the new version</button>
   <button class="main" id="start" disabled>Checking this phone</button>
@@ -120,6 +120,7 @@ summary { padding: 14px 0; font-weight: 600; }
     <label><input type="radio" name="kind" value="trace" checked><span><b>Trace</b>Drag a green circle from corner to corner around one room, and confirm each one. No pictures. You can add doors, windows and outlets afterwards.</span></label>
     <label><input type="radio" name="kind" value="corners"><span><b>Corners</b>Go around one room clockwise and take a picture of each corner from wherever you see it best. More angles make it more exact.</span></label>
     <label><input type="radio" name="kind" value="photo"><span><b>Photos</b>Take one picture at a time. A light shows where to stand next, room after room.</span></label>
+    <label><input type="radio" name="kind" value="walk"><span><b>Walkthrough</b>Just walk slowly from room to room. Pictures are taken on their own, and the house builds up and corrects itself as you go. Uses the most pictures, and pauses after every 40.</span></label>
   </fieldset>
   <details id="claudeBox">
     <summary>Claude settings for photos</summary>
@@ -195,6 +196,6 @@ summary { padding: 14px 0; font-weight: 600; }
   </form>
 </div>
 <canvas id="gl"></canvas>
-<script type="module" src="app.js?v=33"></script>
+<script type="module" src="app.js?v=34"></script>
 </body>
 </html>

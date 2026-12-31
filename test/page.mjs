@@ -39,7 +39,7 @@ export async function open(browser, url, options, { before = async () => {}, fir
 export const settle = (page, n = 13) => page.evaluate(k => new Promise(r => { const end = fake.frames + k; const go = () => fake.frames >= end ? r() : setTimeout(go, 5); go(); }), n);
 export const aim = async (page, at, eye) => { await page.evaluate(([a, e]) => { fake.at = a; if (e) fake.eye = e; }, [at, eye]); await settle(page); };
 /** A stand-in for Claude that answers over the real connection code with what each picture would show. */
-export async function claude(page, house, floorY, { calls = [], failures = [], over = false, hidden = () => false } = {}) {
+export async function claude(page, house, floorY, { calls = [], failures = [], over = false, delay = () => 0, hidden = () => false } = {}) {
   await page.route('https://api.anthropic.com/**', async r => {
     const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
     if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers });
@@ -57,6 +57,7 @@ export async function claude(page, house, floorY, { calls = [], failures = [], o
       const c = body.corners.filter(c => c.floor).sort((a, b) => Math.abs(a.floor.x - w / 2) - Math.abs(b.floor.x - w / 2))[0], hide = c && hidden(eye);
       body.corner = c ? { floor: hide ? null : c.floor, ceiling: c.ceiling, line: { x: c.floor.x, y: c.floor.y - 60 }, left_side: 'wall', right_side: c.right_side } : null; delete body.corners;
     }
+    await new Promise(done => setTimeout(done, delay(calls.length)));
     await send({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(body) }] });
   });
 }

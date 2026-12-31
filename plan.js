@@ -1,7 +1,7 @@
 // Draws a model as an architect's floor plan: walls filled in, doors with their swing, windows, stairs and sizes.
-import { asBuilt, parts, THICK } from './parts.js?v=33';
-import { FIXTURES, isStairs } from './extras.js?v=33';
-import { feet } from './core.js?v=33';
+import { asBuilt, parts, THICK } from './parts.js?v=34';
+import { FIXTURES, isStairs } from './extras.js?v=34';
+import { feet } from './core.js?v=34';
 
 const INK = '#1b2430', THIN = '#5b6775', TREAD = 0.26, TREADS = 6;
 
@@ -23,11 +23,14 @@ export function drawPlan(canvas, model, { heading = 0, zoom = 1, panX = 0, panY 
     for (let i = 0; i < stops.length; i += 2) if (stops[i + 1] - stops[i] > 0.005) { path([on(w, stops[i]), on(w, stops[i + 1]), i + 2 === stops.length ? w.c : on(w, stops[i + 1], THICK), i ? on(w, stops[i], THICK) : w.d], true); g.fill(); }
   }
   floors.forEach((f, i) => { g.fillStyle = '#fff'; path(f, true); g.fill(); const color = (model.fills || []).find(k => k.corners.length === f.length && k.corners.includes(f[0]))?.color || model.fills?.[i]?.color; if (color) { g.globalAlpha = 0.25; g.fillStyle = color; g.fill(); g.globalAlpha = 1; } });
+  const hung = [];
   for (const w of walls) for (const h of w.holes) {
     const wide = h.to - h.from;
     line([on(w, h.from), on(w, h.from, THICK)], 1.5, INK); line([on(w, h.to), on(w, h.to, THICK)], 1.5, INK);
     if (h.type === 'window') for (const out of [0, THICK / 2, THICK]) line([on(w, h.from, out), on(w, h.to, out)], 1.2, INK);
     else if (h.type === 'door') {
+      // A door between two rooms is in a wall of each, but there is only one.
+      const m = on(w, (h.from + h.to) / 2); if (hung.some(k => Math.hypot(k[0] - m[0], k[1] - m[1]) < 0.5)) continue; hung.push(m);
       // The leaf hangs on the side nearest to a corner. A wide one gets two leaves.
       const first = h.from <= w.length - h.to, leaves = wide > 1.25 ? [[h.from, 1, wide / 2], [h.to, -1, wide / 2]] : [first ? [h.from, 1, wide] : [h.to, -1, wide]];
       for (const [hinge, way, r] of leaves) { line([on(w, hinge), on(w, hinge, -r)], 2, INK); line(Array.from({ length: 13 }, (_, i) => { const a = i / 12 * Math.PI / 2; return on(w, hinge + way * r * Math.sin(a), -r * Math.cos(a)); }), 1); }
@@ -57,9 +60,10 @@ export function drawPlan(canvas, model, { heading = 0, zoom = 1, panX = 0, panY 
     let turn = Math.atan2(at(q)[1] - at(p)[1], at(q)[0] - at(p)[0]); if (turn > Math.PI / 2 - 0.01 || turn < -Math.PI / 2 - 0.01) turn += Math.PI;
     write(text, [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], 12, INK, turn);
   };
-  const thick = THICK * k;
+  const thick = THICK * k, within = (p, f) => f.reduce((odd, a, i) => { const b = f[(i + 1) % f.length]; return (a[1] > p[1]) !== (b[1] > p[1]) && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0] ? !odd : odd; }, false);
   if (model.walls.some(w => w.label)) {
-    for (const w of walls) { if (w.holes.length) { const stops = [0, ...w.holes.flatMap(h => [h.from, h.to]), w.length]; stops.slice(1).forEach((t, i) => size(w, stops[i], t, thick + 15)); } size(w, 0, w.length, thick + (w.holes.length ? 34 : 15)); }
+    // The sizes of a wall between two rooms would land in the other room, so they stay out.
+    for (const w of walls) { if (floors.some(f => within(on(w, w.length / 2, THICK + 0.2), f))) continue; if (w.holes.length) { const stops = [0, ...w.holes.flatMap(h => [h.from, h.to]), w.length]; stops.slice(1).forEach((t, i) => size(w, stops[i], t, thick + 15)); } size(w, 0, w.length, thick + (w.holes.length ? 34 : 15)); }
     for (const o of open) size(o, 0, o.length, -14);
   }
   floors.forEach((f, i) => {
