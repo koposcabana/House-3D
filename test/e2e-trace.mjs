@@ -113,7 +113,16 @@ async function run(options) {
   await page.fill('#real', `${side} m`); await page.click('#save'); await settle(page);
   assert.match(await step(), /4 sides, 129 sq ft/); await shot('done');
   await alt('Add doors, windows and more'); assert.match(await page.textContent('#title'), /^Add features/); await shot('details');
-  await page.click('#finish'); await page.waitForSelector('#result:not([hidden])'); await shot('result');
+  await page.click('#finish'); await page.waitForSelector('#result:not([hidden])'); await picture('result');
+  // The finished model turns, zooms and moves, and goes full screen and back.
+  await page.reload(); await page.click('#last'); const look2 = () => page.evaluate(() => window.finalNow.state), ink = () => page.evaluate(() => document.getElementById('final').toDataURL()), box = await page.locator('#final').boundingBox(), [mx, my] = [box.x + box.width / 2, box.y + box.height / 2];
+  const first = await look2(), drawn = await ink(); await page.mouse.move(mx, my); await page.mouse.down(); await page.mouse.move(mx + 60, my + 40, { steps: 4 }); await page.mouse.up();
+  const turned = await look2(); assert.ok(turned.heading > first.heading + 0.5 && turned.tilt > first.tilt); assert.notEqual(await ink(), drawn);
+  const touch2 = (t, id, x, y) => page.evaluate(([t, id, x, y]) => document.getElementById('final').dispatchEvent(new PointerEvent(t, { pointerId: id, clientX: x, clientY: y, bubbles: true })), [t, id, x, y]);
+  await touch2('pointerdown', 7, mx - 40, my); await touch2('pointerdown', 8, mx + 40, my); await touch2('pointermove', 7, mx - 60, my + 20); await touch2('pointermove', 8, mx + 100, my + 20); await touch2('pointerup', 7, 0, 0); await touch2('pointerup', 8, 0, 0);
+  const near3 = await look2(); assert.ok(Math.abs(near3.zoom - 2) < 0.1 && near3.panY > 10, JSON.stringify(near3)); assert.equal(near3.heading, turned.heading); await page.screenshot({ path: `${process.argv[2] || '/tmp'}/trace-zoomed.png` });
+  await page.click('#full'); assert.ok((await page.locator('#final').boundingBox()).height > 600); await page.screenshot({ path: `${process.argv[2] || '/tmp'}/trace-full.png` }); await page.click('#above'); assert.equal((await look2()).tilt, 1); await page.click('#full'); assert.ok((await page.locator('#final').boundingBox()).height < 400);
+  await page.mouse.click(mx, my); await page.mouse.click(mx, my); assert.deepEqual(await look2(), first);
   const r = await page.evaluate(() => JSON.parse(localStorage.getItem('room-scan-last')));
   assert.ok(Math.abs(r.floorArea - 12) < 0.1, `area ${r.floorArea}`); assert.deepEqual(r.sides, ['wall', 'stairs', 'wall', 'wall']); assert.deepEqual(r.openings.map(o => [o.type, o.wall]), [['stairs', 2]]);
   assert.deepEqual(page.errors, []);

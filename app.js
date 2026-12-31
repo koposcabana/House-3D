@@ -1,17 +1,18 @@
-import * as C from './core.js?v=31';
-import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=31';
-import { drawModel } from './model.js?v=31';
-import { Tilt } from './tilt.js?v=31';
-import { Painter, ring, nameWall } from './draw.js?v=31';
-import { PhotoScan } from './photo.js?v=31';
-import { SIDES, isStairs, typeName } from './extras.js?v=31';
-import { DragTrace } from './trace.js?v=31';
-import { CornerShots } from './shots.js?v=31';
-import { Survey } from './survey.js?v=31';
-import { Claude, MODELS, saved } from './ask.js?v=31';
-import { Eye } from './eye.js?v=31';
-import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=31';
-import { Gesture, Arc } from './gesture.js?v=31';
+import * as C from './core.js?v=32';
+import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=32';
+import { drawModel } from './model.js?v=32';
+import { Tilt } from './tilt.js?v=32';
+import { Painter, ring, nameWall } from './draw.js?v=32';
+import { PhotoScan } from './photo.js?v=32';
+import { View } from './view.js?v=32';
+import { SIDES, isStairs, typeName } from './extras.js?v=32';
+import { DragTrace } from './trace.js?v=32';
+import { CornerShots } from './shots.js?v=32';
+import { Survey } from './survey.js?v=32';
+import { Claude, MODELS, saved } from './ask.js?v=32';
+import { Eye } from './eye.js?v=32';
+import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=32';
+import { Gesture, Arc } from './gesture.js?v=32';
 
 const $ = id => document.getElementById(id);
 const GREEN = [0.25, 0.9, 0.45, 1], AMBER = [1, 0.75, 0.2, 1], WHITE = [1, 1, 1, 0.95], FAINT = [1, 1, 1, 0.45], BLUE = [0.35, 0.7, 1, 1];
@@ -22,7 +23,7 @@ const REACH = { auto: 7, assist: 12, manual: 0 };
 // Corners this close to the cross are offered as choices when there are several.
 const PICK = { auto: 10, assist: 14, manual: 0 };
 const HOLD = 1500; // Milliseconds the cross must rest on a found corner before it is marked.
-const VERSION = 'web-0.22';
+const VERSION = 'web-0.23';
 const LINE = 0.0035, SAVED = 'room-scan-last';
 
 const tilt = new Tilt();
@@ -699,26 +700,18 @@ function showMap(model) {
   map = model;
   drawModel($('live'), { ...model, walls: model.walls.map((w, i) => i === model.active && w.name ? { ...w, label: w.name } : w) });
   if (!mapView) return;
-  drawModel($('mapCanvas'), { ...model, heading: mapView.heading, tilt: mapView.tilt, walls: model.walls.map(w => ({ ...w, label: [w.name, w.label].filter(Boolean).join(': ') })) });
+  drawModel($('mapCanvas'), { ...model, ...mapView.state, walls: model.walls.map(w => ({ ...w, label: [w.name, w.label].filter(Boolean).join(': ') })) });
 }
 function openMap() {
   if (!map?.corners.length) return toast('The wireframe opens once there is a corner on it.');
-  mapView = { heading: map.heading, tilt: 0.6 };
+  mapHand.home = map.heading; mapHand.reset({ heading: map.heading }); mapView = mapHand;
   $('map').hidden = false; $('controls').hidden = true;
   showMap(map);
 }
 function closeMap() { mapView = null; $('map').hidden = true; $('controls').hidden = !$('dialog').hidden; }
 $('live').onclick = openMap;
 $('closeMap').onclick = closeMap;
-$('mapCanvas').addEventListener('pointerdown', e => { if (mapView && mapView.finger == null) { Object.assign(mapView, { finger: e.pointerId, x: e.clientX, y: e.clientY }); $('mapCanvas').setPointerCapture?.(e.pointerId); } });
-$('mapCanvas').addEventListener('pointermove', e => {
-  if (!mapView || mapView.finger !== e.pointerId) return;
-  mapView.heading += (e.clientX - mapView.x) * 0.01;
-  mapView.tilt = Math.min(1, Math.max(0.15, mapView.tilt + (e.clientY - mapView.y) * 0.003));
-  mapView.x = e.clientX; mapView.y = e.clientY;
-  showMap(map);
-});
-for (const k of ['pointerup', 'pointercancel']) $('mapCanvas').addEventListener(k, () => { if (mapView) mapView.finger = null; });
+const mapHand = new View($('mapCanvas'), () => { if (mapView) showMap(map); });
 
 let useLength = null;
 /** Asks for a length. use gets it in meters, and returns what is wrong with it, if anything. */
@@ -736,6 +729,17 @@ function load() { try { return JSON.parse(localStorage.getItem(SAVED)); } catch 
 
 function show(id) { for (const k of ['home', 'result', 'overlay']) $(k).hidden = k !== id; }
 
+/** The finished model, which can be turned, zoomed and moved with the fingers. */
+let final = null;
+const finalView = new View($('final'), () => drawFinal());
+function drawFinal() { if (final) drawModel($('final'), { ...final, ...finalView.state }); }
+function showFinal(model) { final = model; finalView.reset(); drawFinal(); }
+$('zoomIn').onclick = $('zoomOut').onclick = e => { const b = $('final').getBoundingClientRect(); finalView.zoomBy(e.currentTarget.id === 'zoomIn' ? 1.4 : 1 / 1.4, b.left + b.width / 2, b.top + b.height / 2); drawFinal(); };
+$('above').onclick = () => { finalView.reset({ heading: 0, tilt: finalView.tilt === 1 ? 0.6 : 1 }); drawFinal(); };
+function fill(on) { $('viewer').classList.toggle('full', on); $('full').textContent = on ? 'Close' : 'Full screen'; document.body.style.overflow = on ? 'hidden' : ''; finalView.panX = finalView.panY = 0; drawFinal(); }
+$('full').onclick = () => fill(!$('viewer').classList.contains('full'));
+addEventListener('keydown', e => { if (e.key === 'Escape' && $('viewer').classList.contains('full')) fill(false); });
+addEventListener('resize', () => { if (!$('result').hidden) drawFinal(); });
 function showResult(r) {
   result = r;
   show('result');
@@ -776,7 +780,7 @@ function showResult(r) {
   }
   for (const [what, color] of [['Walls', r.wallColor], ['Floor', r.floorColor]]) if (color) $('found').append(Object.assign(document.createElement('li'), { textContent: `${what}: ` }));
   [...$('found').children].filter(li => /: $/.test(li.textContent)).forEach(li => { const i = document.createElement('i'); i.className = 'swatch'; i.style.background = li.textContent.startsWith('Walls') ? r.wallColor : r.floorColor; li.append(i); });
-  drawModel($('final'), { corners: r.corners, height: r.height ?? C.DEFAULT_HEIGHT, tops: r.ceiling?.corners, folds: r.ceiling?.folds, marks: r.fixtures, halfWalls: r.halfWalls, openings: r.openings || [], fills: r.closed && r.floorColor ? [{ corners: r.corners, color: r.floorColor }] : [],
+  showFinal({ corners: r.corners, height: r.height ?? C.DEFAULT_HEIGHT, tops: r.ceiling?.corners, folds: r.ceiling?.folds, marks: r.fixtures, halfWalls: r.halfWalls, openings: r.openings || [], fills: r.closed && r.floorColor ? [{ corners: r.corners, color: r.floorColor }] : [],
     walls: r.walls.map((w, i) => ({ side: r.sides?.[i], state: w.confirmed ? 2 : 1, label: C.feet(w.length) })) });
 }
 
@@ -798,7 +802,7 @@ function showHouse(r, cell) {
     fills.push({ corners: k.corners, color: k.floorColor || '#56616c' });
     k.corners.forEach((c, i) => { const d = k.corners[(i + 1) % n]; walls.push({ ends: [first + i, first + (i + 1) % n], state: 1, side: k.sides?.[i], label: r.rooms.length < 4 ? C.feet(Math.hypot(c[0] - d[0], c[1] - d[1])) : '' }); });
   }
-  drawModel($('final'), { corners, walls, fills, openings: r.rooms.flatMap(k => k.openings), height: r.rooms[0]?.height ?? C.DEFAULT_HEIGHT });
+  showFinal({ corners, walls, fills, openings: r.rooms.flatMap(k => k.openings), height: r.rooms[0]?.height ?? C.DEFAULT_HEIGHT });
 }
 
 /** Takes down everything that is placed over the camera view, and closes the full-screen wireframe. */

@@ -23,7 +23,11 @@ button:focus-visible, input:focus-visible { outline: 3px solid #9cc4ff; outline-
 .main { background: var(--blue); font-weight: 600; font-size: 18px; min-height: 60px; width: 100%; }
 .row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
 canvas.model { background: var(--panel); border-radius: 12px; display: block; }
-#result canvas.model { width: 100%; height: 300px; background: #1a222b; }
+#result canvas.model { width: 100%; height: 340px; background: #1a222b; touch-action: none; }
+#viewer p { font-size: 14px; margin: 8px 0 0; }
+#viewer .row { grid-template-columns: 50px 50px 1fr 1fr; }
+#viewer.full { position: fixed; inset: 0; z-index: 3; background: var(--bg); display: flex; flex-direction: column; padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom)); }
+#result #viewer.full canvas { flex: 1; min-height: 0; height: auto; }
 table { width: 100%; border-collapse: collapse; margin-top: 12px; }
 th, td { text-align: left; padding: 8px 4px; border-bottom: 1px solid var(--line); }
 #gl { position: fixed; inset: 0; width: 100%; height: 100%; display: none; }
@@ -132,7 +136,11 @@ summary { padding: 14px 0; font-weight: 600; }
 
 <main id="result" hidden>
   <h1 id="resultTitle">Your room</h1>
-  <canvas class="model" id="final"></canvas>
+  <div id="viewer">
+    <canvas class="model" id="final" role="img" aria-label="3D model. Drag to turn it, pinch to zoom."></canvas>
+    <p>Drag to turn. Pinch to zoom, and slide two fingers to move. Double tap to start over.</p>
+    <div class="row"><button id="zoomOut" aria-label="Zoom out">−</button><button id="zoomIn" aria-label="Zoom in">+</button><button id="above">From above</button><button id="full">Full screen</button></div>
+  </div>
   <p id="summary"></p>
   <table><thead><tr id="columns"></tr></thead><tbody id="walls"></tbody></table>
   <ul id="found"></ul>
@@ -167,7 +175,7 @@ summary { padding: 14px 0; font-weight: 600; }
   </div>
   <div id="map" hidden>
     <canvas id="mapCanvas"></canvas>
-    <p>Drag to turn it. The blue dot is you.</p>
+    <p>Drag to turn it, and pinch to zoom. The blue dot is you.</p>
     <button class="main" id="closeMap">Back to the camera</button>
   </div>
   <form id="keyDialog" class="dialog" hidden>
@@ -184,6 +192,6 @@ summary { padding: 14px 0; font-weight: 600; }
   </form>
 </div>
 <canvas id="gl"></canvas>
-<script type="module" src="app.js?v=31"></script>
+<script type="module" src="app.js?v=32"></script>
 </body>
 </html>

@@ -1,5 +1,5 @@
-import { wallTop } from './core.js?v=31';
-import { FIXTURES, SIDES, steps, isStairs, isOpen, typeName } from './extras.js?v=31';
+import { wallTop } from './core.js?v=32';
+import { FIXTURES, SIDES, steps, isStairs, isOpen, typeName } from './extras.js?v=32';
 
 const OPENING = { 'half wall': '#ffffff',  door: '#ffa24d', window: '#8fd3ff', 'wide opening': '#d9c2ff', stairs: SIDES.stairs.color, 'stairs down': SIDES['stairs down'].color, railing: SIDES.railing.color };
 
@@ -8,7 +8,7 @@ const OPENING = { 'half wall': '#ffffff',  door: '#ffa24d', window: '#8fd3ff', '
  * doors, windows and stairs as { type, from, to, bottom, top }. tops are the ceiling heights at the corners when they differ, folds are
  * ridges as { from, to, fromHeight, toHeight }, marks are outlets and the like as { type, at, height }, halfWalls are { corners, height }, and spots are places on the floor to point out as { at, color }. fills are floors to color, and light is where to stand next and what to point at. heading turns it so that up is the way the user faces, and you marks where they stand.
  */
-export function drawModel(canvas, { corners, walls, height, heading = 0, you = null, fills = [], light = null, active = -1, tilt = 0.6, openings = [], tops = null, folds = [], marks = [], halfWalls = [], spots = [], squares = [] }) {
+export function drawModel(canvas, { corners, walls, height, heading = 0, you = null, fills = [], light = null, active = -1, tilt = 0.6, openings = [], tops = null, folds = [], marks = [], halfWalls = [], spots = [], squares = [], zoom = 1, panX = 0, panY = 0, turning = false }) {
   const ratio = devicePixelRatio || 1, W = canvas.clientWidth, H = canvas.clientHeight, g = canvas.getContext('2d');
   if (canvas.width !== Math.round(W * ratio)) { canvas.width = Math.round(W * ratio); canvas.height = Math.round(H * ratio); }
   g.setTransform(ratio, 0, 0, ratio, 0, 0);
@@ -20,8 +20,14 @@ export function drawModel(canvas, { corners, walls, height, heading = 0, you = n
   const flight = o => steps({ x: o.from[0], z: o.from[1] }, { x: o.to[0], z: o.to[1] }, o.type), below = openings.filter(o => o.type === 'stairs down').flatMap(o => flight(o).flat().map(q => up(flat([q.x, q.z]), q.h)));
   const glow = light && [flat(light.at), flat(light.aim)], shown = [...low, ...below, ...spots.map(s => flat(s.at)), ...(me ? [me] : []), ...(glow ? [glow[0]] : [])], xs = shown.map(p => p[0]), ys = [...shown, ...high].map(p => p[1]);
   const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
-  const k = Math.min((W - 60) / Math.max(0.5, x1 - x0), (H - 40) / Math.max(0.5, y1 - y0));
-  const at = ([x, y]) => [W / 2 + k * (x - (x0 + x1) / 2), H / 2 + k * (y - (y0 + y1) / 2)];
+  let k = Math.min((W - 60) / Math.max(0.5, x1 - x0), (H - 40) / Math.max(0.5, y1 - y0)), mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
+  if (turning && corners.length) {
+    // Turned by hand, it keeps its size and turns around its own middle, instead of being fitted again from each side.
+    const [ex, ez] = [0, 1].map(i => corners.map(c => c[i])), cx = (Math.min(...ex) + Math.max(...ex)) / 2, cz = (Math.min(...ez) + Math.max(...ez)) / 2, wide = Math.max(1, ...corners.map(c => Math.hypot(c[0] - cx, c[1] - cz)));
+    [mx, my] = up(flat([cx, cz]), height / 2);
+    k = zoom * Math.min((W - 50) / (2 * wide), (H - 30) / (2 * Math.hypot(wide, 0.625 * height / 2)));
+  }
+  const at = ([x, y]) => [W / 2 + panX + k * (x - mx), H / 2 + panY + k * (y - my)];
   const line = (a, b, w) => { g.lineWidth = w; g.beginPath(); g.moveTo(...at(a)); g.lineTo(...at(b)); g.stroke(); };
   g.lineCap = g.lineJoin = 'round'; g.textAlign = 'center'; g.font = `${W > 300 ? '600 15' : '12'}px system-ui, sans-serif`;
   for (const f of fills) {
