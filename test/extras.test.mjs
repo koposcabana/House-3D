@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Survey } from '../survey.js';
-import { topEdge } from '../extras.js';
+import { topEdge, footprint } from '../extras.js';
 import { wallTop, ceilingProblem } from '../core.js';
 import { describe } from './house.js';
 import { look } from './math.js';
@@ -24,7 +24,7 @@ test('Claude suggests, the person decides, and it is never asked twice', () => {
   const kinds = () => s.waiting.map(h => h.item.kind).sort();
   assert.deepEqual([...new Set(kinds())], ['ceiling', 'fixture', 'fold', 'half wall']);
   const one = k => s.waiting.filter(h => h.item.kind === k).map(h => h.item), [low] = one('half wall'), [ridge] = one('fold');
-  assert.ok(one('half wall').length === 1 && Math.abs(Math.abs(low.a.x - low.b.x) - 1.5) < 0.05 && Math.abs(low.high - 1) < 0.05, JSON.stringify(low));
+  assert.ok(one('half wall').length === 1 && Math.abs(Math.abs(low.a.x - low.b.x) - 1.5) < 0.05 && Math.abs(low.high - 1) < 0.05 && Math.abs(low.thick) > 0.11 && footprint(low)[2].z < 1.45, JSON.stringify(low));
   assert.ok(one('fold').length === 1 && Math.abs(ridge.a.h - 3) < 0.06 && Math.abs(Math.abs(ridge.a.x - ridge.b.x) - 5) < 0.05, JSON.stringify(ridge));
   assert.equal(s.active.extras.length, 0);
   const n = s.waiting.length, no = s.waiting.find(h => h.item.kind === 'half wall').id;

@@ -1,13 +1,13 @@
-import * as C from './core.js?v=15';
-import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=15';
-import { drawModel } from './model.js?v=15';
-import { Painter, ring, nameWall } from './draw.js?v=15';
-import { PhotoScan } from './photo.js?v=15';
-import { Survey } from './survey.js?v=15';
-import { Claude, MODELS, saved } from './ask.js?v=15';
-import { Eye } from './eye.js?v=15';
-import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=15';
-import { Gesture, Arc } from './gesture.js?v=15';
+import * as C from './core.js?v=16';
+import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=16';
+import { drawModel } from './model.js?v=16';
+import { Painter, ring, nameWall } from './draw.js?v=16';
+import { PhotoScan } from './photo.js?v=16';
+import { Survey } from './survey.js?v=16';
+import { Claude, MODELS, saved } from './ask.js?v=16';
+import { Eye } from './eye.js?v=16';
+import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=16';
+import { Gesture, Arc } from './gesture.js?v=16';
 
 const $ = id => document.getElementById(id);
 const GREEN = [0.25, 0.9, 0.45, 1], AMBER = [1, 0.75, 0.2, 1], WHITE = [1, 1, 1, 0.95], FAINT = [1, 1, 1, 0.45], BLUE = [0.35, 0.7, 1, 1];
@@ -18,7 +18,7 @@ const REACH = { auto: 7, assist: 12, manual: 0 };
 // Corners this close to the cross are offered as choices when there are several.
 const PICK = { auto: 10, assist: 14, manual: 0 };
 const HOLD = 1500; // Milliseconds the cross must rest on a found corner before it is marked.
-const VERSION = 'web-0.9';
+const VERSION = 'web-0.9.1';
 const LINE = 0.0035, SAVED = 'room-scan-last';
 
 let supported = null, scan = null, result = null, toastTimer, kind = 'trace', mode = 'auto';
@@ -712,7 +712,7 @@ function showResult(r) {
     return li;
   }));
   const tell = text => $('found').append(Object.assign(document.createElement('li'), { textContent: text }));
-  for (const w of r.halfWalls || []) tell(`Half wall: ${C.feet(w.length)} long, ${C.feet(w.height)} tall`);
+  for (const w of r.halfWalls || []) tell(`Half wall: ${C.feet(w.length)} long, ${C.feet(w.height)} tall, ${(w.thickness * 39.37).toFixed(1)}" thick${w.thicknessMarked ? '' : ' (standard, not measured)'}`);
   for (const f of r.ceiling?.folds || []) tell(`Ceiling ridge or fold: ${C.feet(f.fromHeight)} high${Math.abs(f.fromHeight - f.toHeight) > 0.05 ? ` at one end, ${C.feet(f.toHeight)} at the other` : ''}`);
   for (const type of new Set((r.fixtures || []).map(f => f.type))) {
     const all = r.fixtures.filter(f => f.type === type), on = [...new Set(all.map(f => f.wall))].sort().map(w => { const n = all.filter(f => f.wall === w).length; return `wall ${w}${n > 1 ? ` (${n})` : ''}`; });

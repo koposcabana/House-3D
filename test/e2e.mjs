@@ -146,7 +146,9 @@ const start = async (g, t) => { await press('trace'); await press(`group:${g}`);
 await start('shape', 'knee wall'); await mark(2, 1.2, 0); await start('shape', 'knee wall'); await mark(2, 1.2, D);
 await start('shape', 'ceiling ridge or fold'); await mark(W, 2.6, D / 2); await aim(page, V(0, FLOOR + 2.6, D / 2)); await shot(page, '7-ridge'); await press('point');
 await start('shape', 'ceiling at a corner'); await aim(page, V(0, FLOOR + 1.5, 0)); await shot(page, '7-corner'); await press('point');
-await start('shape', 'half wall'); await mark(0.05, 0, 2); await mark(1.2, 0, 2.05); await aim(page, V(1.2, FLOOR + 1.05, 2)); await shot(page, '7-half'); await press('point');
+await start('shape', 'half wall'); await mark(0.05, 0, 2); await mark(1.2, 0, 2.05); await aim(page, V(1.2, FLOOR + 1.05, 2)); await press('point'); await aim(page, V(1.2, FLOOR + 1.05, 2)); await press('point'); assert.match(await page.textContent('#toast'), /same edge/); await aim(page, V(0.8, FLOOR + 1.05, 2.15)); await shot(page, '7-half'); await press('point');
+// A second one with the standard thickness, taken back.
+await start('shape', 'half wall'); await mark(2, 0, 2.2); await mark(3, 0, 2.2); await mark(3, 1, 2.2); await press('usualThick'); assert.match(await step(page), /2 half walls/); await page.click('#back'); await settle(page);
 await start('fixture', 'outlet'); await mark(1, 0.3, D); await mark(2.5, 0.3, D); await shot(page, '7-outlets'); await mark(3, 0.3, D); await page.click('#back'); await settle(page);
 assert.match(await step(page), /Marked: 2/); await press('untrace');
 assert.match(await step(page), /3 outlets/); assert.match(await step(page), /1 half wall/);
@@ -164,7 +166,7 @@ assert.deepEqual(r.openings.map(o => [o.type, o.wall]), [['door', 2], ['window',
 const q = 1 / S;
 [1.5, 1.2, 1.2, 1.2].forEach((h, i) => near(r.ceiling.corners[i], h * q, 0.03));
 near(r.ceiling.folds[0].fromHeight, 2.6 * q, 0.03); near(r.ceiling.folds[0].from[1], D / 2 * q, 0.03);
-near(r.halfWalls[0].length, 1.2 * q, 0.05); near(r.halfWalls[0].height, 1.05 * q, 0.03); near(r.halfWalls[0].from[0], 0, 0.01); near(r.halfWalls[0].from[1], r.halfWalls[0].to[1], 0.01);
+near(r.halfWalls[0].length, 1.2 * q, 0.05); near(r.halfWalls[0].height, 1.05 * q, 0.03); near(r.halfWalls[0].thickness, 0.15 * q, 0.03); assert.equal(r.halfWalls.length, 1); near(r.halfWalls[0].corners[3][1] - r.halfWalls[0].corners[0][1], 0.15 * q, 0.03); near(r.halfWalls[0].from[0], 0, 0.01); near(r.halfWalls[0].from[1], r.halfWalls[0].to[1], 0.01);
 assert.deepEqual(r.fixtures.map(f => [f.type, f.wall]).sort(), [['light switch', 2], ['outlet', 1], ['outlet', 3], ['outlet', 3]]);
 for (const f of r.fixtures) near(f.height, (f.type === 'outlet' ? f.wall === 1 ? 0.4 : 0.3 : 1.2) * q, 0.06);
 assert.match(await page.textContent('#found'), /Outlets: 3, on wall 1, wall 3 \(2\)/); assert.match(await page.textContent('#summary'), /Ceiling from/);

@@ -1,10 +1,10 @@
 // Photo mode: one picture at a time. Claude finds the corners, and a light shows where to take the next picture.
-import * as C from './core.js?v=15';
-import { Survey } from './survey.js?v=15';
-import { FIXTURES, topEdge, topAt, say, lookAt, halfWallEnd, counts } from './extras.js?v=15';
-import { Painter, ring, nameWall } from './draw.js?v=15';
-import { turnTo, lostText } from './guide.js?v=15';
-import { FLOOR, CEILING } from './corner.js?v=15';
+import * as C from './core.js?v=16';
+import { Survey } from './survey.js?v=16';
+import { FIXTURES, topEdge, topAt, say, lookAt, halfWallEnd, counts, footprint, thickness, usualThickness } from './extras.js?v=16';
+import { Painter, ring, nameWall } from './draw.js?v=16';
+import { turnTo, lostText } from './guide.js?v=16';
+import { FLOOR, CEILING } from './corner.js?v=16';
 
 const GREEN = [0.25, 0.9, 0.45, 1], AMBER = [1, 0.75, 0.2, 1], WHITE = [1, 1, 1, 0.95], FAINT = [1, 1, 1, 0.3], BLUE = [0.35, 0.7, 1, 1], LIGHT = [1, 0.9, 0.45, 1];
 const OPENING = { door: [1, 0.64, 0.3, 1], window: [0.56, 0.83, 1, 1], 'wide opening': [0.85, 0.76, 1, 1], stairs: [1, 0.54, 0.82, 1] }, TINT = [0.35, 0.7, 1, 0.16], PINK = [1, 0.54, 0.82, 1];
@@ -15,7 +15,7 @@ const HOW = {
   'knee wall': ['Put the cross on the top edge of the low wall, where it meets the slanted ceiling.'],
   'ceiling at a corner': ['Put the cross where the walls meet the ceiling at any corner that is higher or lower.'],
   'ceiling ridge or fold': ['Put the cross where one end of the ridge or fold meets a wall.', 'Now put the cross where its other end meets a wall.'],
-  'half wall': ['Put the cross where one end of the half wall meets the floor.', 'Now put the cross where its other end meets the floor.', 'Now put the cross on its top edge, straight above that end.'],
+  'half wall': ['Put the cross where one end of the half wall meets the floor.', 'Now put the cross where its other end meets the floor.', 'Now put the cross on its top edge, straight above that end.', 'Now put the cross on the far edge of its top, to mark how thick it is.'],
 };
 const LINE = 0.0035, NEAR = 0.6, ON_TARGET = 12;
 const button = (action, label, enabled = true) => ({ action, label, enabled });
@@ -30,7 +30,7 @@ export function photoPrompt(s) {
     if (!group) return { title: 'Mark one myself', text: 'What do you want to mark?', main: null, alts: [...Object.entries(GROUPS).map(([g, [label]]) => button(`group:${g}`, label)), ...cancel] };
     if (!type) return { title: GROUPS[group][0], text: 'Which one?', main: null, alts: [...GROUPS[group][1].map(t => button(`trace:${t}`, name(t))), ...cancel] };
     if (group === 'fixture') return { title: `Mark each ${type}`, text: `Put the cross on the middle of the ${type}.${s.tracing.done ? ` Marked: ${s.tracing.done}. Go on to the next one, or finish.` : ''}`, main: button('point', `Next: mark this ${type}`, s.aimed), alts: cancel };
-    if (HOW[type]) return { title: name(type), text: HOW[type][n], main: button('point', n + 1 < HOW[type].length ? 'Next' : 'Next: finish it', s.aimed), alts: cancel };
+    if (HOW[type]) return { title: name(type), text: HOW[type][n], main: button('point', n + 1 < HOW[type].length ? 'Next' : 'Next: finish it', s.aimed), alts: [...(n === 3 ? [button('usualThick', 'Use the standard 4.5 inches')] : []), ...cancel] };
     return { title: `Mark the ${type}`, text: type === 'stairs' ? `Put the cross on the ${end} end of the lowest step, at the floor.` : n ? `Now put the cross on its top right corner.` : `Put the cross on the bottom left corner of the ${type}.`, main: button('point', n ? 'Next: finish it' : 'Next', s.aimed), alts: cancel };
   }
   if (s.moving) return { title: 'Turning the room', text: `Slide up or down until the lines sit on the real walls.${s.moving.corner ? ' It turns around the ringed corner.' : ''}`, main: null, alts: [] };
@@ -236,6 +236,7 @@ export class PhotoScan {
     const s = this.survey, r = s.active, { type, points } = this.tracing;
     if (type === 'stairs') return C.hitHorizontal(ray, s.floorY, 9);
     if (type === 'half wall' && points.length < 2) { const p = C.hitHorizontal(ray, s.floorY, 9); return p && { ...halfWallEnd(r, p, points[0]), h: 0 }; }
+    if (type === 'half wall' && points.length === 3) { const p = C.hitHorizontal(ray, s.floorY + points[2].h, 6); return p && { x: p.x, z: p.z, h: points[2].h }; }
     if (type === 'half wall' || type === 'ceiling at a corner') {
       const all = type === 'half wall' ? [points[1]] : r.corners;
       return all.map(c => ({ ...C.heightAtVertical(ray, c.x, c.z, s.floorY), x: c.x, z: c.z, corner: c.id })).filter(h => Math.abs(h.side) < Math.max(0.3, h.distance * 0.15)).map(h => ({ ...h, h: h.height })).sort((a, b) => Math.abs(a.side) / a.distance - Math.abs(b.side) / b.distance)[0] || null;
@@ -245,8 +246,8 @@ export class PhotoScan {
   }
   /** Marks one point of what is being marked by hand, and adds it once it is complete. Returns what is wrong, or null. */
   point() {
-    const s = this.survey, r = s.active, t = this.tracing, p = this.spot(this.touch || this), { type, group, points: [first, second] } = t;
-    if (!p) return type === 'stairs' ? 'Point at the floor, at the lowest step.' : type === 'ceiling at a corner' ? 'Point straight above one of the corners you traced.' : type === 'half wall' ? second ? 'Point straight above the end you just marked.' : 'Point at the floor, at the end of the half wall.' : 'Point at one of the walls.';
+    const s = this.survey, r = s.active, t = this.tracing, p = this.spot(this.touch || this), { type, group, points: [first, second, top] } = t;
+    if (!p) return type === 'stairs' ? 'Point at the floor, at the lowest step.' : type === 'ceiling at a corner' ? 'Point straight above one of the corners you traced.' : type === 'half wall' ? top ? 'The top is out of view from here. Hold the phone higher, or use the standard thickness.' : second ? 'Point straight above the end you just marked.' : 'Point at the floor, at the end of the half wall.' : 'Point at one of the walls.';
     const place = q => ({ x: q.x, z: q.z, h: q.h, corner: q.corner }), more = () => { t.points.push(p); return null; };
     if (group === 'fixture') {
       if (p.h < 0.03 || p.h > 3.5) return 'That is not on the wall. Point at the middle of it.';
@@ -266,8 +267,14 @@ export class PhotoScan {
     } else if (type === 'half wall') {
       if (!first) return more();
       if (!second) return flat(first, p) < 0.3 ? 'That is less than a foot long. Point at the other end.' : more();
+      if (top) {
+        const thick = thickness({ a: first, b: second }, p);
+        if (Math.abs(thick) < 0.04) return 'That is the same edge. Point at the far edge of the top.';
+        if (Math.abs(thick) > 0.7) return 'That is more than 2 feet thick. Point at the far edge of the top.';
+        return this.addHalfWall(thick, true);
+      }
       if (!(p.h > 0.3 && p.h < 2.4)) return p.h < 1 ? 'That is too low. Point at its top edge.' : 'That is too high for a half wall. Point at its top edge.';
-      s.decide({ add: { kind: 'half wall', a: { x: first.x, z: first.z }, b: { x: second.x, z: second.z }, high: p.h } });
+      return more();
     } else {
       const stairs = type === 'stairs';
       if (!first) return more();
@@ -277,9 +284,18 @@ export class PhotoScan {
       if (!stairs && high - low < 0.3) return 'That is less than a foot tall. Point at the top corner.';
       s.decide({ opening: { type, a: { x: first.x, z: first.z }, b: { x: p.x, z: p.z }, low, high } });
     }
-    this.tracing = null; this.problem = null; this.toast(`Added the ${type}.`);
+    return this.added();
+  }
+  added() {
+    this.toast(`Added the ${this.tracing.type}.`);
+    this.tracing = null; this.problem = null;
     this.replan(); this.save(this.result());
     return null;
+  }
+  addHalfWall(thick, marked) {
+    const [a, b, top] = this.tracing.points, at = p => ({ x: p.x, z: p.z });
+    this.survey.decide({ add: { kind: 'half wall', a: at(a), b: at(b), high: top.h, thick, marked } });
+    return this.added();
   }
   /** How high above the floor a door or window starts and ends, from two of its corners. */
   span(p, q) { const y = this.survey.floorY; return [this.tracing.type === 'window' ? Math.min(p.y, q.y) - y : 0, Math.max(p.y, q.y) - y]; }
@@ -310,6 +326,7 @@ export class PhotoScan {
         this.replan(); this.save(this.result());
       }
       else if (action === 'newKey') { this.problem = null; this.askKey(); }
+      else if (action === 'usualThick') { const [a, b] = this.tracing.points; this.addHalfWall(usualThickness({ a, b }, this.camera), false); }
       else if (action === 'untrace') this.tracing = null;
       else if (action.startsWith('trace:')) this.tracing.type = action.slice(6);
       else if (action === 'point') { const problem = this.point(); if (problem) this.toast(problem); }
@@ -398,7 +415,8 @@ export class PhotoScan {
 
   /** What the marks so far and the cross would make. */
   preview(t, y) {
-    const { mesh } = this, r = this.survey.active, p = this.spot(), [first, second] = t.points, up = (q, h) => ({ x: q.x, y: y + h, z: q.z });
+    const { mesh } = this, r = this.survey.active, p = this.spot(), [first, second, top] = t.points, up = (q, h) => ({ x: q.x, y: y + h, z: q.z });
+    if (top) { const e = { a: first, b: second, high: top.h }; this.halfWall({ ...e, thick: p ? Math.max(-0.7, Math.min(0.7, thickness(e, p))) : 0 }, y); return; }
     if (first && t.type === 'half wall') mesh.line(up(first, 0), up(second || p || first, 0), LINE * 1.5, BLUE);
     if (!p) return;
     if (t.type === 'knee wall') { const a = r.corner(p.corner), b = r.corner(a.next); mesh.line(up(a, p.h), up(b, p.h), LINE * 1.5, BLUE); }
@@ -407,10 +425,15 @@ export class PhotoScan {
     else if (t.type === 'half wall') { if (second) this.opening({ type: t.type, a: first, b: second, low: 0, high: p.h }, y); else ring(mesh, up(p, 0), 0.06, LINE, BLUE); }
     else if (first) { const [low, high] = t.type === 'stairs' ? [0, 0] : this.span(first, p); this.opening({ type: t.type, a: first, b: p, low, high }, y); }
   }
+  halfWall(e, y) {
+    const c = footprint(e), up = q => ({ x: q.x, y: y + e.high, z: q.z });
+    c.forEach((a, i) => this.opening({ type: 'half wall', a, b: c[(i + 1) % 4], low: 0, high: e.high }, y));
+    this.mesh.quad(c.map(up), [1, 1, 1, 0.25]);
+  }
   /** A half wall, ridge, ceiling height or outlet. */
   item(r, e, y, width = LINE * 1.5) {
     const { mesh } = this, up = (q, h) => ({ x: q.x, y: y + h, z: q.z });
-    if (e.kind === 'half wall') this.opening({ type: e.kind, a: e.a, b: e.b, low: 0, high: e.high }, y);
+    if (e.kind === 'half wall') this.halfWall(e, y);
     else if (e.kind === 'fold') mesh.line(up(e.a, e.a.h), up(e.b, e.b.h), width, PINK);
     else if (e.kind === 'ceiling') { if (width > LINE * 2) { const q = lookAt(r, e); mesh.line(up(q, 0), up(q, q.h), width, LIGHT); } }
     else {
@@ -493,5 +516,5 @@ export function houseModel(s, scale = 1) {
   // Different ceiling heights, half walls and outlets only exist in a traced room, which is always the only one.
   const r = s?.active, of = kind => r ? r.extras.filter(e => e.kind === kind) : [];
   return { corners, walls, fills, height, openings, tops: s?.trace ? r.corners.map(c => topAt(r, c.id)) : null, folds: of('fold').map(e => ({ from: [e.a.x, e.a.z], to: [e.b.x, e.b.z], fromHeight: e.a.h, toHeight: e.b.h })),
-    halfWalls: of('half wall').map(e => ({ from: [e.a.x, e.a.z], to: [e.b.x, e.b.z], height: e.high })), marks: of('fixture').map(e => ({ type: e.type, at: [e.at.x, e.at.z], height: e.at.h })) };
+    halfWalls: of('half wall').map(e => ({ corners: footprint(e).map(c => [c.x, c.z]), height: e.high })), marks: of('fixture').map(e => ({ type: e.type, at: [e.at.x, e.at.z], height: e.at.h })) };
 }

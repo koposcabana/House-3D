@@ -1,6 +1,6 @@
 // What a traced room has besides its walls: ceiling heights that differ, ridges and folds, half walls, and small
 // things such as outlets. No browser dependencies.
-import { direction, heightAtVertical, hitHorizontal, feet, wallTop } from './core.js?v=15';
+import { direction, heightAtVertical, hitHorizontal, feet, wallTop } from './core.js?v=16';
 
 export const FIXTURES = { outlet: '#ffe673', 'light switch': '#7ef0c0', thermostat: '#ff9d9d', vent: '#b9c7d4', 'network jack': '#c9a3ff' };
 const far = (a, b) => Math.hypot(a.x - b.x, a.z - b.z), middle = (a, b) => ({ x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 });
@@ -35,7 +35,9 @@ function slant(room, p, q) {
  */
 export function suggestions(room, photo, seen, floorY, onWall) {
   const ray = p => ({ origin: photo.camera, dir: direction(photo.matrix, photo.projection, p.x, p.y) }), eye = photo.camera, out = [];
-  const add = item => { if (![...room.extras, ...room.hints.map(h => h.item), ...out].some(k => same(k, item))) out.push(item); };
+  const add = item => {
+    if (item.kind === 'half wall') item.thick = usualThickness(item, eye);
+    if (![...room.extras, ...room.hints.map(h => h.item), ...out].some(k => same(k, item))) out.push(item); };
   const wall = p => { const w = p && onWall(eye, ray(p).dir); return w && { x: w.x, z: w.z, h: w.y - floorY, corner: w.from.id }; };
   for (const f of seen.fixtures || []) { const at = wall(f.at); if (at && FIXTURES[f.type] && at.h > 0.05 && at.h < 3.5) add({ kind: 'fixture', type: f.type, at }); }
   for (const c of seen.corners || []) if (c.ceiling) {
@@ -60,6 +62,19 @@ export function suggestions(room, photo, seen, floorY, onWall) {
     else if (a && high || b) { const at = a || b, side = a ? 'left' : 'right'; join({ kind: 'half wall', at, side, high }, k => k.side !== side && far(k.at, at) > 0.3 && far(k.at, at) < 6, k => ({ kind: 'half wall', a: a || k.at, b: b || k.at, high: high || k.high })); }
   }
   return out;
+}
+
+/** A 2x4 wall with half an inch of drywall on each side: 4.5 inches. */
+export const USUAL_THICKNESS = 0.1143;
+const across = (e, p) => ((p.z - e.a.z) * (e.b.x - e.a.x) - (p.x - e.a.x) * (e.b.z - e.a.z)) / far(e.a, e.b);
+/** How far a point is from the marked face of a half wall. The sign says which side it is on. */
+export const thickness = across;
+/** The usual thickness, on the side away from the person, because the face they mark is the one toward them. */
+export const usualThickness = (e, eye) => across(e, eye) > 0 ? -USUAL_THICKNESS : USUAL_THICKNESS;
+/** The four corners of a half wall on the floor: the marked face, then the other face. */
+export function footprint({ a, b, thick = 0 }) {
+  const l = far(a, b), x = -(b.z - a.z) / l * thick, z = (b.x - a.x) / l * thick;
+  return [a, b, { x: b.x + x, z: b.z + z }, { x: a.x + x, z: a.z + z }];
 }
 
 const wallName = (room, id) => `wall ${room.corner(id).wall + 1}`;
