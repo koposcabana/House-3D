@@ -3,9 +3,11 @@
 import { look } from './math.js';
 export function install(options = {}) {
   const S = 0.96, W = 4 * S, D = 3 * S, FLOOR = -1.4 * S, CEIL = 1.1 * S;
-  const state = window.fake = { eye: { x: W / 2, y: 0, z: D / 2 }, at: { x: W / 2, y: FLOOR, z: D - 0.5 }, lost: false, S, W, D, FLOOR, CEIL, sofa: true, frames: 0 };
+  const state = window.fake = { eye: { x: W / 2, y: 0, z: D / 2 }, at: { x: W / 2, y: FLOOR, z: D - 0.5 }, lost: false, S, W, D, FLOOR, CEIL, sofa: true, frames: 0, took: [], drift: new DOMMatrix() };
+  /** Makes the phone wrong about where it is: from now on it reports places turned around the middle of the room and shifted. With known set, it notices and its anchors move along. */
+  state.slip = (turn, x, z, known = false) => { const more = new DOMMatrix().translate(W / 2 + x, 0, D / 2 + z).rotateAxisAngle(0, 1, 0, -turn).translate(-W / 2, 0, -D / 2); state.drift = more.multiply(state.drift); if (known) for (const a of anchors) a.anchorSpace.at = more.multiply(a.anchorSpace.at); };
   const inv = m => new Float32Array(new DOMMatrix([...m]).inverse().toFloat32Array());
-  window.XRRigidTransform = class { constructor(p, q) { const matrix = q?.w === undefined ? q : new DOMMatrix().translate(p.x, p.y, p.z).rotateAxisAngle(0, 1, 0, 2 * Math.atan2(q.y, q.w) * 180 / Math.PI).toFloat32Array(); this.position = p; this.matrix = matrix; if (matrix) this.inverse = { matrix: inv(matrix) }; } };
+  window.XRRigidTransform = class { constructor(p, q) { const matrix = !q ? new DOMMatrix().translate(p.x, p.y, p.z).toFloat32Array() : q.w === undefined ? q : new DOMMatrix().translate(p.x, p.y, p.z).rotateAxisAngle(0, 1, 0, 2 * Math.atan2(q.y, q.w) * 180 / Math.PI).toFloat32Array(); this.position = p; this.matrix = matrix; if (matrix) this.inverse = { matrix: inv(matrix) }; } };
   window.XRWebGLLayer = class {
     constructor(s, gl) { this.framebuffer = null; this.gl = gl; const c = gl.canvas; c.style.display = 'block'; c.width = innerWidth; c.height = innerHeight; }
     getViewport() { return { x: 0, y: 0, width: this.gl.canvas.width, height: this.gl.canvas.height }; }
@@ -26,14 +28,14 @@ export function install(options = {}) {
   };
   // A space that can be turned: at is where its origin sits in the real room.
   const space = at => ({ at, getOffsetReferenceSpace: t => space(at.multiply(new DOMMatrix([...t.matrix]))) });
-  const within = (s, m) => { const k = s.at.inverse().multiply(new DOMMatrix([...m])).toFloat32Array(); return new XRRigidTransform({ x: k[12], y: k[13], z: k[14] }, k); };
+  const within = (s, m) => { const k = s.at.inverse().multiply(m instanceof DOMMatrix ? m : state.drift.multiply(new DOMMatrix([...m]))).toFloat32Array(); return new XRRigidTransform({ x: k[12], y: k[13], z: k[14] }, k); };
   const session = new (class extends EventTarget {
     enabledFeatures = ['hit-test', 'dom-overlay', 'local', ...(options.bare ? [] : ['anchors', 'depth-sensing'])];
     depthType = 'raw';
     updateRenderState() {}
     async requestReferenceSpace(t) { return space(new DOMMatrix()); }
     async requestHitTestSource() { return {}; }
-    requestAnimationFrame(cb) { if (!this.over) requestAnimationFrame(t => { if (!this.over) cb(t, frame(t)); }); }
+    requestAnimationFrame(cb) { if (!this.over) requestAnimationFrame(t => { if (this.over) return; cb(t, frame(t)); const n = window.scanNow?.sent; if (n > 0 && !state.took[n]) state.took[n] = { eye: state.eye, at: state.at }; }); }
     async end() { this.over = true; this.dispatchEvent(new Event('end')); }
   })();
   if (options.camera) {
@@ -67,11 +69,11 @@ export function install(options = {}) {
       getViewerPose: s => state.lost ? null : { views: [{ camera: options.camera && { eye: { ...o }, dir }, projectionMatrix: projection, transform: within(s, pose) }] },
       getHitTestResults: () => { const d = dir(0.5, 0.5), h = cast(o, d); if (!h || h.normal !== 'up') return [];
         return [{ getPose: s => ({ transform: within(s, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, o.x + h.t * d.x, o.y + h.t * d.y, o.z + h.t * d.z, 1]) }) }]; },
-      getPose: space => ({ transform: { position: space.p } }),
+      getPose: (space, to) => space.at ? { transform: within(to, space.at) } : { transform: { position: space.p } },
     };
     if (!options.bare) {
       f.trackedAnchors = anchors;
-      f.createAnchor = async t => { const a = { anchorSpace: { p: t.position }, delete() { anchors.delete(a); } }; anchors.add(a); return a; };
+      f.createAnchor = async (t, at) => { const a = { anchorSpace: at ? { p: t.position, at: at.at.multiply(new DOMMatrix([...t.matrix])) } : { p: t.position }, delete() { anchors.delete(a); } }; anchors.add(a); return a; };
       // Two of the four walls are blank: no depth at all from them.
       f.getDepthInformation = () => ({ getDepthInMeters: (x, y) => { const d = dir(x, y), h = cast(o, d); if (!h) return 0;
         const px = o.x + h.t * d.x, blank = h.normal === 'side' && (px < 0.01 || px > W - 0.01); return blank ? 0 : h.t; } });

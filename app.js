@@ -1,22 +1,22 @@
-import * as C from './core.js?v=34';
-import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=34';
-import { drawModel } from './model.js?v=34';
-import { Tilt } from './tilt.js?v=34';
-import { Painter, ring, nameWall } from './draw.js?v=34';
-import { PhotoScan } from './photo.js?v=34';
-import { View } from './view.js?v=34';
-import { drawPlan } from './plan.js?v=34';
-import { drawSolid } from './solid.js?v=34';
-import { asBuilt, parts, level } from './parts.js?v=34';
-import { SIDES, isStairs, typeName } from './extras.js?v=34';
-import { DragTrace } from './trace.js?v=34';
-import { Walk } from './walk.js?v=34';
-import { CornerShots } from './shots.js?v=34';
-import { Survey } from './survey.js?v=34';
-import { Claude, MODELS, saved } from './ask.js?v=34';
-import { Eye } from './eye.js?v=34';
-import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=34';
-import { Gesture, Arc } from './gesture.js?v=34';
+import * as C from './core.js?v=35';
+import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=35';
+import { drawModel } from './model.js?v=35';
+import { Tilt } from './tilt.js?v=35';
+import { Painter, ring, nameWall } from './draw.js?v=35';
+import { PhotoScan } from './photo.js?v=35';
+import { View } from './view.js?v=35';
+import { drawPlan } from './plan.js?v=35';
+import { drawSolid } from './solid.js?v=35';
+import { asBuilt, parts, level } from './parts.js?v=35';
+import { SIDES, isStairs, typeName } from './extras.js?v=35';
+import { DragTrace } from './trace.js?v=35';
+import { Walk } from './walk.js?v=35';
+import { CornerShots } from './shots.js?v=35';
+import { Survey } from './survey.js?v=35';
+import { Claude, MODELS, saved } from './ask.js?v=35';
+import { Eye } from './eye.js?v=35';
+import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=35';
+import { Gesture, Arc } from './gesture.js?v=35';
 
 const $ = id => document.getElementById(id);
 const GREEN = [0.25, 0.9, 0.45, 1], AMBER = [1, 0.75, 0.2, 1], WHITE = [1, 1, 1, 0.95], FAINT = [1, 1, 1, 0.45], BLUE = [0.35, 0.7, 1, 1];
@@ -27,7 +27,7 @@ const REACH = { auto: 7, assist: 12, manual: 0 };
 // Corners this close to the cross are offered as choices when there are several.
 const PICK = { auto: 10, assist: 14, manual: 0 };
 const HOLD = 1500; // Milliseconds the cross must rest on a found corner before it is marked.
-const VERSION = 'web-0.25';
+const VERSION = 'web-0.26';
 const LINE = 0.0035, SAVED = 'room-scan-last';
 
 const tilt = new Tilt();
@@ -824,8 +824,8 @@ function showHouse(r, cell) {
 }
 
 /** Takes down everything that is placed over the camera view, and closes the full-screen wireframe. */
-function clearMarks() { $('picks').hidden = true; $('tags').replaceChildren(); $('wallTag').hidden = true; $('turn').hidden = $('square').hidden = $('lineUp').hidden = $('arrows').hidden = $('side').hidden = true; closeMap(); }
-const photoTools = () => ({ eye, claude: new Claude(saved.key, saved.model), toast, save, version: VERSION, map: showMap, wallTag: $('wallTag'), askKey, askLength, tilt, saved, details: addDetails,
+function clearMarks() { $('stepTag').hidden = true; $('picks').hidden = true; $('tags').replaceChildren(); $('wallTag').hidden = true; $('turn').hidden = $('square').hidden = $('lineUp').hidden = $('arrows').hidden = $('side').hidden = true; closeMap(); }
+const photoTools = () => ({ eye, claude: new Claude(saved.key, saved.model), toast, save, version: VERSION, map: showMap, wallTag: $('wallTag'), stepTag: $('stepTag'), askKey, askLength, tilt, saved, details: addDetails,
   show: (p, canUndo = false, { turn = false, redo = false, lineUp = false, square = null, arrows = null } = {}) => { showPrompt(p); $('back').textContent = 'Undo'; $('back').disabled = !canUndo; $('redo').hidden = false; $('redo').disabled = !redo; $('turn').hidden = !turn; $('lineUp').hidden = !lineUp; $('side').hidden = !turn && !lineUp && square === null; $('arrows').hidden = !arrows; $('arrows').dataset.show = arrows; $('square').hidden = square === null; $('square').setAttribute('aria-pressed', !!square); } });
 
 /** Carries a finished trace over to Photo mode in the same AR session, so both share one set of positions. */

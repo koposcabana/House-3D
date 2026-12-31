@@ -5,17 +5,50 @@ const { url, server } = await serve({ 'ai/ort.wasm.min.mjs': 'test/fake-ort.js' 
 const W = 3.84, D = 2.88, FLOOR = -1.344, HOUSE = { height: 2.4, rooms: [{ name: 'living room', poly: [[0, 0], [W, 0], [W, D], [0, D]], sides: ['wall', 'wall', 'stairs', 'wall'] }, { name: 'office', poly: [[3.94, 0], [6.6, 0], [6.6, D], [3.94, D]] }],
   openings: [{ type: 'door', rooms: [0, 1], at: [[[W, 1.2], [W, 2]], [[3.94, 2], [3.94, 1.2]]] }, { type: 'window', rooms: [0], at: [[[1, 0], [2, 0]]] }] };
 
-async function run(trouble) {
+// Claude's places are never exact: here up to 1.2% of the picture off.
+let seed = 7; const rough = () => { seed = (seed * 16807) % 2147483647; return (seed / 2147483647 - 0.5) * 0.024; };
+async function run(trouble, drift = '') {
   const calls = [], failures = trouble ? [null, { status: 401, body: { type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } } }] : [], shot = n => process.argv[2] && page.screenshot({ path: `${process.argv[2]}/walk-${n}.png` });
   const page = await open(browser, url, { camera: 'upright' }, { query: '', first: 'Walk slowly|look along|walls', before: async page => {
-    await claude(page, HOUSE, FLOOR, { calls, failures, delay: n => n % 3 ? 100 : 900 });
+    await claude(page, HOUSE, FLOOR, { calls, failures, delay: n => n % 3 ? 100 : 900, noise: drift === 'noisy' ? rough : undefined });
     await page.check('[name=kind][value=walk]'); await page.fill('#key', KEY); await page.click('#keyForm button');
     if (!trouble) await page.screenshot({ path: `${process.argv[2] || '/tmp'}/walk-home.png`, fullPage: true });
   } });
   const text = id => page.textContent(id), state = () => page.evaluate(() => ({ sent: scanNow.sent, reading: scanNow.reading.length, rooms: scanNow.survey?.rooms.length, active: scanNow.survey?.active.id, closed: scanNow.survey?.rooms.map(r => !!r.outline()), kind: scanNow.plan?.kind, problem: scanNow.problem?.message }));
   /** Moves the phone, and lets it take a picture there if it wants to. */
-  const go = async (x, z, ax, az, y = -0.6) => { const n = (await state()).sent; await page.evaluate(([x, z, ax, az, y]) => { fake.eye = { x, y: 0, z }; fake.at = { x: ax, y, z: az }; }, [x, z, ax, az, y]); await page.waitForFunction(n => scanNow.sent > n || scanNow.problem, n, { timeout: 1300 }).catch(() => {}); for (let i = 0; i < 100 && calls.length < (await state()).sent; i++) await page.waitForTimeout(20); await page.waitForTimeout(60); }; // The stand-in answers for where the phone is when the request arrives.
+  const go = async (x, z, ax, az, y = -0.6) => { const n = (await state()).sent;
+    // At a walking pace, because a jump means that the phone lost its place.
+    await page.evaluate(([x, z, ax, az, y]) => new Promise(done => {
+      const e = fake.eye, a = fake.at, way = Math.atan2(a.x - e.x, e.z - a.z), to = Math.atan2(ax - x, z - az), turn = Math.atan2(Math.sin(to - way), Math.cos(to - way)), far = Math.hypot(ax - x, az - z), tilt = (a.y - e.y) / Math.hypot(a.x - e.x, a.z - e.z), last = y / far, ms = Math.max(Math.hypot(x - e.x, z - e.z) / 2.5, Math.abs(turn) / 4, Math.abs(Math.atan(last) - Math.atan(tilt)) / 4) * 1000 + 1; let t0;
+      const step = t => { t0 ??= t; const u = Math.min(1, (t - t0) / ms), k = u * u * (3 - 2 * u), b = way + turn * k, p = { x: e.x + (x - e.x) * k, y: 0, z: e.z + (z - e.z) * k }; fake.eye = p; fake.at = k === 1 ? { x: ax, y, z: az } : { x: p.x + 2 * Math.sin(b), y: 2 * (tilt + (last - tilt) * k), z: p.z - 2 * Math.cos(b) }; if (k < 1) requestAnimationFrame(step); else done(); };
+      requestAnimationFrame(step);
+    }), [x, z, ax, az, y]); await page.waitForFunction(n => scanNow.sent > n || scanNow.problem, n, { timeout: 1500 }).catch(() => {}); for (let i = 0; i < 100 && calls.length < (await state()).sent; i++) await page.waitForTimeout(20); await page.waitForTimeout(60); }; // The stand-in answers for where the phone is when the request arrives.
   const turn = async (x, z, n = 9, from = 0) => { for (let i = 0; i < n; i++) { const a = from + i / n * 2 * Math.PI; await go(x, z, x + 2 * Math.sin(a), z - 2 * Math.cos(a)); } };
+  /** The phone goes wrong on the way: bit by bit, all at once, or all at once and it notices. The house must come out right anyway. */
+  const drifting = async () => {
+    const slip = (...a) => page.evaluate(a => fake.slip(...a), a), tag = () => page.getAttribute('#stepTag', 'data-state'), tags = new Set();
+    await turn(1.9, 1.4); await calm(); assert.equal(await tag(), 'ok');
+    if (drift === 'slow') for (let i = 0; i < 6; i++) { await slip(1.2, 0.05, 0.04); const a = 0.4 + i; await go(1 + i * 0.1, 1.9, 1 + 2 * Math.sin(a), 1.9 - 2 * Math.cos(a)); tags.add(await tag()); }
+    else if (drift === 'noisy') await turn(1, 1.9, 6, 0.4);
+    else {
+      await slip(11, 0.5, 0.25, drift === 'known'); await settle(page); tags.add(await tag()); if (drift === 'jump') { await shot('drift'); assert.match(await text('#step'), /Look at a corner you already have/); }
+      await turn(1, 1.9, 6, 0.4);
+    }
+    await calm(); await settle(page); const back = async () => { await go(1.9, 1.4, 3.8, 0); await go(1.9, 1.4, 0, 2.8); await go(1.9, 1.4, 0, 0); await calm(); await settle(page); };
+    // When it asks to look at known corners, the person does.
+    await back(); for (let i = 0; i < 2 && await tag() !== 'ok'; i++) await back();
+    await shot(`drift-${drift}`);
+    assert.ok(['slow', 'noisy'].includes(drift) || tags.has('off'), [...tags].join()); assert.equal(await tag(), "ok", `${await text("#step")} ${await page.evaluate(() => JSON.stringify([scanNow.signs, scanNow.fixed, scanNow.path]))}`);
+    await go(3.3, 1.6, 5.5, 1.6); await go(4.6, 1.6, 6.5, 0.1); await turn(5.2, 1.4); await turn(5.6, 1.9, 6, 0.3); await calm(); await settle(page);
+    const { rooms, fixes, stuck } = await page.evaluate(() => ({ rooms: scanNow.survey.rooms.map(r => r.corners.map(c => ({ x: c.x, z: c.z }))), fixes: scanNow.fixed, stuck: scanNow.unsure }));
+    // Compared by distances, because the whole model may be turned.
+    const all = HOUSE.rooms.map(r => r.poly.map(([x, z]) => ({ x, z }))), gap = (a, b) => Math.hypot(a.x - b.x, a.z - b.z); let worst = 0;
+    assert.deepEqual(rooms.map(r => r.length), [4, 4], JSON.stringify([rooms, fixes, stuck, await page.evaluate(() => scanNow.signs)]));
+    const sets = rooms.map((r, k) => { const t = all[k]; return [0, 1, 2, 3].map(s => [...r.keys()].map(i => i)).length && (() => { const c = { x: r.reduce((s, p) => s + p.x, 0) / 4, z: r.reduce((s, p) => s + p.z, 0) / 4 }, sorted = [...r].sort((a, b) => Math.atan2(a.z - c.z, a.x - c.x) - Math.atan2(b.z - c.z, b.x - c.x)); return [0, 1, 2, 3].map(s => sorted.map((_, i) => sorted[(i + s) % 4])).map(o => ({ o, e: Math.max(...o.map((p, i) => Math.abs(gap(p, o[(i + 1) % 4]) - gap(t[i], t[(i + 1) % 4])))) })); })(); });
+    worst = Math.min(...sets[0].flatMap(a => sets[1].map(b => { const p = [...a.o, ...b.o], q = all.flat(); return Math.max(...p.flatMap((u, i) => p.map((v, j) => Math.abs(gap(u, v) - gap(q[i], q[j]))))); })));
+    assert.ok(worst < 0.25, `off by ${worst} m ${JSON.stringify([rooms, fixes])}`); if (drift === 'noisy') assert.deepEqual(fixes, [], 'no false alarm'); else if (drift !== 'known') assert.ok(fixes.length, 'it was noticed');
+    assert.deepEqual(page.errors, []); return `${drift}: worst distance off by ${worst.toFixed(3)} m, fixes ${JSON.stringify(fixes)}, ${(await state()).sent} pictures`;
+  };
   const calm = () => page.waitForFunction(() => !scanNow.reading.length, null, { timeout: 6000 });
   if (trouble) {
     await go(1.9, 1.4, 3.8, 0); await calm(); await go(1.9, 1.4, 3.8, 2.8); await page.waitForFunction(() => scanNow.problem); await settle(page);
@@ -30,6 +63,7 @@ async function run(trouble) {
     await page.click('#alts button:has-text("Place a corner myself")'); await settle(page); assert.match(await text('#title'), /Mark the corner yourself/); await page.click('#alts button:has-text("Go on without it")'); await settle(page); assert.match(await text('#title'), /^Walkthrough/);
     return `trouble, ${(await state()).sent} pictures`;
   }
+  if (drift) return drifting();
   await turn(1.9, 1.4); await shot('one'); await go(1.9, 1.4, 3.8, 0, 0.9); await turn(1, 1.9, 6, 0.4); await calm(); await settle(page); await shot('room');
   assert.deepEqual((await state()).closed, [true], JSON.stringify(await state())); assert.match(await text('#title'), /living room \(\d+ pictures, about \$0\.\d\d\)/);
   await go(3.3, 1.6, 5.5, 1.6); await go(4.6, 1.6, 6.5, 0.1); await calm(); assert.equal((await state()).active, 2);
@@ -43,6 +77,6 @@ async function run(trouble) {
   assert.deepEqual(page.errors, []); return `${s.sent} pictures, ${r.rooms.map(k => k.floorArea)} m2, $${r.ai.dollars}`;
 }
 process.on('unhandledRejection', () => {});
-try { for (const x of await Promise.all([run(false), run(true)])) console.log(x); console.log('walkthrough passed'); }
+try { for (const x of await Promise.all([run(false), run(true), run(false, 'slow'), run(false, 'jump'), run(false, 'known'), run(false, 'noisy')].map(p => p.catch(e => { process.exitCode = 1; return e; })))) console.log(x); if (!process.exitCode) console.log('walkthrough passed'); }
 catch (e) { console.error(e); process.exitCode = 1; }
 finally { await browser.close(); server.close(); }

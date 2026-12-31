@@ -1,8 +1,9 @@
 // Builds a house from pictures. Each picture comes with the phone's exact position and a list of what Claude saw in
 // it. This file turns those into rooms and picks the next place to stand. No browser dependencies.
-import { direction, hitHorizontal, heightAtVertical, transform, squareUp } from './core.js?v=34';
-import { along, stairWall } from './parts.js?v=34';
-import { SIDES, isStairs, isOpen, suggestions, topAt, moved, footprint } from './extras.js?v=34';
+import { direction, hitHorizontal, heightAtVertical, transform, squareUp } from './core.js?v=35';
+import { compare, moveBy, movePhoto } from './drift.js?v=35';
+import { along, stairWall } from './parts.js?v=35';
+import { SIDES, isStairs, isOpen, suggestions, topAt, moved, footprint } from './extras.js?v=35';
 
 /** What to do when the person points out the next corner, after a side of this kind. */
 export const markNext = side => `Where does ${SIDES[side].the} to the right of the yellow line end?`;
@@ -77,7 +78,49 @@ export class Survey {
   /** The person's own decisions: { mark: { x, z, eye }, from: id or null, side }, where eye is where the phone was and side is what lies between, { kind: { id, type } } for what the side after a corner is, { markHeight: meters, real: the typed height or nothing }, { square: true or false },
    * { move: { id, x, z } }, { moveWall: { id, by } } with id where the wall starts and by in meters out of the room, { resize: { by, x, z } } to make everything by times as big around a place that stays, { add: an item for extras.js }, { hints: [ids], yes }, { opening: { type, a, b, low, high } }, { join: [from, to] }, { skipWall: id }, { skipDoor: id }, { skipHeight: true }. */
   decide(what) { this.apply({ room: this.active.id, ...what }); }
-  apply(entry) { this.log.push(entry); this.run(entry); }
+  apply(entry) { this.log.push(entry); if (this.live && !entry.photo) entry.places ||= this.placesOf(entry); this.run(entry); }
+  /** Where the corners are that a decision names, so that it still finds them when the pictures before it move. */
+  placesOf(e) {
+    const ids = [e.from, e.kind?.id, e.move?.id, e.moveWall?.id, ...(e.join || []), e.skipWall].filter(Boolean);
+    return ids.flatMap(id => { const c = this.rooms.map(r => r.corner(id)).find(Boolean); return c ? [{ id, x: c.x, z: c.z }] : []; });
+  }
+  /** Whether what a picture shows is where it should be. See drift.js. */
+  check(photo, seen, spots = {}, lately = []) {
+    const r = this.active, heights = [...r.heights], found = this.place(photo, r, seen.corners || [], spots);
+    r.heights = heights;
+    const known = this.rooms.flatMap(k => k.corners), missing = c => { const q = inPicture(photo, { x: c.x, y: this.floorY, z: c.z }); return !!q && q.x > 0.08 && q.x < 0.92 && q.y > 0.05 && q.y < 0.95 && !found.some(f => far(f, c) < 0.12); };
+    const now = found.map(({ x, z, leftWay, rightWay, eye }) => ({ x, z, leftWay: leftWay?.angle ?? null, rightWay: rightWay?.angle ?? null, eye })), all = [...lately.filter(k => !now.some(f => far(f, k) < 0.4)), ...now];
+    return { ...compare(all, known, photo.camera, now, missing), seen: now };
+  }
+  /** The same for corners that the on-phone model found, which are places in the picture. */
+  glance(photo, spots, lately = []) {
+    const found = spots.flatMap(p => { const q = hitHorizontal({ origin: photo.camera, dir: direction(photo.matrix, photo.projection, p.x, p.y) }, this.floorY, 5); return q ? [{ x: q.x, z: q.z, eye: photo.camera }] : []; });
+    return { ...compare([...lately.filter(k => !found.some(f => far(f, k) < 0.4)), ...found], this.rooms.flatMap(k => k.corners), photo.camera, found), seen: found };
+  }
+  /** Moves each picture and decision by what how says for it, and works everything out again. how may return null to leave one as it is. */
+  correct(how) {
+    this.restore(this.log.map(e => {
+      const m = how(e);
+      if (!m) return e;
+      if (e.photo) return { ...e, photo: movePhoto(m, e.photo) };
+      const at = p => p && moveBy(m, p), k = { ...e, places: e.places?.map(at) };
+      if (e.mark) k.mark = { ...at(e.mark), eye: at(e.mark.eye) };
+      if (e.move) k.move = at(e.move);
+      if (e.resize) k.resize = at(e.resize);
+      if (e.opening) k.opening = { ...e.opening, a: at(e.opening.a), b: at(e.opening.b) };
+      return k;
+    }));
+  }
+  /** Works everything out again from a list of steps. */
+  restore(log) {
+    this.log = []; this.reset();
+    for (const e of log) {
+      // Corners can have other names now, so each one is looked up by its place.
+      const name = id => { const p = e.places?.find(k => k.id === id), c = p && this.rooms.flatMap(r => r.corners).map(c => ({ c, d: far(c, p) })).sort((a, b) => a.d - b.d)[0]; return c?.d < 0.6 ? c.c.id : id; };
+      const k = e.photo || !e.places?.length ? e : { ...e, ...(e.from ? { from: name(e.from) } : {}), ...Object.fromEntries(['kind', 'move', 'moveWall'].filter(n => e[n]).map(n => [n, { ...e[n], id: name(e[n].id) }])), ...(e.join ? { join: e.join.map(name) } : {}), ...(e.skipWall ? { skipWall: name(e.skipWall) } : {}), places: undefined };
+      this.apply(k);
+    }
+  }
   /** Takes back the last picture or decision by working everything out again without it. */
   undo() { const log = this.log, last = log.pop(); this.log = []; this.reset(); for (const e of log) this.apply(e); return last; }
 
@@ -117,7 +160,8 @@ export class Survey {
     if (seen.room_name) room.name ||= seen.room_name;
     for (const [k, from] of [['wallColor', seen.wall_color], ['floorColor', seen.floor_color]]) if (/^#[0-9a-f]{6}$/i.test(from || '')) room[k] = from;
     const found = this.place(photo, room, seen.corners || [], spots);
-    this.straighten(room, found);
+    // A walkthrough is checked before a picture counts, in walk.js.
+    if (!e.live) this.straighten(room, found);
     if (e.live) this.doubt(room, photo, found);
     // A traced room keeps its shape.
     if (!this.trace) { for (const f of found) this.merge(room, f); this.link(room); this.fitSquare(room); }
@@ -684,7 +728,7 @@ export class Survey {
   record() {
     const n = x => typeof x === 'number' ? Math.round(x * 1e4) / 1e4 : x, list = m => [...m].map(n);
     return JSON.stringify({ floorY: this.floorY, hand: this.hand, live: this.live, square: this.squareStart, trace: this.trace, projection: this.photos.length ? list(this.photos[0].projection) : null,
-      steps: this.log.map(e => e.photo ? { matrix: list(e.photo.matrix), seen: e.seen, spots: e.spots, through: e.through, live: e.live, newRoom: e.newRoom, wanted: e.wanted } : e) }, (k, v) => n(v));
+      steps: this.log.map(e => e.photo ? { matrix: list(e.photo.matrix), seen: e.seen, spots: e.spots, through: e.through, live: e.live, newRoom: e.newRoom, path: e.path, wanted: e.wanted } : e) }, (k, v) => n(v));
   }
   /** Works a recorded scan out again. */
   static replay(text) {

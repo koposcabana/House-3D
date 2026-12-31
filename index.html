@@ -47,6 +47,9 @@ th, td { text-align: left; padding: 8px 4px; border-bottom: 1px solid var(--line
 #square[aria-pressed=true] { background: #40e673; color: #11161c; }
 .turning #square, .turning #lineUp { visibility: hidden; }
 #lineUp { position: absolute; right: 12px; top: calc(34% - 66px); width: 56px; height: 56px; padding: 13px; border-radius: 50%; background: var(--panel); }
+#stepTag { position: absolute; left: 12px; top: calc(34% - 56px); padding: 6px 14px; border-radius: 18px; background: #40e673; color: #11161c; font-size: 15px; font-weight: 700; pointer-events: none; }
+#stepTag[data-state=due] { background: #ffbf33; }
+#stepTag[data-state=off] { background: #ff7a66; }
 #lineUp svg { display: block; pointer-events: none; }
 #turn svg { display: block; pointer-events: none; }
 #arc { position: absolute; right: 40px; top: calc(34% + 28px); width: 1px; height: 1px; overflow: visible; opacity: 0; transform: scale(.3); transition: transform .15s ease-out, opacity .15s; pointer-events: none; }
@@ -160,6 +163,7 @@ summary { padding: 14px 0; font-weight: 600; }
     <div id="prompt"><div id="title"></div><div id="step" aria-live="polite">Starting the camera.</div></div>
     <div id="toast" role="status" hidden></div>
   </div>
+  <div id="stepTag" role="status" hidden></div>
   <div id="side" hidden></div>
   <button id="lineUp" aria-label="Line up the room" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="6"/><path d="M12 1v7M12 16v7M1 12h7M16 12h7"/></svg></button>
   <button id="square" aria-label="Right angles" aria-pressed="false" hidden>90°</button>
@@ -196,6 +200,6 @@ summary { padding: 14px 0; font-weight: 600; }
   </form>
 </div>
 <canvas id="gl"></canvas>
-<script type="module" src="app.js?v=34"></script>
+<script type="module" src="app.js?v=35"></script>
 </body>
 </html>

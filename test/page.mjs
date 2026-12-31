@@ -39,7 +39,7 @@ export async function open(browser, url, options, { before = async () => {}, fir
 export const settle = (page, n = 13) => page.evaluate(k => new Promise(r => { const end = fake.frames + k; const go = () => fake.frames >= end ? r() : setTimeout(go, 5); go(); }), n);
 export const aim = async (page, at, eye) => { await page.evaluate(([a, e]) => { fake.at = a; if (e) fake.eye = e; }, [at, eye]); await settle(page); };
 /** A stand-in for Claude that answers over the real connection code with what each picture would show. */
-export async function claude(page, house, floorY, { calls = [], failures = [], over = false, delay = () => 0, hidden = () => false } = {}) {
+export async function claude(page, house, floorY, { calls = [], failures = [], over = false, delay = () => 0, noise, hidden = () => false } = {}) {
   await page.route('https://api.anthropic.com/**', async r => {
     const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
     if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers });
@@ -49,8 +49,8 @@ export async function claude(page, house, floorY, { calls = [], failures = [], o
     const fail = failures.shift(), send = m => r.fulfill({ status: 200, headers, json: { id: 'msg_1', type: 'message', role: 'assistant', model: q.model, usage: { input_tokens: 3000, output_tokens: 700 }, ...m } });
     if (fail?.status) return r.fulfill({ status: fail.status, headers, json: fail.body });
     if (fail) return send({ stop_reason: fail === 'cut' ? 'max_tokens' : 'refusal', content: [] });
-    const { eye, at } = await page.evaluate(() => ({ eye: fake.eye, at: fake.at })), { pose, view, projection } = look(eye, at, true);
-    const s = describe({ camera: eye, matrix: pose, view, projection }, house, floorY), px = p => p && { x: Math.round(p.x * w), y: Math.round(p.y * high) };
+    const { eye, at } = await page.evaluate(n => window.scanNow?.taken && fake.took[n] || { eye: fake.eye, at: fake.at }, calls.length), { pose, view, projection } = look(eye, at, true);
+    const s = describe({ camera: eye, matrix: pose, view, projection }, house, floorY, noise), px = p => p && { x: Math.round(p.x * w), y: Math.round(p.y * high) };
     const body = { upside_down: over, ...s, corners: s.corners.map(c => ({ ...c, floor: px(c.floor), ceiling: px(c.ceiling), wall_left: px(c.wall_left), wall_right: px(c.wall_right) })), openings: s.openings.map(o => ({ ...o, left: px(o.left), right: px(o.right), top: px(o.top) })), fixtures: s.fixtures.map(f => ({ ...f, at: px(f.at) })), ceiling_lines: s.ceiling_lines.map(l => ({ start: px(l.start), end: px(l.end) })), half_walls: s.half_walls.map(w => ({ left: px(w.left), right: px(w.right), top: px(w.top) })) };
     over = false;
     if (q.output_config.format.schema.properties.corner) {

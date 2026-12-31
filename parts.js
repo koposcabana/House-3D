@@ -1,7 +1,7 @@
 // Turns the lines of a scan into the parts a room is built from: walls with a thickness and openings in them, doors,
 // windows, stairs and railings. No browser dependencies.
-import { wallTop, feet } from './core.js?v=34';
-import { isStairs, USUAL_THICKNESS as THICK } from './extras.js?v=34';
+import { wallTop, feet } from './core.js?v=35';
+import { isStairs, USUAL_THICKNESS as THICK } from './extras.js?v=35';
 
 const hypot = Math.hypot, list = p => Array.isArray(p) ? p : [p.x, p.z];
 /** Where something from p to q lies along the line from a to b: { from, to, off, length }, with off as how far it is beside it. */

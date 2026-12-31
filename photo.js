@@ -1,10 +1,10 @@
 // Photo mode: one picture at a time. Claude finds the corners, and a light shows where to take the next picture.
-import * as C from './core.js?v=34';
-import { Survey, markNext } from './survey.js?v=34';
-import { FIXTURES, SIDES, isStairs, isOpen, typeName, steps, topEdge, topAt, say, lookAt, halfWallEnd, counts, footprint, thickness, usualThickness } from './extras.js?v=34';
-import { Painter, ring, dot, nameWall } from './draw.js?v=34';
-import { turnTo, lostText } from './guide.js?v=34';
-import { FLOOR, CEILING } from './corner.js?v=34';
+import * as C from './core.js?v=35';
+import { Survey, markNext } from './survey.js?v=35';
+import { FIXTURES, SIDES, isStairs, isOpen, typeName, steps, topEdge, topAt, say, lookAt, halfWallEnd, counts, footprint, thickness, usualThickness } from './extras.js?v=35';
+import { Painter, ring, dot, nameWall } from './draw.js?v=35';
+import { turnTo, lostText } from './guide.js?v=35';
+import { FLOOR, CEILING } from './corner.js?v=35';
 
 const GREEN = [0.25, 0.9, 0.45, 1], AMBER = [1, 0.75, 0.2, 1], WHITE = [1, 1, 1, 0.95], FAINT = [1, 1, 1, 0.3], BLUE = [0.35, 0.7, 1, 1], LIGHT = [1, 0.9, 0.45, 1];
 const OPENING = { door: [1, 0.64, 0.3, 1], window: [0.56, 0.83, 1, 1], 'wide opening': [0.85, 0.76, 1, 1], stairs: [1, 0.54, 0.82, 1], 'stairs down': [1, 0.54, 0.82, 1], railing: [0.5, 0.88, 0.82, 1] }, TINT = [0.35, 0.7, 1, 0.16], PINK = [1, 0.54, 0.82, 1];
@@ -49,10 +49,11 @@ export function photoPrompt(s) {
     const w = s.walk, count = `${w.sent} picture${w.sent === 1 ? '' : 's'}, about $${w.dollars.toFixed(2)}`, name = s.survey.active.name, title = `Walkthrough${name ? `: ${name}` : ''} (${count})`;
     const end = button('end', w.ending ? 'Stop now without them' : 'Done: see my house'), corner = button('corner', 'Place a corner myself'), room = button('newRoom', 'I am in a new room');
     if (s.problem) return { title, text: s.problem.message, main: s.problem.fix === 'camera' ? null : s.problem.fix === 'key' ? button('newKey', 'Enter another key') : button('go', 'Carry on'), alts: [end] };
+    if (w.stuck) return { title, text: 'I cannot tell where I am. If the lines sit on the real walls, tap the blue button. If not, line up the room by hand.', main: button('fits', 'The lines fit: carry on'), alts: [button('lineUp', 'Line up the room'), end] };
     if (w.ending) return { title, text: `Finishing. Claude is still looking at ${w.reading} picture${w.reading === 1 ? '' : 's'}.`, main: null, alts: [end] };
     if (w.full) return { title, text: `That is ${count}. Take up to 40 more?`, main: button('go', 'Yes, keep going'), alts: [corner, end] };
     if (w.paused) return { title, text: 'Paused. No pictures are taken. You can drag corners and walls, or tap a wall to say what it is.', main: button('go', 'Carry on'), alts: [corner, end] };
-    return { title, text: w.behind ? 'Hold on a moment, Claude is catching up.' : !w.sent ? 'Walk slowly and look around. Point at where the walls meet the floor. Pictures are taken on their own.' : w.hint, main: button('pause', 'Pause'), alts: [corner, room, end] };
+    return { title, text: w.unsure ? `${w.unsure} Look at a corner you already have, with the floor in view.` : w.behind ? 'Hold on a moment, Claude is catching up.' : !w.sent ? 'Walk slowly and look around. Point at where the walls meet the floor. Pictures are taken on their own.' : w.hint, main: button('pause', 'Pause'), alts: [corner, room, end] };
   }
   if (s.problem) return { title, text: s.problem.message, main: s.problem.fix === 'resend' ? button('resend', 'Send it again') : ['key', 'camera'].includes(s.problem.fix) ? button('finish', 'Finish') : button('take', 'Take picture'), alts: [...(s.problem.fix === 'retake' ? [] : [button('take', 'Take a new picture')]), ...(s.details ? [button('trace', 'Mark one myself')] : []), ...(s.details && s.problem.fix === 'key' ? [button('newKey', 'Enter another key')] : [])] };
   const p = s.plan, take = button('take', 'Take picture');
@@ -896,7 +897,7 @@ export class PhotoScan {
     if (s) {
       const y = s.floorY;
       for (const r of s.rooms) {
-        const top = y + (!Number.isNaN(r.height) ? r.height : r === s.active && p?.mark === 'height' ? this.tall : C.DEFAULT_HEIGHT), mine = r === s.active, color = mine ? r.outline() ? GREEN : WHITE : FAINT, k = mine ? LINE * 1.4 : LINE;
+        const top = y + (!Number.isNaN(r.height) ? r.height : r === s.active && p?.mark === 'height' ? this.tall : C.DEFAULT_HEIGHT), mine = r === s.active, color = mine ? this.unsure ? AMBER : r.outline() ? GREEN : WHITE : FAINT, k = mine ? LINE * 1.4 : LINE;
         for (const [a, b] of r.walls()) {
           const open = a.side && a.side !== 'wall';
           mesh.line({ x: a.x, y, z: a.z }, { x: b.x, y, z: b.z }, k, open ? OPENING[a.side] : color);
