@@ -88,7 +88,7 @@ async function jog() {
   await aim(page, { x: J, y: FLOOR, z: J });
   await wait('I see 3 corners', 'offers all three');
   const tags = () => page.evaluate(() => [...document.querySelectorAll('#tags span:not([hidden])')].map(e => { const b = e.getBoundingClientRect(); return { n: e.textContent, look: e.className, x: b.x + b.width / 2, y: b.y + b.height / 2 }; }).sort((a, b) => a.x - b.x));
-  const first = await tags();
+  let first = await tags();
   await pause(2500);
   // Nothing marks itself or moves while there is a choice.
   assert.deepEqual(await tags(), first);
@@ -96,6 +96,16 @@ async function jog() {
   assert.equal(first.filter(t => t.look === 'best').length, 1);
   assert.equal(await main(), `Next: accept number ${first.find(t => t.look === 'best').n}`);
   if (process.argv[2]) await page.screenshot({ path: `${process.argv[2]}/ai-pick.png` });
+  // Losing track takes the numbers down at once. They come back only once found again.
+  await page.evaluate(() => { fake.lost = true; }); await settle(page);
+  assert.deepEqual(await tags(), []);
+  assert.match(await text(page, '#step'), /lost its place/);
+  await pause(3200); assert.match(await text(page, '#step'), /Step back, point at the floor/);
+  if (process.argv[2]) await page.screenshot({ path: `${process.argv[2]}/ai-lost.png` });
+  await page.evaluate(() => { fake.lost = false; }); await settle(page);
+  assert.deepEqual(await tags(), [], 'old places are not trusted');
+  await wait('I see 3 corners', 'finds all three again');
+  first = await tags();
   // Left to right as seen from the middle of the room: (0, J), (J, J), (J, 0).
   const choose = async n => { await page.click(`#picks button[data-number="${n}"]`); await settle(page); }, next = async () => { await page.click('#main'); await settle(page); };
   const use = async n => { if (await main() !== `Next: accept number ${n}`) await choose(n); assert.equal(await main(), `Next: accept number ${n}`); await next(); };

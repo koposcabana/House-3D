@@ -71,7 +71,7 @@ await page.fill('#real', '3 m'); await page.click('#save'); await settle(page);
 assert.equal(await main(), 'See my room');
 await page.evaluate(() => { fake.lost = true; });
 await settle(page);
-assert.match(await step(page), /^Lost track/);
+assert.match(await step(page), /lost its place/);
 assert.ok(await page.isHidden('#main'));
 await page.evaluate(() => { fake.lost = false; });
 await settle(page);

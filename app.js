@@ -1,12 +1,12 @@
-import * as C from './core.js?v=9';
-import { prompt, currentWall, wallsToMeasure } from './guide.js?v=9';
-import { drawModel } from './model.js?v=9';
-import { Painter, ring } from './draw.js?v=9';
-import { PhotoScan } from './photo.js?v=9';
-import { Claude, MODELS, saved } from './ask.js?v=9';
-import { Eye } from './eye.js?v=9';
-import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=9';
-import { Gesture } from './gesture.js?v=9';
+import * as C from './core.js?v=10';
+import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=10';
+import { drawModel } from './model.js?v=10';
+import { Painter, ring } from './draw.js?v=10';
+import { PhotoScan } from './photo.js?v=10';
+import { Claude, MODELS, saved } from './ask.js?v=10';
+import { Eye } from './eye.js?v=10';
+import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=10';
+import { Gesture } from './gesture.js?v=10';
 
 const $ = id => document.getElementById(id);
 const GREEN = [0.25, 0.9, 0.45, 1], AMBER = [1, 0.75, 0.2, 1], WHITE = [1, 1, 1, 0.95], FAINT = [1, 1, 1, 0.45], BLUE = [0.35, 0.7, 1, 1];
@@ -17,7 +17,7 @@ const REACH = { auto: 7, assist: 12, manual: 0 };
 // Corners this close to the cross are offered as choices when there are several.
 const PICK = { auto: 10, assist: 14, manual: 0 };
 const HOLD = 1500; // Milliseconds the cross must rest on a found corner before it is marked.
-const VERSION = 'web-0.5';
+const VERSION = 'web-0.5.1';
 const LINE = 0.0035, SAVED = 'room-scan-last';
 
 let supported = null, scan = null, result = null, toastTimer, mode = 'auto';
@@ -80,8 +80,16 @@ class Scan {
       this.ray = this.target = null;
       this.heldSince = 0;
       this.actions.length = 0;
-      if (this.frames % 6 === 0) this.publish('Lost track of the room. Move slowly, and point at edges or furniture in good light.');
+      // Without a position the numbers cannot follow the room, so take them down rather than leave them stuck.
+      this.tag(null, []);
+      this.lostAt ??= time;
+      if (this.frames % 6 === 0) this.publish(lostText(time - this.lostAt));
       return;
+    }
+    if (this.lostAt != null) {
+      // Corners that were only spotted, not marked, may have shifted while the phone was lost. Look for them afresh.
+      if (time - this.lostAt > 700) { this.setMode(); this.lastLook = time; }
+      this.lostAt = null;
     }
     const view = pose.views[0], cam = view.transform.matrix, port = this.layer.getViewport(view);
     this.camera = { x: cam[12], y: cam[13], z: cam[14] };

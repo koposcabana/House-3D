@@ -1,10 +1,10 @@
 // Photo mode: one picture at a time. Claude finds the corners, and a light shows where to take the next picture.
-import * as C from './core.js?v=9';
-import { Survey } from './survey.js?v=9';
-import { Painter, ring } from './draw.js?v=9';
-import { turnTo } from './guide.js?v=9';
-import { drawModel } from './model.js?v=9';
-import { FLOOR, CEILING } from './corner.js?v=9';
+import * as C from './core.js?v=10';
+import { Survey } from './survey.js?v=10';
+import { Painter, ring } from './draw.js?v=10';
+import { turnTo, lostText } from './guide.js?v=10';
+import { drawModel } from './model.js?v=10';
+import { FLOOR, CEILING } from './corner.js?v=10';
 
 const GREEN = [0.25, 0.9, 0.45, 1], AMBER = [1, 0.75, 0.2, 1], WHITE = [1, 1, 1, 0.95], FAINT = [1, 1, 1, 0.3], BLUE = [0.35, 0.7, 1, 1], LIGHT = [1, 0.9, 0.45, 1];
 const LINE = 0.0035, NEAR = 0.6, ON_TARGET = 12;
@@ -67,9 +67,11 @@ export class PhotoScan {
     gl.clear(gl.COLOR_BUFFER_BIT);
     if (!pose || pose.emulatedPosition) {
       this.ray = null; this.actions.length = 0; this.steady = null;
-      if (this.frames % 6 === 0) this.show({ title: '', text: 'Lost track of the room. Move slowly, and point at edges or furniture in good light.', main: null, alts: [] });
+      this.lostAt ??= time;
+      if (this.frames % 6 === 0) this.show({ title: '', text: lostText(time - this.lostAt), main: null, alts: [] });
       return;
     }
+    this.lostAt = null;
     const view = pose.views[0], cam = view.transform.matrix, port = this.layer.getViewport(view), aspect = port.width / port.height, before = this.ray;
     this.camera = { x: cam[12], y: cam[13], z: cam[14] };
     this.ray = C.centerRay(view.projectionMatrix, cam);

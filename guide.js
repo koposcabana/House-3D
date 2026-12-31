@@ -1,8 +1,12 @@
-import { feet, ceilingProblem } from './core.js?v=9';
+import { feet, ceilingProblem } from './core.js?v=10';
 
 const STEPS = ['Find the floor', 'First corner', 'Ceiling height', 'Other corners', 'Check the walls', 'Real size'];
 const at = (step, text, main, alts = []) => ({ step, title: `Step ${step} of ${STEPS.length}: ${STEPS[step - 1]}`, text, main, alts });
 const button = (action, label, enabled = true) => ({ action, label, enabled });
+
+/** What to do when the phone no longer knows where it is. ms is how long that has lasted. */
+export const lostText = ms => ms < 3000 ? 'The phone lost its place. Hold it still for a moment.'
+  : 'Still lost. Plain walls and ceilings are hard for it to follow. Step back, point at the floor or furniture until this message goes away, then tilt up slowly.';
 
 /** Degrees to turn from facing (dx, dz) toward a point; positive is right. */
 export function turnTo(camera, dir, x, z) {
