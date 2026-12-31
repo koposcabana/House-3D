@@ -1,8 +1,8 @@
 // Trace: the person drags a green circle from corner to corner around one room and confirms each one. No pictures.
-import * as C from './core.js?v=32';
-import { mainTurn } from './core.js?v=32';
-import { Survey, bearing } from './survey.js?v=32';
-import { PhotoScan } from './photo.js?v=32';
+import * as C from './core.js?v=33';
+import { mainTurn } from './core.js?v=33';
+import { Survey, bearing } from './survey.js?v=33';
+import { PhotoScan } from './photo.js?v=33';
 
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z), toward = (p, angle, d) => ({ x: p.x + Math.sin(angle) * d, z: p.z - Math.cos(angle) * d });
 const quarter = Math.PI / 2;
@@ -31,6 +31,14 @@ export class DragTrace extends PhotoScan {
   }
   /** Puts the circle down. It snaps to the first corner, and to right angles when those are on. */
   setMarker(at, exact = false) {
+    const first = this.putting?.a;
+    if (first) {
+      // Both edges are in one wall, so the second one stays on the line through the first.
+      const c = this.survey.active.corner(this.plan.corner), l = c && flat(c, first);
+      const t = l > 0.1 ? ((at.x - c.x) * (first.x - c.x) + (at.z - c.z) * (first.z - c.z)) / l : 0, p = l > 0.1 ? { x: c.x + (first.x - c.x) * t / l, z: c.z + (first.z - c.z) * t / l } : this.snap(at);
+      this.marker = { ...p, touched: true }; return;
+    }
+    if (this.putting && !exact) { this.marker = { ...this.snap(at), touched: true }; return; }
     // Small steps go exactly where they are sent.
     if (exact) { this.marker = { x: at.x, z: at.z, touched: true }; return; }
     const start = this.start;
@@ -41,6 +49,7 @@ export class DragTrace extends PhotoScan {
   guess() {
     const p = this.plan;
     if (this.guessed !== p) {
+      this.putting = null;
       this.guessed = p; this.marker = null; this.tallSet = p.mark !== 'height' || this.survey.active.measured.length > 0;
       if (p.corner) this.side = this.survey.sideOf(p.corner);
     }
@@ -54,7 +63,10 @@ export class DragTrace extends PhotoScan {
   /** Buttons that only Trace has. Returns whether it was one of them. */
   more(action) {
     const r = this.survey?.active;
-    if (action === 'aim') { this.marker = null; this.tallSet = this.plan.mark !== 'height'; }
+    if (action.startsWith('put:')) { this.choosing = null; this.side = 'wall'; this.sidePicked = null; this.putting = { type: action.slice(4), a: null, plan: this.plan }; this.marker = null; }
+    else if (action === 'putOff') { this.putting = null; this.marker = null; }
+    else if (action === 'putHere') this.putHere();
+    else if (action === 'aim') { this.marker = null; this.tallSet = this.plan.mark !== 'height'; }
     else if (action === 'details') this.details(this);
     else if (action === 'realSide') {
       const hit = this.survey.onWall(r, this.camera, this.ray.dir)?.from || r.walls().sort((a, b) => flat(...b) - flat(...a))[0][0];
@@ -63,6 +75,18 @@ export class DragTrace extends PhotoScan {
     } else if (action === 'typeSide') this.typeSide(this.choosing.corner);
     else return false;
     return true;
+  }
+  /** Marks one edge of the door or window being drawn. The second edge finishes it, and the wall carries on. */
+  putHere() {
+    const at = this.marker?.free && this.touch?.marker || this.marker, { type, a } = this.putting, c = this.survey.active.corner(this.plan.corner);
+    if (!at) { this.toast('Point at the floor first.'); return; }
+    if (!a) { this.putting.a = { x: at.x, z: at.z }; this.marker = null; return; }
+    if (flat(a, at) < 0.3) { this.toast(`That ${type} is less than a foot wide. Move the circle to its other edge.`); return; }
+    // From left to right as seen from the room, which is the way the corners go.
+    const [p, q] = flat(c, a) < flat(c, at) ? [a, at] : [at, a], n = k => ({ x: k.x, z: k.z });
+    this.survey.decide({ opening: { type, a: n(p), b: n(q), low: null, high: null } });
+    this.putting = null; this.marker = null; this.replan(); this.save(this.result());
+    this.toast(`Added the ${type}. Now go on to the end of this wall.`);
   }
   typeSide(id) {
     this.askLength('Real length of the side lit in blue, corner to corner', real => {

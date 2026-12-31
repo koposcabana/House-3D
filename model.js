@@ -1,5 +1,6 @@
-import { wallTop } from './core.js?v=32';
-import { FIXTURES, SIDES, steps, isStairs, isOpen, typeName } from './extras.js?v=32';
+import { wallTop } from './core.js?v=33';
+import { asBuilt } from './parts.js?v=33';
+import { FIXTURES, SIDES, steps, isStairs, isOpen, typeName } from './extras.js?v=33';
 
 const OPENING = { 'half wall': '#ffffff',  door: '#ffa24d', window: '#8fd3ff', 'wide opening': '#d9c2ff', stairs: SIDES.stairs.color, 'stairs down': SIDES['stairs down'].color, railing: SIDES.railing.color };
 
@@ -8,7 +9,8 @@ const OPENING = { 'half wall': '#ffffff',  door: '#ffa24d', window: '#8fd3ff', '
  * doors, windows and stairs as { type, from, to, bottom, top }. tops are the ceiling heights at the corners when they differ, folds are
  * ridges as { from, to, fromHeight, toHeight }, marks are outlets and the like as { type, at, height }, halfWalls are { corners, height }, and spots are places on the floor to point out as { at, color }. fills are floors to color, and light is where to stand next and what to point at. heading turns it so that up is the way the user faces, and you marks where they stand.
  */
-export function drawModel(canvas, { corners, walls, height, heading = 0, you = null, fills = [], light = null, active = -1, tilt = 0.6, openings = [], tops = null, folds = [], marks = [], halfWalls = [], spots = [], squares = [], zoom = 1, panX = 0, panY = 0, turning = false }) {
+export function drawModel(canvas, model) { draw(canvas, model.openings?.some(o => isStairs(o.type)) ? asBuilt(model) : model); }
+function draw(canvas, { corners, walls, height, heading = 0, you = null, fills = [], light = null, active = -1, tilt = 0.6, openings = [], tops = null, folds = [], marks = [], halfWalls = [], spots = [], squares = [], zoom = 1, panX = 0, panY = 0, turning = false }) {
   const ratio = devicePixelRatio || 1, W = canvas.clientWidth, H = canvas.clientHeight, g = canvas.getContext('2d');
   if (canvas.width !== Math.round(W * ratio)) { canvas.width = Math.round(W * ratio); canvas.height = Math.round(H * ratio); }
   g.setTransform(ratio, 0, 0, ratio, 0, 0);
@@ -43,7 +45,7 @@ export function drawModel(canvas, { corners, walls, height, heading = 0, you = n
     g.beginPath(); g.moveTo(x, y); g.arc(x, y, 60, b - 0.35, b + 0.35); g.fill();
     g.fillStyle = '#ffe673'; g.beginPath(); g.arc(x, y, 6, 0, 7); g.fill();
   }
-  const ends = (w, i) => w.ends || [i, (i + 1) % low.length];
+  const ends = (w, i) => w.ends || [i, (i + 1) % low.length], alone = new Set(walls.flatMap((w, i) => isOpen(w.side) ? [] : ends(w, i)));
   walls.forEach((w, n) => {
     const [i, j] = ends(w, n), top = wallTop(corners[i], corners[j], topOf(i), topOf(j), folds).map(p => up(flat(p.at), p.h));
     g.strokeStyle = w.state === 2 ? '#40e673' : w.state === 1 ? '#fff' : '#ffbf33';
@@ -54,7 +56,8 @@ export function drawModel(canvas, { corners, walls, height, heading = 0, you = n
     if (w.side && w.side !== 'wall') g.strokeStyle = OPENING[w.side];
     line(low[i], low[j], n === active ? 5 : 2.5);
     // Stairs and railings have no wall above them.
-    if (!isOpen(w.side)) top.slice(1).forEach((p, k) => line(top[k], p, 1)); line(low[i], high[i], 1); line(low[j], high[j], 1);
+    if (!isOpen(w.side)) top.slice(1).forEach((p, k) => line(top[k], p, 1)); 
+    for (const c of [i, j]) if (alone.has(c)) line(low[c], high[c], 1);
   });
   // Right angles.
   g.strokeStyle = '#fff';

@@ -1,7 +1,8 @@
 // Builds a house from pictures. Each picture comes with the phone's exact position and a list of what Claude saw in
 // it. This file turns those into rooms and picks the next place to stand. No browser dependencies.
-import { direction, hitHorizontal, heightAtVertical, transform, squareUp } from './core.js?v=32';
-import { SIDES, isStairs, isOpen, suggestions, topAt, moved, footprint } from './extras.js?v=32';
+import { direction, hitHorizontal, heightAtVertical, transform, squareUp } from './core.js?v=33';
+import { along, stairWall } from './parts.js?v=33';
+import { SIDES, isStairs, isOpen, suggestions, topAt, moved, footprint } from './extras.js?v=33';
 
 /** What to do when the person points out the next corner, after a side of this kind. */
 export const markNext = side => `Where does ${SIDES[side].the} to the right of the yellow line end?`;
@@ -90,7 +91,7 @@ export class Survey {
         if (k.height) r.measured.push(k.height);
         for (const o of k.openings) r.sightings.push({ ...structuredClone(o), id: `D${++this.count}`, leads: false });
       }
-      if (e.kind) Object.assign(r.corner(e.kind.id) || {}, { side: e.kind.type, sideSet: true, picked: true });
+      if (e.kind) Object.assign(r.corner(e.kind.id) || {}, { side: e.kind.type, sideSet: true, picked: true, keepWall: e.kind.type === 'wall' });
       if (e.markHeight) { r.heights = [e.markHeight]; r.realHeight = e.real ?? null; }
       if (e.square !== undefined) this.square = e.square;
       if (e.square || e.looks?.length || e.mark || e.join) this.fitSquare(r);
@@ -143,6 +144,18 @@ export class Survey {
       for (const k of run) if (!keep.includes(k)) k.side = 'wall';
     }
   }
+  /** Stairs that run along a wall take its place, unless the person said that it is a wall. */
+  onStairs(room, found) {
+    return found.flatMap(o => {
+      if (o.side || !isStairs(o.type) || !o.a || !o.b) return [o];
+      const walls = room.walls(), hit = stairWall(walls, o.a, o.b), [a, b] = hit ? walls[hit.index] : [];
+      if (!hit) return [o];
+      if (a.keepWall || (a.side && a.side !== 'wall')) return [];
+      if (!hit.whole) return [o];
+      Object.assign(a, { side: o.type, sideSet: true });
+      return [{ ...o, id: `S${a.id}`, side: true, a: { x: a.x, z: a.z }, b: { x: b.x, z: b.z }, low: 0, high: null, fixed: true, leads: false }];
+    });
+  }
   /**
    * In a room with all its walls, a door or window lies along one wall. One that was measured across two walls, or beside
    * one, moves onto the wall it fits, and goes when it fits none. The same one seen twice becomes one.
@@ -150,6 +163,11 @@ export class Survey {
   tidy(room, found) {
     const walls = room.walls(), sure = found.filter(o => o.fixed), out = [];
     for (const o of found) {
+      if (o.fixed && !o.side && ['door', 'window'].includes(o.type) && o.a && o.b) {
+        // One drawn by hand sits in its wall, also after the corner at the end of that wall turned out a bit different.
+        const fit = walls.map(([a, b]) => ({ a, b, ...along(a, b, o.a, o.b) })).filter(k => k.off < 0.35 && k.to - k.from > 0.5 * k.wide).sort((p, q) => p.off - q.off)[0];
+        if (fit) { const at = t => ({ x: fit.a.x + (fit.b.x - fit.a.x) * t / fit.length, z: fit.a.z + (fit.b.z - fit.a.z) * t / fit.length }); Object.assign(o, { a: at(fit.from), b: at(fit.to) }); }
+      }
       if (o.fixed || isStairs(o.type) || !o.a || !o.b) { out.push(o); continue; }
       const fits = walls.map(([a, b]) => {
         const l = far(a, b), ux = (b.x - a.x) / l, uz = (b.z - a.z) / l, on = p => { const t = (p.x - a.x) * ux + (p.z - a.z) * uz; return { t: Math.max(0, Math.min(l, t)), off: Math.hypot((p.x - a.x) * uz - (p.z - a.z) * ux, t - Math.max(0, Math.min(l, t))) }; };
@@ -496,7 +514,7 @@ export class Survey {
       const m = found.filter(o => !o.a && group(o.type) === group(k.type) && far(o.b, k.a) < (k.type === 'door' ? 1.4 : 4)).sort((p, q) => far(p.b, k.a) - far(q.b, k.a))[0];
       if (m) { k.b = m.b; k.leads ||= m.leads; k.low ??= m.low; k.high ??= m.high; found.splice(found.indexOf(m), 1); }
     }
-    if ((this.hand || this.trace) && room.outline()) found = this.tidy(room, found);
+    if ((this.hand || this.trace) && room.outline()) found = this.tidy(room, this.onStairs(room, found));
     const usual = { window: [0.9, 2], stairs: [0, 0.36], 'stairs down': [0, 0.36], railing: [0, 0.95] };
     for (const k of found) {
       const [low, high] = usual[k.type] || [0, 2.03];

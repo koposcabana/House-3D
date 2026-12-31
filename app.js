@@ -1,18 +1,21 @@
-import * as C from './core.js?v=32';
-import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=32';
-import { drawModel } from './model.js?v=32';
-import { Tilt } from './tilt.js?v=32';
-import { Painter, ring, nameWall } from './draw.js?v=32';
-import { PhotoScan } from './photo.js?v=32';
-import { View } from './view.js?v=32';
-import { SIDES, isStairs, typeName } from './extras.js?v=32';
-import { DragTrace } from './trace.js?v=32';
-import { CornerShots } from './shots.js?v=32';
-import { Survey } from './survey.js?v=32';
-import { Claude, MODELS, saved } from './ask.js?v=32';
-import { Eye } from './eye.js?v=32';
-import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=32';
-import { Gesture, Arc } from './gesture.js?v=32';
+import * as C from './core.js?v=33';
+import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=33';
+import { drawModel } from './model.js?v=33';
+import { Tilt } from './tilt.js?v=33';
+import { Painter, ring, nameWall } from './draw.js?v=33';
+import { PhotoScan } from './photo.js?v=33';
+import { View } from './view.js?v=33';
+import { drawPlan } from './plan.js?v=33';
+import { drawSolid } from './solid.js?v=33';
+import { asBuilt, parts, level } from './parts.js?v=33';
+import { SIDES, isStairs, typeName } from './extras.js?v=33';
+import { DragTrace } from './trace.js?v=33';
+import { CornerShots } from './shots.js?v=33';
+import { Survey } from './survey.js?v=33';
+import { Claude, MODELS, saved } from './ask.js?v=33';
+import { Eye } from './eye.js?v=33';
+import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=33';
+import { Gesture, Arc } from './gesture.js?v=33';
 
 const $ = id => document.getElementById(id);
 const GREEN = [0.25, 0.9, 0.45, 1], AMBER = [1, 0.75, 0.2, 1], WHITE = [1, 1, 1, 0.95], FAINT = [1, 1, 1, 0.45], BLUE = [0.35, 0.7, 1, 1];
@@ -23,7 +26,7 @@ const REACH = { auto: 7, assist: 12, manual: 0 };
 // Corners this close to the cross are offered as choices when there are several.
 const PICK = { auto: 10, assist: 14, manual: 0 };
 const HOLD = 1500; // Milliseconds the cross must rest on a found corner before it is marked.
-const VERSION = 'web-0.23';
+const VERSION = 'web-0.24';
 const LINE = 0.0035, SAVED = 'room-scan-last';
 
 const tilt = new Tilt();
@@ -732,10 +735,23 @@ function show(id) { for (const k of ['home', 'result', 'overlay']) $(k).hidden =
 /** The finished model, which can be turned, zoomed and moved with the fingers. */
 let final = null;
 const finalView = new View($('final'), () => drawFinal());
-function drawFinal() { if (final) drawModel($('final'), { ...final, ...finalView.state }); }
-function showFinal(model) { final = model; finalView.reset(); drawFinal(); }
+let look = 'solid';
+function drawFinal() {
+  if (!final) return;
+  if (look === 'plan') drawPlan($('final'), final, finalView.state);
+  else if (look === 'lines' || !drawSolid($('final'), final, finalView.state)) drawModel($('final'), { ...final, ...finalView.state });
+}
+/** Shows the finished model as solid parts, as a floor plan or as lines. */
+function setLook(to) {
+  look = to; finalView.flat = to === 'plan';
+  for (const b of $('looks').children) b.setAttribute('aria-pressed', b.dataset.look === to);
+  $('how').textContent = to === 'plan' ? 'Drag to move. Pinch to zoom: more sizes appear as you get closer.' : 'Drag to turn. Pinch to zoom, and slide two fingers to move. Double tap to start over.';
+  if (final) { finalView.home = to === 'plan' ? level(parts(asBuilt(final))) : undefined; finalView.reset(to === 'plan' ? { heading: finalView.home } : {}); }
+  drawFinal();
+}
+for (const b of $('looks').children) b.onclick = () => setLook(b.dataset.look);
+function showFinal(model) { final = model; setLook(look); }
 $('zoomIn').onclick = $('zoomOut').onclick = e => { const b = $('final').getBoundingClientRect(); finalView.zoomBy(e.currentTarget.id === 'zoomIn' ? 1.4 : 1 / 1.4, b.left + b.width / 2, b.top + b.height / 2); drawFinal(); };
-$('above').onclick = () => { finalView.reset({ heading: 0, tilt: finalView.tilt === 1 ? 0.6 : 1 }); drawFinal(); };
 function fill(on) { $('viewer').classList.toggle('full', on); $('full').textContent = on ? 'Close' : 'Full screen'; document.body.style.overflow = on ? 'hidden' : ''; finalView.panX = finalView.panY = 0; drawFinal(); }
 $('full').onclick = () => fill(!$('viewer').classList.contains('full'));
 addEventListener('keydown', e => { if (e.key === 'Escape' && $('viewer').classList.contains('full')) fill(false); });
@@ -750,10 +766,12 @@ function showResult(r) {
   $('columns').replaceChildren(...(r.rooms ? ['Room', 'Floor', 'Ceiling', 'Colors'] : r.sides ? ['Side', 'Length', 'What it is'] : ['Wall', 'Length', 'Confirmed', 'Covered']).map(t => { const th = document.createElement('th'); th.textContent = t; return th; }));
   const cell = (tr, text) => { const td = tr.insertCell(); td.textContent = text; return td; };
   if (r.rooms) return showHouse(r, cell);
+  const model = { corners: r.corners, height: r.height ?? C.DEFAULT_HEIGHT, tops: r.ceiling?.corners, folds: r.ceiling?.folds, marks: r.fixtures, halfWalls: r.halfWalls, openings: r.openings || [], names: [r.name], fills: r.closed && r.floorColor ? [{ corners: r.corners, color: r.floorColor }] : [],
+    walls: r.walls.map((w, i) => ({ side: r.sides?.[i], state: w.confirmed ? 2 : 1, label: C.feet(w.length), color: r.wallColor })) }, built = asBuilt(model).walls;
   $('walls').replaceChildren(...r.walls.map(w => {
     const tr = document.createElement('tr');
     cell(tr, w.wall); cell(tr, C.feet(w.length));
-    if (r.sides) { cell(tr, SIDES[r.sides[w.wall - 1]].label); return tr; }
+    if (r.sides) { const made = built.filter(k => k.of === w.wall - 1), other = made.find(k => isStairs(k.side)) || made[0]; cell(tr, made.length > 1 ? `Wall and ${typeName(other.side)}` : SIDES[other.side || 'wall'].label); return tr; }
     cell(tr, w.confirmed ? 'Yes' : 'No');
     cell(tr, `${Math.round((w.measured + w.seenOnly + w.blocked + w.beyond) * 100)}%`);
     return tr;
@@ -780,8 +798,7 @@ function showResult(r) {
   }
   for (const [what, color] of [['Walls', r.wallColor], ['Floor', r.floorColor]]) if (color) $('found').append(Object.assign(document.createElement('li'), { textContent: `${what}: ` }));
   [...$('found').children].filter(li => /: $/.test(li.textContent)).forEach(li => { const i = document.createElement('i'); i.className = 'swatch'; i.style.background = li.textContent.startsWith('Walls') ? r.wallColor : r.floorColor; li.append(i); });
-  showFinal({ corners: r.corners, height: r.height ?? C.DEFAULT_HEIGHT, tops: r.ceiling?.corners, folds: r.ceiling?.folds, marks: r.fixtures, halfWalls: r.halfWalls, openings: r.openings || [], fills: r.closed && r.floorColor ? [{ corners: r.corners, color: r.floorColor }] : [],
-    walls: r.walls.map((w, i) => ({ side: r.sides?.[i], state: w.confirmed ? 2 : 1, label: C.feet(w.length) })) });
+  showFinal(model);
 }
 
 function showHouse(r, cell) {
@@ -800,9 +817,9 @@ function showHouse(r, cell) {
     corners.push(...k.corners);
     if (!k.closed) continue;
     fills.push({ corners: k.corners, color: k.floorColor || '#56616c' });
-    k.corners.forEach((c, i) => { const d = k.corners[(i + 1) % n]; walls.push({ ends: [first + i, first + (i + 1) % n], state: 1, side: k.sides?.[i], label: r.rooms.length < 4 ? C.feet(Math.hypot(c[0] - d[0], c[1] - d[1])) : '' }); });
+    k.corners.forEach((c, i) => { const d = k.corners[(i + 1) % n]; walls.push({ ends: [first + i, first + (i + 1) % n], state: 1, side: k.sides?.[i], color: k.wallColor, label: r.rooms.length < 4 ? C.feet(Math.hypot(c[0] - d[0], c[1] - d[1])) : '' }); });
   }
-  showFinal({ corners, walls, fills, openings: r.rooms.flatMap(k => k.openings), height: r.rooms[0]?.height ?? C.DEFAULT_HEIGHT });
+  showFinal({ corners, walls, fills, openings: r.rooms.flatMap(k => k.openings), names: r.rooms.filter(k => k.closed).map(k => k.name), height: r.rooms[0]?.height ?? C.DEFAULT_HEIGHT });
 }
 
 /** Takes down everything that is placed over the camera view, and closes the full-screen wireframe. */

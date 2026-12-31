@@ -26,9 +26,14 @@ async function run(options) {
   const was = await circle(); await press('right', 3); const now = await circle(); assert.ok(Math.abs(Math.hypot(now.x - was.x, now.z - was.z) - 0.03) < 0.002, 'three steps are 3 cm'); assert.ok((await real(now))[0] > (await real(was))[0]);
   await press('up'); await press('down'); await press('left', 3); near(await circle(), was, 0.002);
   await alt('Aim with the phone'); await aim(page, { ...P[0], y: FLOOR }); near(await circle(), P[0], 0.005); await next();
+  // A door and its two edges go into the wall that is being drawn, and Undo takes them back one at a time.
+  const edge = async (x, off = 0) => { await aim(page, { x, y: FLOOR, z: 0.6 }); await by(await circle(), { x, z: off }); };
+  await alt('Drawing: wall. Change'); assert.equal(await page.textContent('#title'), 'What do you want to draw?'); await shot('tools'); await alt('Door'); assert.match(await step(), /first edge of the door/);
+  await edge(1); await next(); assert.match(await step(), /other edge of the door/); await page.click('#back'); await settle(page); assert.match(await step(), /first edge/); await edge(1); await next(); await edge(1.8, 0.03); near(await circle(), { x: 1.8, z: 0 }); await shot('door'); await next();
+  assert.equal(await page.evaluate(() => scanNow.survey.active.openings.filter(o => o.type === 'door' && o.mid).length), 1); assert.equal(await page.textContent('#title'), 'Trace: next corner');
   for (const i of [1, 2, 3]) {
     await place(i); assert.match(await step(), /Drag anywhere/);
-    if (i === 2) { await alt('This side is not a wall'); await alt('Stairs going up'); assert.match(await step(), /bottom step to the right of the yellow line end/); near(await circle(), P[i]); await shot('next'); }
+    if (i === 2) { await alt('Drawing: wall. Change'); await alt('Stairs up'); assert.match(await step(), /bottom step to the right of the yellow line end/); near(await circle(), P[i]); await shot('next'); }
     await next();
   }
   await aim(page, inward(P[0], 0.03)); near(await circle(), P[0], 0.001); assert.equal(await main(), 'Next: close the room'); await shot('close'); await next();
@@ -121,10 +126,10 @@ async function run(options) {
   const touch2 = (t, id, x, y) => page.evaluate(([t, id, x, y]) => document.getElementById('final').dispatchEvent(new PointerEvent(t, { pointerId: id, clientX: x, clientY: y, bubbles: true })), [t, id, x, y]);
   await touch2('pointerdown', 7, mx - 40, my); await touch2('pointerdown', 8, mx + 40, my); await touch2('pointermove', 7, mx - 60, my + 20); await touch2('pointermove', 8, mx + 100, my + 20); await touch2('pointerup', 7, 0, 0); await touch2('pointerup', 8, 0, 0);
   const near3 = await look2(); assert.ok(Math.abs(near3.zoom - 2) < 0.1 && near3.panY > 10, JSON.stringify(near3)); assert.equal(near3.heading, turned.heading); await page.screenshot({ path: `${process.argv[2] || '/tmp'}/trace-zoomed.png` });
-  await page.click('#full'); assert.ok((await page.locator('#final').boundingBox()).height > 600); await page.screenshot({ path: `${process.argv[2] || '/tmp'}/trace-full.png` }); await page.click('#above'); assert.equal((await look2()).tilt, 1); await page.click('#full'); assert.ok((await page.locator('#final').boundingBox()).height < 400);
+  await page.click('#full'); assert.ok((await page.locator('#final').boundingBox()).height > 600); await page.screenshot({ path: `${process.argv[2] || '/tmp'}/trace-full.png` }); for (const v of ['plan', 'lines', 'solid']) { await page.click(`#looks [data-look=${v}]`); await page.screenshot({ path: `${process.argv[2] || '/tmp'}/trace-${v}.png` }); } await page.click('#full'); assert.ok((await page.locator('#final').boundingBox()).height < 400);
   await page.mouse.click(mx, my); await page.mouse.click(mx, my); assert.deepEqual(await look2(), first);
   const r = await page.evaluate(() => JSON.parse(localStorage.getItem('room-scan-last')));
-  assert.ok(Math.abs(r.floorArea - 12) < 0.1, `area ${r.floorArea}`); assert.deepEqual(r.sides, ['wall', 'stairs', 'wall', 'wall']); assert.deepEqual(r.openings.map(o => [o.type, o.wall]), [['stairs', 2]]);
+  assert.ok(Math.abs(r.floorArea - 12) < 0.1, `area ${r.floorArea}`); assert.deepEqual(r.sides, ['wall', 'stairs', 'wall', 'wall']); assert.deepEqual(r.openings.map(o => [o.type, o.wall]), [['stairs', 2], ['door', 1]]);
   assert.deepEqual(page.errors, []);
   return `${JSON.stringify(options)} ${r.corners.length} corners, ${r.floorArea} m2, ${r.height} m`;
 }

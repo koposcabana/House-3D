@@ -4,7 +4,7 @@ const START = { heading: 0.5, tilt: 0.6, zoom: 1, panX: 0, panY: 0 }, clamp = (v
 export class View {
   /** changed is called after each move. */
   constructor(canvas, changed) {
-    Object.assign(this, START, { canvas, changed }); this.fingers = new Map(); this.tapped = 0; this.moved = 0;
+    Object.assign(this, START, { canvas, changed }); this.fingers = new Map(); this.tapped = 0; this.moved = 0; this.flat = false;
     canvas.addEventListener('pointerdown', e => { try { canvas.setPointerCapture(e.pointerId); } catch { /* The finger already left. */ } this.fingers.set(e.pointerId, [e.clientX, e.clientY]); if (this.fingers.size === 1) this.moved = 0; else this.moved = 99; });
     canvas.addEventListener('pointermove', e => this.move(e.pointerId, e.clientX, e.clientY));
     canvas.addEventListener('pointerup', e => this.up(e.pointerId));
@@ -27,7 +27,8 @@ export class View {
     const before = [...this.fingers.values()];
     this.fingers.set(id, [x, y]);
     this.moved += Math.hypot(x - from[0], y - from[1]);
-    if (before.length === 1) { this.heading += (x - from[0]) * 0.01; this.tilt = clamp(this.tilt + (y - from[1]) * 0.003, 0.1, 1); }
+    if (before.length === 1 && this.flat) { this.panX += x - from[0]; this.panY += y - from[1]; this.keep(); }
+    else if (before.length === 1) { this.heading += (x - from[0]) * 0.01; this.tilt = clamp(this.tilt + (y - from[1]) * 0.003, 0.1, 1); }
     else if (before.length === 2) {
       const now = [...this.fingers.values()], far = ([a, b]) => Math.max(20, Math.hypot(a[0] - b[0], a[1] - b[1])), mid = ([a, b]) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], [p, q] = [mid(before), mid(now)];
       this.panX += q[0] - p[0]; this.panY += q[1] - p[1];
