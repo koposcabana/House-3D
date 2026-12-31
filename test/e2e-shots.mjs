@@ -18,7 +18,8 @@ async function run(camera) {
   const circle = async i => { const m = await page.evaluate(() => scanNow.marker); assert.ok(m && Math.hypot(m.x - P[i][0], m.z - P[i][1]) < 0.05, JSON.stringify([i, m])); };
   await stand(0); await shot('first'); await take(); await circle(0); assert.match(await step(), /Found it/);
   await stand(0, 1); await take(); await circle(0); assert.match(await step(), /2 angles agree within \d inch/); await shot('agree');
-  await page.click('#back'); await settle(page); assert.match(await step(), /Found it/); // Back takes away one picture.
+  await page.click('#back'); await settle(page); assert.match(await step(), /Found it/); // Undo takes away one picture, and Redo brings it back.
+  await page.click('#redo'); await settle(page); assert.match(await step(), /2 angles agree/); await page.click('#back'); await settle(page);
   await page.click('#main'); await settle(page);
   // The floor of this corner is hidden, so it takes two angles. One picture also fails on the way.
   hide = true; failures.push('cut'); await stand(1); assert.match(await step(), /to the right of the yellow line ends/);

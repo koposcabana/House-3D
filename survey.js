@@ -1,7 +1,7 @@
 // Builds a house from pictures. Each picture comes with the phone's exact position and a list of what Claude saw in
 // it. This file turns those into rooms and picks the next place to stand. No browser dependencies.
-import { direction, hitHorizontal, heightAtVertical, transform, squareUp } from './core.js?v=25';
-import { SIDES, suggestions, topAt, moved, footprint } from './extras.js?v=25';
+import { direction, hitHorizontal, heightAtVertical, transform, squareUp } from './core.js?v=26';
+import { SIDES, suggestions, topAt, moved, footprint } from './extras.js?v=26';
 
 /** What to do when the person points out the next corner, after a side of this kind. */
 export const markNext = side => `Where does ${SIDES[side].the} to the right of the yellow line end?`;
@@ -73,11 +73,11 @@ export class Survey {
    */
   addPhoto(photo, seen, spots = {}) { const p = this.plan(photo.camera, photo); this.apply({ photo, seen, spots, through: p.kind === 'door', wanted: p.kind + (p.door || p.corner || '') }); }
   /** The person's own decisions: { mark: { x, z, eye }, from: id or null, side }, where eye is where the phone was and side is what lies between, { kind: { id, type } } for what the side after a corner is, { markHeight: meters, real: the typed height or nothing }, { square: true or false },
-   * { move: { id, x, z } }, { add: an item for extras.js }, { hints: [ids], yes }, { opening: { type, a, b, low, high } }, { join: [from, to] }, { skipWall: id }, { skipDoor: id }, { skipHeight: true }. */
+   * { move: { id, x, z } }, { moveWall: { id, by } } with id where the wall starts and by in meters out of the room, { add: an item for extras.js }, { hints: [ids], yes }, { opening: { type, a, b, low, high } }, { join: [from, to] }, { skipWall: id }, { skipDoor: id }, { skipHeight: true }. */
   decide(what) { this.apply({ room: this.active.id, ...what }); }
   apply(entry) { this.log.push(entry); this.run(entry); }
   /** Takes back the last picture or decision by working everything out again without it. */
-  undo() { const log = this.log.slice(0, -1); this.log = []; this.reset(); for (const e of log) this.apply(e); }
+  undo() { const log = this.log, last = log.pop(); this.log = []; this.reset(); for (const e of log) this.apply(e); return last; }
 
   run(e) {
     if (!e.photo) {
@@ -97,6 +97,7 @@ export class Survey {
       if (e.add) r.extras.push(structuredClone(e.add));
       for (const h of r.hints) if (e.hints?.includes(h.id)) { h.answer = e.yes; if (e.yes) r.extras.push(structuredClone(h.item)); }
       if (e.move) this.shift(r, e.move);
+      if (e.moveWall) this.shiftWall(r, e.moveWall);
       if (e.join) { const c = r.corner(e.join[0]); c.next = e.join[1]; if (e.side) Object.assign(c, { side: e.side, sideSet: true }); }
       if (e.skipWall) r.skipped.add(e.skipWall);
       if (e.skipHeight) r.heights.push(2.44);
@@ -148,6 +149,34 @@ export class Survey {
     });
     for (const { n, x, z } of along) Object.assign(n, { x, z });
     Object.assign(c, { x: to.x, z: to.z });
+  }
+
+  /**
+   * Moves the wall that starts at a corner sideways. Its ends run along the walls beside it, so every angle stays as it
+   * is. An end with no wall beside it, or one that carries straight on, moves square to the wall. Returns whether it fit.
+   */
+  slideWall(room, a, by) {
+    const b = room.corner(a?.next), l = b && far(a, b);
+    if (!l) return false;
+    const nx = (b.z - a.z) / l, nz = (a.x - b.x) / l;
+    const end = (c, beside) => {
+      const m = beside && far(beside, c), ux = m ? (c.x - beside.x) / m : 0, uz = m ? (c.z - beside.z) / m : 0, lean = ux * nx + uz * nz;
+      if (Math.abs(lean) < 0.35) return { x: c.x + nx * by, z: c.z + nz * by };
+      return m + by / lean < 0.05 ? null : { x: c.x + ux * by / lean, z: c.z + uz * by / lean };
+    };
+    const p = end(a, room.prev(a)), q = end(b, room.corner(b.next));
+    // The wall may not shrink to nothing or turn around.
+    if (!p || !q || ((q.x - p.x) * (b.x - a.x) + (q.z - p.z) * (b.z - a.z)) / l < 0.05) return false;
+    Object.assign(a, p); Object.assign(b, q);
+    return true;
+  }
+  shiftWall(room, { id, by }) {
+    const a = room.corner(id);
+    if (!this.slideWall(room, a, by)) return;
+    const b = room.corner(a.next);
+    a.weight = b.weight = 9;
+    for (const k of [a, b, room.prev(a), room.corner(b.next)]) if (k) k.leftWay = k.rightWay = null;
+    this.link(room);
   }
 
   /** Moves a corner to where the person dragged it. Dropped onto another corner, the two become one. */

@@ -88,8 +88,8 @@ export function ceilingProblem(h, low = false) {
   if (!h) return 'The corner you marked is behind you. Turn around to face it.';
   if (Math.abs(h.side) > Math.max(0.4, h.distance * 0.2)) return `Move the cross ${h.side > 0 ? 'left' : 'right'}, onto the blue line above the corner.`;
   if (h.height < (low ? 0.4 : 1.2)) return 'Tilt further up, to where the walls meet the ceiling.';
-  if (h.height < 1.9 && !low) return `That makes the ceiling only ${feet(h.height)} high. If the cross is on the ceiling, tap Back and mark the corner again.`;
-  if (h.height > 6) return `That makes the ceiling ${feet(h.height)} high. If the cross is on the ceiling, tap Back and mark the corner again.`;
+  if (h.height < 1.9 && !low) return `That makes the ceiling only ${feet(h.height)} high. If the cross is on the ceiling, go back one step and mark the corner again.`;
+  if (h.height > 6) return `That makes the ceiling ${feet(h.height)} high. If the cross is on the ceiling, go back one step and mark the corner again.`;
   return null;
 }
 

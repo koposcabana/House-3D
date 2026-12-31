@@ -55,6 +55,18 @@ async function run(options) {
   await page.click('#back'); await settle(page); near((await corners())[1], P[1]); await page.click('#square'); await settle(page);
   await page.click('#back'); await settle(page); await page.click('#back'); await settle(page); (await corners()).forEach((c, i) => near(c, start[i], 1e-6));
 
+  // Lines and dots drag straight away. A wall moves sideways and keeps its angles, and the ceiling moves up and down.
+  const undo = async () => { await page.click('#back'); await settle(page); }, redo = async () => { await page.click('#redo'); await settle(page); }, high = () => page.evaluate(() => scanNow.survey.active.height);
+  assert.ok(await page.isEnabled('#redo')); await aim(page, { x: W, y: FLOOR, z: D / 2 }, { x: 0.4, y: 0, z: D / 2 });
+  const [w1, w2] = [await real({ x: W, z: D / 2 }), await real({ x: W - 0.4, z: D / 2 })];
+  await page.mouse.move(...w1); await page.mouse.down(); await page.mouse.move(...w2, { steps: 8 }); await settle(page, 4); await shot('wall'); await page.mouse.up(); await settle(page);
+  assert.match(await page.textContent('#toast'), /Moved the wall/); assert.ok(await page.isDisabled('#redo'), 'a new change clears Redo');
+  const pushed = await corners(); near(pushed[1], { x: W - 0.4, z: 0 }); near(pushed[2], { x: W - 0.4, z: D }); near(pushed[0], P[0]); near(pushed[3], P[3]);
+  await undo(); (await corners()).forEach((c, i) => near(c, start[i], 1e-6)); await redo(); assert.deepEqual(await corners(), pushed); await undo();
+  await aim(page, inward(P[2], 0.3)); await pull(await real(P[2]), await real({ x: W - 0.2, z: D - 0.1 })); near((await corners())[2], { x: W - 0.2, z: D - 0.1 }); await undo(); near((await corners())[2], P[2]);
+  await aim(page, { x: W / 2, y: CEIL, z: 0 }, { x: W / 2, y: 0, z: D - 0.2 });
+  const was2 = await high(), top = FLOOR + was2; await pull(await real({ x: W / 2, z: 0 }, top), await real({ x: W / 2, z: 0 }, top - 0.2)); assert.ok(Math.abs(await high() - was2 + 0.2) < 0.02, `ceiling ${await high()}`); assert.match(await page.textContent('#toast'), /ceiling is now/); await undo(); assert.equal(await high(), was2);
+
   // The phone loses track: the outline is now 40 cm and 6 degrees off. Two drags put it back.
   const before = await corners();
   await page.evaluate(() => { const a = 3 * Math.PI / 180; scanNow.space = scanNow.space.getOffsetReferenceSpace(new XRRigidTransform({ x: 0.3, y: 0, z: -0.25 }, { x: 0, y: Math.sin(a), z: 0, w: Math.cos(a) })); });
@@ -69,7 +81,7 @@ async function run(options) {
   await next();
   for (const i of [0, 2]) { await look(i); assert.ok(await off(i) < 9, `corner ${i} off by ${await off(i)}`); }
   assert.deepEqual(await corners(), before, 'the room itself did not change');
-  assert.equal(await page.textContent('#back'), 'Undo move'); await page.click('#back'); await settle(page); await look(0); assert.ok(await off(0) > 25, 'Back undoes it');
+  await page.click('#back'); await settle(page); await look(0); assert.ok(await off(0) > 25, 'Undo'); await page.click('#redo'); await settle(page); assert.ok(await off(0) < 9, 'Redo'); await page.click('#back'); await settle(page); assert.ok(await off(0) > 25);
   // The quick way: tap where the yellow corner belongs, tap another dot, then tap where that one belongs.
   const touch = async p => { await page.mouse.click(...p); await settle(page); };
   await page.click('#lineUp'); await settle(page);

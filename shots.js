@@ -1,7 +1,7 @@
 // Corners: the person goes around one room clockwise and pictures each corner from wherever it is seen best. Several
 // angles of the same corner are combined into one place.
-import * as C from './core.js?v=25';
-import { DragTrace } from './trace.js?v=25';
+import * as C from './core.js?v=26';
+import { DragTrace } from './trace.js?v=26';
 
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
@@ -73,7 +73,7 @@ export class CornerShots extends DragTrace {
   async send() {
     const shot = this.last, item = shot.item || { key: this.key }, stop = new AbortController();
     shot.item = item; item.stop = stop; this.problem = null; this.sent++;
-    if (!this.taken.includes(item)) this.taken.push(item);
+    if (!this.taken.includes(item)) { this.taken.push(item); this.noteShot(item); }
     try {
       const known = this.survey.known(shot.photo), { seen, spots } = await this.ask(shot, { known, one: true }, stop);
       if (stop.signal.aborted) return;
@@ -88,7 +88,7 @@ export class CornerShots extends DragTrace {
       if (item.key === this.key) { this.update(); navigator.vibrate?.([40, 60, 40]); }
     } catch (e) {
       if (stop.signal.aborted) return;
-      this.taken = this.taken.filter(k => k !== item);
+      this.taken = this.taken.filter(k => k !== item); this.history = this.history.filter(h => h.item !== item);
       if (item.key === this.key) { this.last = shot; this.problem = { message: e.message, fix: e.fix || 'resend' }; }
     }
   }
@@ -109,16 +109,15 @@ export class CornerShots extends DragTrace {
   }
   more(action) {
     if (action !== 'byCircle') return super.more(action);
-    this.byCircle = this.key; this.guessed = null;
+    const before = this.byCircle, after = this.key, set = k => { this.byCircle = k; this.guessed = null; };
+    set(after);
+    this.note({ undo: () => set(before), redo: () => set(after) });
     return true;
   }
-  back() {
-    const all = this.here;
-    if (!this.lining && !this.undoTurn && !this.choosing && !this.steady && ['first', 'next'].includes(this.plan?.mark)) {
-      if (this.byCircle === this.key) { this.byCircle = null; this.guessed = null; return; }
-      if (all.length) { const last = all.at(-1); last.stop?.abort(); this.taken = this.taken.filter(k => k !== last); this.problem = this.last = null; this.update(); return; }
-    }
-    super.back();
+  /** Lets Undo take a picture away, and Redo bring it back once Claude has answered it. */
+  noteShot(item) {
+    const show = () => { this.problem = this.last = null; if (this.marking) this.update(); };
+    this.note({ item, undo: () => { item.stop?.abort(); this.taken = this.taken.filter(k => k !== item); show(); return !!item.seen; }, redo: () => { this.taken.push(item); show(); } });
   }
   result() {
     const ms = [...this.claude.ms].sort((a, b) => a - b);

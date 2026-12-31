@@ -1,7 +1,7 @@
 // Trace: the person drags a green circle from corner to corner around one room and confirms each one. No pictures.
-import * as C from './core.js?v=25';
-import { Survey, bearing } from './survey.js?v=25';
-import { PhotoScan } from './photo.js?v=25';
+import * as C from './core.js?v=26';
+import { Survey, bearing } from './survey.js?v=26';
+import { PhotoScan } from './photo.js?v=26';
 
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z), toward = (p, angle, d) => ({ x: p.x + Math.sin(angle) * d, z: p.z - Math.cos(angle) * d });
 const quarter = Math.PI / 2;
@@ -63,6 +63,8 @@ export class DragTrace extends PhotoScan {
       this.scale = { id, real };
       const problem = this.room.scaleSet ? null : 'That does not match the scan. Check the side and the units.';
       if (problem) { this.scale = before; return problem; }
+      const after = this.scale;
+      this.note({ undo: () => { this.scale = before; }, redo: () => { this.scale = after; } });
       this.choosing = null;
       this.toast(`Size corrected by ${(Math.abs(this.room.scale - 1) * 100).toFixed(1)}%.`);
       this.save(this.result());
@@ -84,11 +86,6 @@ export class DragTrace extends PhotoScan {
   /** Doors and windows seen on the way. Sides that are not walls are kept apart. */
   get openings() { return this.survey.active.openings.filter(o => o.mid && !o.side).map(({ type, a, b, low, high }) => ({ type, a: { x: a.x, z: a.z }, b: { x: b.x, z: b.z }, low, high })); }
   about() { const r = this.plan?.kind === 'done' ? this.room : null; return r ? `${r.corners.length} sides, ${Math.round(r.floorArea() * 10.7639)} sq ft.` : ' '; }
-  back() {
-    // The typed length goes first, because it came last.
-    if (this.scale && this.plan?.kind === 'done' && !this.lining && !this.undoTurn && !this.choosing) { this.scale = null; this.toast('The typed length is gone.'); this.save(this.result()); return; }
-    super.back();
-  }
   result() {
     const s = this.survey, room = this.room, sides = s.chain().map(c => c.side || 'wall');
     const r = room.toResult({ version: this.version, mode: 'drag', date: new Date().toISOString(), rightAngles: this.square, heightFrom: this.heightFrom ?? null, sides, name: s.active.name || null, wallColor: s.active.wallColor, floorColor: s.active.floorColor, log: s.record() });

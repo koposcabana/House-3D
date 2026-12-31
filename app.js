@@ -1,17 +1,17 @@
-import * as C from './core.js?v=25';
-import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=25';
-import { drawModel } from './model.js?v=25';
-import { Tilt } from './tilt.js?v=25';
-import { Painter, ring, nameWall } from './draw.js?v=25';
-import { PhotoScan } from './photo.js?v=25';
-import { SIDES } from './extras.js?v=25';
-import { DragTrace } from './trace.js?v=25';
-import { CornerShots } from './shots.js?v=25';
-import { Survey } from './survey.js?v=25';
-import { Claude, MODELS, saved } from './ask.js?v=25';
-import { Eye } from './eye.js?v=25';
-import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=25';
-import { Gesture, Arc } from './gesture.js?v=25';
+import * as C from './core.js?v=26';
+import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=26';
+import { drawModel } from './model.js?v=26';
+import { Tilt } from './tilt.js?v=26';
+import { Painter, ring, nameWall } from './draw.js?v=26';
+import { PhotoScan } from './photo.js?v=26';
+import { SIDES } from './extras.js?v=26';
+import { DragTrace } from './trace.js?v=26';
+import { CornerShots } from './shots.js?v=26';
+import { Survey } from './survey.js?v=26';
+import { Claude, MODELS, saved } from './ask.js?v=26';
+import { Eye } from './eye.js?v=26';
+import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=26';
+import { Gesture, Arc } from './gesture.js?v=26';
 
 const $ = id => document.getElementById(id);
 const GREEN = [0.25, 0.9, 0.45, 1], AMBER = [1, 0.75, 0.2, 1], WHITE = [1, 1, 1, 0.95], FAINT = [1, 1, 1, 0.45], BLUE = [0.35, 0.7, 1, 1];
@@ -22,7 +22,7 @@ const REACH = { auto: 7, assist: 12, manual: 0 };
 // Corners this close to the cross are offered as choices when there are several.
 const PICK = { auto: 10, assist: 14, manual: 0 };
 const HOLD = 1500; // Milliseconds the cross must rest on a found corner before it is marked.
-const VERSION = 'web-0.16';
+const VERSION = 'web-0.17';
 const LINE = 0.0035, SAVED = 'room-scan-last';
 
 const tilt = new Tilt();
@@ -794,7 +794,7 @@ function showHouse(r, cell) {
 /** Takes down everything that is placed over the camera view, and closes the full-screen wireframe. */
 function clearMarks() { $('picks').hidden = true; $('tags').replaceChildren(); $('wallTag').hidden = true; $('turn').hidden = $('square').hidden = $('lineUp').hidden = $('arrows').hidden = true; closeMap(); }
 const photoTools = () => ({ eye, claude: new Claude(saved.key, saved.model), toast, save, version: VERSION, map: showMap, wallTag: $('wallTag'), askKey, askLength, tilt, saved, details: addDetails,
-  show: (p, canUndo = false, { turn = false, moved = false, lineUp = false, square = null, arrows = null } = {}) => { showPrompt(p); $('back').textContent = moved ? 'Undo move' : 'Back'; $('back').disabled = !canUndo; $('turn').hidden = !turn; $('lineUp').hidden = !lineUp; $('arrows').hidden = !arrows; $('arrows').dataset.show = arrows; $('square').hidden = square === null; $('square').setAttribute('aria-pressed', !!square); } });
+  show: (p, canUndo = false, { turn = false, redo = false, lineUp = false, square = null, arrows = null } = {}) => { showPrompt(p); $('back').textContent = 'Undo'; $('back').disabled = !canUndo; $('redo').hidden = false; $('redo').disabled = !redo; $('turn').hidden = !turn; $('lineUp').hidden = !lineUp; $('arrows').hidden = !arrows; $('arrows').dataset.show = arrows; $('square').hidden = square === null; $('square').setAttribute('aria-pressed', !!square); } });
 
 /** Carries a finished trace over to Photo mode in the same AR session, so both share one set of positions. */
 function addDetails(from) {
@@ -825,7 +825,7 @@ async function start() {
     await gl.makeXRCompatible();
     show('overlay');
     closeDialog(); closeKey();
-    $('mode').hidden = !oldTrace || kind !== 'trace';
+    $('mode').hidden = !oldTrace || kind !== 'trace'; $('redo').hidden = oldTrace && kind === 'trace'; $('redo').disabled = true; $('back').textContent = $('redo').hidden ? 'Back' : 'Undo';
     clearMarks();
     scan = kind === 'photo' ? new PhotoScan(session, gl, photoTools()) 
       : kind === 'corners' ? new CornerShots(session, gl, photoTools()) : oldTrace ? new Scan(session, gl) : new DragTrace(session, gl, photoTools());
@@ -922,6 +922,7 @@ for (const b of $('arrows').children) {
 $('lineUp').onclick = () => scan?.press?.('lineUp');
 $('square').onclick = () => scan?.press ? scan.press('square') : scan?.actions.push({ aim: aimNow(), run: s => { saved.square = !s.square; toast(s.toggleSquare(!s.square)); navigator.vibrate?.(30); s.publish(null); } });
 $('turn').addEventListener('contextmenu', e => e.preventDefault());
+$('redo').onclick = () => scan?.press?.('redo');
 $('back').onclick = () => { if (scan?.press) scan.press('back'); else if (scan?.ray) scan.actions.push({ aim: aimNow(), run: (s, f) => { s.back(f); s.updateTarget(); s.publish(null); } }); };
 function setMode(m) {
   mode = MODES[m] ? m : 'manual';

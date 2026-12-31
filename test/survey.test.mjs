@@ -121,5 +121,10 @@ test('moving a corner keeps right angles while they are on, and only then', () =
   assert.ok(Math.abs(at(b)[0] - 6) < 0.05 && Math.abs(at(d)[1] - 4.5) < 0.05, JSON.stringify([at(b), at(d)]));
   assert.deepEqual(Survey.replay(s.record()).chain().map(k => k.id), s.chain().map(k => k.id));
   s.undo(); assert.deepEqual([a, b, c, d].map(at), before);
+  // A whole wall moves out by half a meter, and all angles stay. It cannot be pushed past the wall across from it.
+  s.decide({ moveWall: { id: b, by: 0.5 } }); assert.deepEqual(all(), [true, true, true, true]);
+  assert.ok(Math.abs(at(b)[0] - before[1][0] - 0.5) < 0.01 && Math.abs(at(c)[0] - before[2][0] - 0.5) < 0.01); assert.deepEqual([at(a), at(d)], [before[0], before[3]]);
+  const last = s.undo(); assert.deepEqual([a, b, c, d].map(at), before); s.apply(last); assert.ok(at(b)[0] > 5.4);
+  s.decide({ moveWall: { id: b, by: -9 } }); assert.ok(at(b)[0] > 5.4); s.undo(); s.undo();
   s.decide({ square: false }); s.decide({ move: { id: c, x: 6, z: 4.5 } }); assert.deepEqual(at(b), before[1]);
 });

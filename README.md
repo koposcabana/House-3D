@@ -30,7 +30,7 @@ The person types their own Anthropic API key, which is kept in that browser's st
 
 ## Lining up
 
-Phone tracking drifts. Dragging slides the outline, and twisting two fingers turns it around the marked corner nearest the cross (`gesture.js`). Back undoes the last move.
+Phone tracking drifts. Dragging slides the outline, and twisting two fingers turns it around the marked corner nearest the cross (`gesture.js`). Back undoes the last move. In Trace, Corners and Photos, dots and lines are dragged directly, and Undo and Redo step through every change.
 
 ## Corner detection
 

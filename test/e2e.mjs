@@ -130,7 +130,7 @@ await page.mouse.up(); await settle(page);
 const now = await sees(), spin = v => Math.atan2(v[1], v[0]) * 180 / Math.PI, arm = s => [s.c.x - W, s.c.z - D], gone = spin(arm(was)) - spin(arm(now));
 assert.ok(gone > 10 && gone < 15, `turned ${gone}`); assert.equal(now.corners, was.corners);
 const k = (now.c.y - FLOOR) / -now.d.y; near2([now.c.x + k * now.d.x, now.c.z + k * now.d.z], [W, D]);
-await page.click('#back:has-text("Undo move")'); await settle(page); near2(arm(await sees()), arm(was));
+await page.click('#back:has-text("Undo")'); await settle(page); near2(arm(await sees()), arm(was));
 // Marking by hand: a wide opening on wall 3, undone once, and stairs.
 const V = (x, y, z) => ({ x, y, z }), eye = V(W / 2, 0, D / 2);
 await press('trace'); await shot(page, '6-kinds'); await press('group:opening'); await press('trace:wide opening');
