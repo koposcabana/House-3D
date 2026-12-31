@@ -223,15 +223,12 @@ export class Room {
   /** Tracking refined a corner slightly: keep coverage and confirmations. */
   refineCorner(i, x, z) { this.corners[i] = [x, z]; }
   /**
-   * Lines the whole room up again: turns it by angle and resizes it by grow around (x, z), then slides it by (dx, dz).
+   * Lines the whole room up again: turns it by angle around (x, z), then slides it by (dx, dz).
    * What was learned about the walls is kept, since the walls themselves are the same.
    */
-  realign({ x = 0, z = 0, angle = 0, grow = 1, dx = 0, dz = 0 }) {
-    const c = Math.cos(angle) * grow, s = Math.sin(angle) * grow;
+  realign({ x = 0, z = 0, angle = 0, dx = 0, dz = 0 }) {
+    const c = Math.cos(angle), s = Math.sin(angle);
     this.corners = this.corners.map(([px, pz]) => [x + dx + c * (px - x) - s * (pz - z), z + dz + s * (px - x) + c * (pz - z)]);
-    this.height *= grow;
-    // A length the user measured stays true: only its size on screen was wrong.
-    if (this.scaleSet) this.scale /= grow;
   }
   setHeight(h) { this.height = h; this.walls = this.walls.map((_, i) => this.newWall(i)); }
 

@@ -70,23 +70,34 @@ async function jog() {
   const wait = (re, why) => page.waitForFunction(r => new RegExp(r).test(document.getElementById('step').textContent), re, { timeout: 8000 }).catch(async () => assert.fail(`${why}: ${await text(page, '#step')}`));
   await aim(page, { x: J, y: FLOOR, z: J });
   await wait('I see 3 corners', 'offers all three');
-  await pause(2000);
-  assert.match(await main(), /None of these/, 'never marks by itself when there is a choice');
+  const tags = () => page.evaluate(() => [...document.querySelectorAll('#tags span:not([hidden])')].map(e => { const b = e.getBoundingClientRect(); return { n: e.textContent, look: e.className, x: b.x + b.width / 2, y: b.y + b.height / 2 }; }).sort((a, b) => a.x - b.x));
+  const first = await tags();
+  await pause(2500);
+  // Nothing marks itself or moves while there is a choice.
+  assert.deepEqual(await tags(), first);
+  assert.equal(first.length, 3);
+  assert.equal(first.filter(t => t.look === 'best').length, 1);
+  assert.equal(await main(), `Use number ${first.find(t => t.look === 'best').n}`);
   if (process.argv[2]) await page.screenshot({ path: `${process.argv[2]}/ai-pick.png` });
   // Left to right as seen from the middle of the room: (0, J), (J, J), (J, 0).
-  const tags = await page.evaluate(() => [...document.querySelectorAll('#tags span:not([hidden])')].map(e => { const b = e.getBoundingClientRect(); return { n: e.textContent, x: b.x + b.width / 2, y: b.y + b.height / 2 }; }).sort((a, b) => a.x - b.x));
-  assert.equal(tags.length, 3);
-  await page.click(`#picks button:text-is("${tags[0].n}")`); await settle(page);
+  const use = async n => { await page.click(`#controls button[data-action=pick][data-number="${n}"]`); await settle(page); };
+  await use(first[2].n);
   assert.match(await text(page, '#title'), /Step 3/);
+  assert.deepEqual((await tags()).map(t => [t.n, t.look]), first.slice(0, 2).map(t => [t.n, 'faded']), 'the others fade');
+  if (process.argv[2]) await page.screenshot({ path: `${process.argv[2]}/ai-faded.png` });
+  await use(first[0].n); // changed my mind about corner 1
+  assert.match(await text(page, '#title'), /Step 3/);
+  assert.deepEqual((await tags()).map(t => t.n), first.slice(1).map(t => t.n));
   await page.click('#mode'); await page.click('#mode'); // manual, for the ceiling
   await aim(page, { x: 0, y: 1.1 * 0.96, z: J }); await page.click('#main'); await settle(page);
   await page.click('#mode'); // automatic again
   await aim(page, { x: J, y: FLOOR, z: J });
-  await wait('I see \\d corners', 'offers the rest');
+  await wait('I see 2 corners', 'offers the rest');
   // This time tap the number in the view itself.
-  const next = await page.evaluate(() => [...document.querySelectorAll('#tags span:not([hidden])')].map(e => { const b = e.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; }).sort((a, b) => a.x - b.x));
-  await page.mouse.click(next.at(-2).x, next.at(-2).y); await settle(page);
+  const next = (await tags()).at(-2);
+  await page.mouse.click(next.x, next.y); await settle(page);
   assert.equal(await main(), 'Mark corner 3');
+  assert.deepEqual((await tags()).map(t => t.look), ['faded']);
   await page.click('#finish'); await page.waitForSelector('#result:not([hidden])');
   const r = await page.evaluate(() => JSON.parse(localStorage.getItem('room-scan-last')));
   assert.ok(Math.abs(r.walls[0].length - J) < 0.04, `wall ${r.walls[0].length} should be ${J}`);
@@ -94,7 +105,7 @@ async function jog() {
   return ['jog', r.walls[0].length, r.ai.marks.map(k => k.what)];
 }
 
-// The outline is off; dragging, twisting and pinching line it up, and Undo puts it back.
+// The outline is off; dragging and twisting line it up, and Undo puts it back.
 async function align() {
   const page = await open(browser, url, {});
   const { W, D, FLOOR, CEIL } = await page.evaluate(() => { fake.sofa = false; return fake; });
@@ -112,12 +123,12 @@ async function align() {
   await settle(page);
   assert.match(await text(page, '#title'), /Lining up/);
   if (process.argv[2]) await page.screenshot({ path: `${process.argv[2]}/ai-align.png` });
-  for (let i = 1; i <= 10; i++) await two('pointermove', 0.4, 80 + i * 4);
+  for (let i = 1; i <= 10; i++) await two('pointermove', 0.4, 80 + i * 4); // spreading does nothing
   await two('pointerup', 0.4, 120); await settle(page);
   assert.equal(await text(page, '#back'), 'Undo move');
   const after = await read(), m = after.realigned[0];
-  assert.ok(m.turned > 12 && m.turned < 24 && m.grown > 1.2 && m.grown < 1.5, JSON.stringify(m));
-  assert.ok(Math.abs(after.walls[0].length / before.walls[0].length - m.grown) < 0.01);
+  assert.ok(m.turned > 12 && m.turned < 24, JSON.stringify(m));
+  assert.equal(after.walls[0].length, before.walls[0].length);
   assert.ok(Math.abs(Math.atan2(after.corners[1][1], after.corners[1][0]) * 180 / Math.PI - m.turned) < 0.5, 'clockwise seen from above');
   await page.click('#back'); await settle(page);
   assert.equal(await text(page, '#back'), 'Back');
@@ -125,7 +136,7 @@ async function align() {
   assert.deepEqual([undone.corners, undone.height, undone.realigned], [before.corners, before.height, []]);
   await page.mouse.move(206, 400); await page.mouse.down(); await page.mouse.move(260, 400, { steps: 6 }); await page.mouse.up(); await settle(page);
   const slid = (await read()).realigned[0];
-  assert.ok(slid.slid > 0.1 && slid.turned === 0 && slid.grown === 1, JSON.stringify(slid));
+  assert.ok(slid.slid > 0.1 && slid.turned === 0, JSON.stringify(slid));
   assert.deepEqual(page.errors, []);
   return ['align', m, slid];
 }

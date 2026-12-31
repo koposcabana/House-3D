@@ -1,22 +1,22 @@
 // Turns touches on the camera view into moves for the outline. Positions are in screen pixels.
-const SLOP = 12, TURN = 5 * Math.PI / 180, GROW = 0.08;
+const SLOP = 12, TURN = 5 * Math.PI / 180;
 
 /**
- * One finger drags, two fingers turn and resize. A small movement does nothing, so a tap stays a tap and a twist
- * does not also resize. on has start(), drag(from, to), turn(angle, grow), end() and tap(point).
+ * One finger drags and two fingers turn. A small movement does nothing, so a tap stays a tap.
+ * on has start(), drag(from, to), turn(angle), end() and tap(point).
  */
 export class Gesture {
   constructor(on) { this.on = on; this.fingers = new Map(); this.reset(); }
-  reset() { this.active = false; this.began = null; this.pair = null; this.turning = false; this.growing = false; this.many = false; }
+  reset() { this.active = false; this.began = null; this.pair = null; this.turning = false; this.many = false; }
   begin() { if (!this.active) { this.active = true; this.on.start(); } }
   measure() {
     const [a, b] = [...this.fingers.values()];
-    return { angle: Math.atan2(b[1] - a[1], b[0] - a[0]), span: Math.max(20, Math.hypot(b[0] - a[0], b[1] - a[1])) };
+    return Math.atan2(b[1] - a[1], b[0] - a[0]);
   }
   down(id, x, y) {
     this.fingers.set(id, [x, y]);
     if (this.fingers.size === 1) this.began = [x, y];
-    if (this.fingers.size === 2) { this.many = true; this.pair = this.measure(); this.turning = this.growing = false; }
+    if (this.fingers.size === 2) { this.many = true; this.pair = this.measure(); this.turning = false; }
   }
   move(id, x, y) {
     const from = this.fingers.get(id);
@@ -27,12 +27,10 @@ export class Gesture {
       this.begin();
       this.on.drag(from, [x, y]);
     } else if (this.fingers.size === 2) {
-      const now = this.measure(), was = this.pair, turned = Math.atan2(Math.sin(now.angle - was.angle), Math.cos(now.angle - was.angle)), grown = now.span / was.span;
-      // Starting to turn or resize uses up the movement so far, so the outline does not jump.
-      if (!this.turning && Math.abs(turned) > TURN) { this.turning = true; was.angle = now.angle; }
-      else if (this.turning) { this.begin(); this.on.turn(turned, 1); was.angle = now.angle; }
-      if (!this.growing && Math.abs(grown - 1) > GROW) { this.growing = true; was.span = now.span; }
-      else if (this.growing) { this.begin(); this.on.turn(0, grown); was.span = now.span; }
+      const now = this.measure(), turned = Math.atan2(Math.sin(now - this.pair), Math.cos(now - this.pair));
+      // Starting to turn uses up the movement so far, so the outline does not jump.
+      if (!this.turning && Math.abs(turned) > TURN) { this.turning = true; this.pair = now; }
+      else if (this.turning) { this.begin(); this.on.turn(turned); this.pair = now; }
     }
   }
   up(id, cancelled = false) {

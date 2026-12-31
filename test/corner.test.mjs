@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { findCorners, upright, Sightings, WALL, FLOOR, CEILING } from '../corner.js';
+import { findCorners, upright, Sightings, Choices, WALL, FLOOR, CEILING } from '../corner.js';
 
 const N = 512;
 /** Walls with an edge that bends at (cx, cy). Slopes are rows per column on each side. */
@@ -48,19 +48,38 @@ test('a wavy edge does not fill the view with corners', () => {
   assert.ok(findCorners(m, N, CEILING).length <= 1);
 });
 const eye = { x: 0, y: 1.4, z: 0 }, p = (x, z) => ({ x, y: 0, z });
-test('trusts a corner after two looks agree, and lets go after misses', () => {
+test('trusts a corner after three looks agree, and keeps it through short gaps', () => {
   const s = new Sightings();
-  s.add([p(1, 1)], eye); assert.equal(s.points.length, 0);
-  s.add([p(1.04, 1), p(2, 2)], eye);
-  assert.equal(s.points.length, 1); assert.ok(Math.abs(s.points[0].x - 1.02) < 1e-9);
-  for (let i = 0; i < 3; i++) s.add([], eye);
+  s.add([p(1, 1)], eye); s.add([p(1.04, 1), p(2, 2)], eye);
+  assert.equal(s.points.length, 0);
+  s.add([p(1.02, 1)], eye);
+  assert.equal(s.points.length, 1);
+  for (let i = 0; i < 20; i++) s.add([], eye, () => false);
+  assert.equal(s.points.length, 1, 'looking elsewhere does not forget it');
+  for (let i = 0; i < 7; i++) s.add([], eye);
   assert.equal(s.points.length, 1);
   s.add([], eye); assert.equal(s.points.length, 0);
 });
-test('keeps close corners apart and their numbers steady', () => {
+test('keeps close corners apart, and their numbers and places steady', () => {
   const s = new Sightings();
-  for (let i = 0; i < 3; i++) s.add([p(1, 1), p(1.15, 1)], eye);
-  assert.deepEqual(s.points.map(t => [t.number, Math.round(t.x * 100)]), [[1, 100], [2, 115]]);
-  for (let i = 0; i < 3; i++) s.add([p(1.15, 1), p(0.5, 1), p(1, 1)], eye);
-  assert.deepEqual(s.points.map(t => [t.number, Math.round(t.x * 100)]), [[1, 100], [2, 115], [3, 50]]);
+  for (let i = 0; i < 4; i++) s.add([p(1, 1), p(1.15, 1)], eye);
+  const before = s.points.map(t => [t.number, t.x]);
+  for (let i = 0; i < 12; i++) s.add([p(1.15 + (i % 2 ? 0.03 : -0.03), 1), p(0.5, 1), p(1 + (i % 3 - 1) * 0.03, 1)], eye);
+  assert.deepEqual(s.points.slice(0, 2).map(t => [t.number, t.x]), before);
+  assert.equal(s.points[2].number, 3);
+});
+test('the offer holds still, prefers the nearest, and fades after a pick', () => {
+  const c = new Choices(), at = (number, a) => ({ number, a }), t = [at(1, 2), at(2, 5), at(3, 8)], angle = k => k.a;
+  c.update(1000, t.slice(0, 2), angle, 10);
+  assert.deepEqual([c.list.map(k => k.number), c.best.number], [[1, 2], 1]);
+  c.update(2000, t, angle, 10);
+  assert.equal(c.list.length, 2, 'a third one waits');
+  c.update(4100, t, angle, 10);
+  assert.equal(c.list.length, 3);
+  t[0].a = 5; t[1].a = 3; c.update(4200, t, angle, 10);
+  assert.equal(c.best.number, 1, 'a small difference does not change the preferred one');
+  t[0].a = 12; c.update(4300, t, angle, 10);
+  assert.deepEqual([c.list.length, c.best.number], [3, 2], 'just past the limit still counts');
+  c.fade(); c.update(9000, t, angle, 10);
+  assert.deepEqual([c.list.length, c.faded.size], [0, 3]);
 });

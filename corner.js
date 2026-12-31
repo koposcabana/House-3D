@@ -81,38 +81,61 @@ export function upright(map, up) {
 }
 
 /**
- * Follows every corner seen in the room. One counts only once two of the last three looks agree on where it is.
- * Points are { x, y, z } in meters. Each keeps its number, from 1 to 9, for as long as it is seen.
+ * Follows every corner seen in the room. One counts once three of the last four looks agree on where it is. It then
+ * keeps its number and its place, and goes only after being missing for several looks straight at it.
+ * Points are { x, y, z } in meters.
  */
 export class Sightings {
-  constructor() { this.clear(); }
+  /** taken lists numbers already used elsewhere. */
+  constructor(taken = () => []) { this.taken = taken; this.clear(); }
   clear() { this.tracks = []; }
   /** The corners to trust, by number. */
   get points() { return this.tracks.filter(t => t.number).sort((a, b) => a.number - b.number); }
 
-  /** Adds everything found in one look. camera is where the picture was taken: far corners are less exact. */
-  add(points, camera) {
+  /** Adds everything found in one look. camera is where the picture was taken, and inView says which places it showed. */
+  add(points, camera, inView = () => true) {
     const gap = (p, q) => Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z), pairs = [];
     points.forEach((p, i) => this.tracks.forEach(t => {
-      const d = gap(p, t);
-      if (d < Math.max(0.07, gap(p, camera) * 0.035)) pairs.push({ d, i, t });
+      const d = gap(p, t.mean);
+      if (d < Math.max(0.09, gap(p, camera) * 0.045)) pairs.push({ d, i, t });
     }));
     const used = new Set(), hit = new Set();
     for (const { i, t } of pairs.sort((a, b) => a.d - b.d)) {
       if (used.has(i) || hit.has(t)) continue;
       used.add(i); hit.add(t);
-      t.recent.push(points[i]);
-      if (t.recent.length > 4) t.recent.shift();
-      for (const k of ['x', 'y', 'z']) t[k] = t.recent.reduce((s, q) => s + q[k], 0) / t.recent.length;
-      t.seen = [...t.seen, 1].slice(-3);
+      t.recent = [...t.recent, points[i]].slice(-8);
+      const mean = k => t.recent.reduce((s, q) => s + q[k], 0) / t.recent.length;
+      t.mean = { x: mean('x'), y: mean('y'), z: mean('z') };
+      // Small corrections would only make the ring jitter.
+      if (!t.number || gap(t.mean, t) > 0.05) Object.assign(t, t.mean);
+      t.seen = [...t.seen, 1].slice(-4); t.misses = 0;
     }
-    for (const t of this.tracks) if (!hit.has(t)) t.seen = [...t.seen, 0].slice(-3);
-    for (const t of this.tracks) t.misses = hit.has(t) ? 0 : t.misses + 1;
-    this.tracks = this.tracks.filter(t => t.misses < (t.number ? 4 : 2));
-    points.forEach((p, i) => { if (!used.has(i)) this.tracks.push({ ...p, recent: [p], seen: [1], misses: 0, number: 0 }); });
+    for (const t of this.tracks) if (!hit.has(t) && inView(t)) { t.seen = [...t.seen, 0].slice(-4); t.misses++; }
+    this.tracks = this.tracks.filter(t => t.misses < (t.number ? 8 : 3));
+    points.forEach((p, i) => { if (!used.has(i)) this.tracks.push({ ...p, mean: p, recent: [p], seen: [1], misses: 0, number: 0 }); });
     for (const t of this.tracks) {
-      if (t.number || t.seen.reduce((s, k) => s + k, 0) < 2) continue;
-      for (let k = 1; k <= 9 && !t.number; k++) if (!this.tracks.some(o => o.number === k)) t.number = k;
+      if (t.number || t.seen.reduce((s, k) => s + k, 0) < 3) continue;
+      const busy = [...this.taken(), ...this.tracks.map(o => o.number)];
+      for (let k = 1; !t.number; k++) if (!busy.includes(k)) t.number = k;
     }
+  }
+}
+
+/** The numbered corners on offer. The list holds still long enough to read and tap, and one is preferred. */
+export class Choices {
+  constructor() { this.clear(); }
+  clear() { this.list = []; this.best = null; this.changed = 0; this.faded = new Set(); }
+  /** Sets the current offer aside. Those corners can still be picked. */
+  fade() { for (const t of this.list) this.faded.add(t); this.list = []; this.best = null; }
+
+  /** tracks are the corners to consider, angle gives degrees from the cross, and limit is how far away counts. */
+  update(now, tracks, angle, limit) {
+    const keep = this.list.filter(t => tracks.includes(t) && angle(t) < limit + 6);
+    const more = tracks.filter(t => !keep.includes(t) && !this.faded.has(t) && angle(t) < limit);
+    const add = more.length && (keep.length < 2 || now - this.changed > 3000) ? more.sort((a, b) => angle(a) - angle(b)).slice(0, 5 - keep.length) : [];
+    if (add.length) this.changed = now;
+    this.list = [...keep, ...add].sort((a, b) => a.number - b.number);
+    const near = [...this.list].sort((a, b) => angle(a) - angle(b))[0];
+    if (!this.list.includes(this.best) || angle(near) < angle(this.best) - 3) this.best = near || null;
   }
 }

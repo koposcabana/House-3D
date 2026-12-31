@@ -1,9 +1,9 @@
-import * as C from './core.js?v=6';
-import { prompt, currentWall, wallsToMeasure } from './guide.js?v=6';
-import { drawModel } from './model.js?v=6';
-import { Eye } from './eye.js?v=6';
-import { Sightings, FLOOR, CEILING } from './corner.js?v=6';
-import { Gesture } from './gesture.js?v=6';
+import * as C from './core.js?v=7';
+import { prompt, currentWall, wallsToMeasure } from './guide.js?v=7';
+import { drawModel } from './model.js?v=7';
+import { Eye } from './eye.js?v=7';
+import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=7';
+import { Gesture } from './gesture.js?v=7';
 
 const $ = id => document.getElementById(id);
 const GREEN = [0.25, 0.9, 0.45, 1], AMBER = [1, 0.75, 0.2, 1], WHITE = [1, 1, 1, 0.95], FAINT = [1, 1, 1, 0.45], BLUE = [0.35, 0.7, 1, 1];
@@ -41,7 +41,8 @@ class Scan {
     this.targetCorner = -1; this.ceiling = false; this.measuring = false; this.from = null;
     this.fixing = []; this.scaleSkipped = false; this.checkSkipped = false; this.now = null;
     this.features = new Set(session.enabledFeatures || []);
-    this.seen = new Sightings(); this.lockStep = ''; this.lockAngle = null; this.heldSince = 0; this.undone = null; this.lastLook = 0; this.marks = []; this.undos = 0;
+    this.sights = { [FLOOR]: new Sightings(() => this.sights[CEILING].points.map(p => p.number)), [CEILING]: new Sightings(() => this.sights[FLOOR].points.map(p => p.number)) };
+    this.choice = new Choices(); this.lockStep = ''; this.lockAngle = null; this.heldSince = 0; this.undone = null; this.lastLook = 0; this.marks = []; this.undos = 0;
     this.moves = []; this.moving = null; this.beforeMove = null; this.realigned = [];
     eye.attach(session, gl);
     this.program = buildProgram(gl); this.buffer = gl.createBuffer();
@@ -53,7 +54,7 @@ class Scan {
     session.updateRenderState({ baseLayer: this.layer });
     this.space = await session.requestReferenceSpace('local');
     this.space.addEventListener?.('reset', () => {
-      if (this.room.corners.length) toast('The phone lost its place, so the outline may have shifted. Drag, twist or pinch to line it up.');
+      if (this.room.corners.length) toast('The phone lost its place, so the outline may have shifted. Drag or twist to line it up.');
     });
     const viewer = await session.requestReferenceSpace('viewer');
     this.hits = await session.requestHitTestSource({ space: viewer });
@@ -92,6 +93,7 @@ class Scan {
     }
     this.ray = ray; this.camera = camera;
     this.lookForCorner(time, view, port.width / port.height);
+    this.choice.update(time, this.moving || !this.wanted() ? [] : this.spotted(this.wanted()), p => C.angleTo(this.ray, p), PICK[mode]);
     this.updateTarget();
     this.autoMark(time, f);
     if (this.frames % 5 === 0 && !this.moving) this.room.observeView(this.camera, m, 6);
@@ -173,7 +175,7 @@ class Scan {
   /** Every so often, asks the on-phone model where the corners are and works out where those are in the room. */
   lookForCorner(time, view, aspect) {
     const r = this.room, kind = this.wanted(), step = [kind, r.corners.length, r.heightKnown, this.fixing[0]].join();
-    if (step !== this.lockStep) { this.lockStep = step; this.seen.clear(); this.heldSince = 0; }
+    if (step !== this.lockStep) { this.lockStep = step; this.sights[CEILING].clear(); this.heldSince = 0; }
     if (!kind || this.moving || mode === 'manual' || !eye.idle || time - this.lastLook < 300) return;
     this.lastLook = time;
     // The answer comes back later, so it is worked out from where the phone was when the picture was taken.
@@ -185,7 +187,8 @@ class Scan {
         const p = this.cornerAt({ origin: { x, y, z }, dir: C.direction(matrix, projection, c.x, c.y) }, kind);
         if (p && points.every(q => C.distance(p, q) > 0.05)) points.push(p);
       }
-      this.seen.add(points, { x, y, z });
+      const middle = { origin: { x, y, z }, dir: C.direction(matrix, projection, 0.5, 0.5) };
+      this.sights[kind].add(points, { x, y, z }, p => C.angleTo(middle, p) < 14);
     });
     this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, this.layer.framebuffer);
   }
@@ -202,32 +205,61 @@ class Scan {
     return p && r.corners.some((c, i) => i !== this.fixing[0] && Math.hypot(c[0] - p.x, c[1] - p.z) < 0.12) ? null : p;
   }
 
-  /** Found corners near the cross when there is more than one to choose from, or one right beside a marked corner. */
+  /** Found corners of a kind, leaving out those already marked. */
+  spotted(kind) {
+    const r = this.room, floor = kind === FLOOR || r.heightKnown;
+    return this.sights[kind].points.filter(p => !floor || !r.corners.some((c, i) => i !== this.fixing[0] && Math.hypot(c[0] - p.x, c[1] - p.z) < 0.12));
+  }
+
+  /** Corners to choose from: more than one near the cross, or one right beside a marked corner. */
   choices() {
-    if (!this.ray || this.moving || !this.wanted()) return [];
-    const near = this.seen.points.filter(p => C.angleTo(this.ray, p) < PICK[mode]), r = this.room;
+    const list = this.choice.list, r = this.room;
     const beside = p => (r.heightKnown || !r.corners.length) && r.corners.some((c, i) => i !== this.fixing[0] && Math.hypot(c[0] - p.x, c[1] - p.z) < 0.3);
-    return near.length > 1 || near.some(beside) ? near.slice(0, 5) : [];
+    return list.length > 1 || list.some(beside) ? list : [];
+  }
+
+  /** Corners set aside when another was chosen. They stay on offer in case they are wanted next. */
+  fadedNear() {
+    const r = this.room;
+    if (!this.ray || this.moving || r.closed && !this.fixing.length || this.measuring) return [];
+    const kinds = this.wanted() === FLOOR || r.corners.length === 1 && !r.heightKnown ? [FLOOR] : [CEILING];
+    return kinds.flatMap(k => this.spotted(k)).filter(p => this.choice.faded.has(p) && C.angleTo(this.ray, p) < 25).slice(0, 5);
   }
 
   /** The found corner when the cross is close to it and it is the only one, otherwise null. */
   lockedOn() {
     this.lockAngle = null;
     let best = null;
-    if (!this.ray || this.choices().length) return null;
-    for (const p of this.seen.points) { const a = C.angleTo(this.ray, p); if (this.lockAngle === null || a < this.lockAngle) { this.lockAngle = a; best = p; } }
+    if (!this.ray || this.moving || !this.wanted() || this.choices().length) return null;
+    for (const p of this.spotted(this.wanted())) {
+      const a = C.angleTo(this.ray, p);
+      if (!this.choice.faded.has(p) && (this.lockAngle === null || a < this.lockAngle)) { this.lockAngle = a; best = p; }
+    }
     return best && this.lockAngle < REACH[mode] ? best : null;
   }
 
-  /** Uses the numbered corner the person chose. */
+  /** Uses the numbered corner the person chose, and sets the others aside. */
   pick(f, p) {
     if (!p) return 'That corner is no longer in view.';
-    if (this.wanted() === CEILING && !this.room.heightKnown) { this.room.setHeight(p.y - this.room.floorY); return null; }
-    this.target = { x: p.x, y: p.y, z: p.z }; this.targetCorner = -1;
-    return this.fixing.length ? this.fixCorner(f) : this.addCorner(f);
+    const r = this.room, first = r.corners.length === 1 && !r.heightKnown;
+    let error = null;
+    if (first && p.kind === CEILING) r.setHeight(p.y - r.floorY);
+    else if (first) {
+      // Choosing another one before the ceiling is set means the first pick was wrong.
+      r.moveCorner(0, p.x, p.z);
+      this.drop(this.anchors[0]);
+      this.anchors[0] = this.pin(f, p.x, r.floorY, p.z);
+      this.sights[CEILING].clear();
+    } else {
+      this.target = { x: p.x, y: p.y, z: p.z }; this.targetCorner = -1;
+      error = this.fixing.length ? this.fixCorner(f) : this.addCorner(f);
+    }
+    if (!error) this.choice.fade();
+    return error;
   }
+  ignore() { this.choice.fade(); }
 
-  /** The marked corner nearest the cross, which stays put while the outline turns or grows around it. */
+  /** The marked corner nearest the cross, which stays put while the outline turns around it. */
   pivot() {
     const r = this.room;
     let best = null, least = 25;
@@ -242,7 +274,7 @@ class Scan {
 
   startMove() {
     if (!this.room.corners.length || !this.ray) return;
-    this.moving = { pivot: this.pivot(), slid: [0, 0], angle: 0, grow: 1 };
+    this.moving = { pivot: this.pivot(), slid: [0, 0], angle: 0 };
     this.beforeMove = { corners: this.room.corners.map(c => [...c]), height: this.room.height, scale: this.room.scale };
     this.heldSince = 0;
   }
@@ -253,10 +285,9 @@ class Scan {
     for (const k of this.moves.splice(0)) {
       if (!m) continue;
       if (k.end) {
-        this.realigned.push({ slid: +Math.hypot(...m.slid).toFixed(2), turned: +(m.angle * 180 / Math.PI).toFixed(1), grown: +m.grow.toFixed(3) });
+        this.realigned.push({ slid: +Math.hypot(...m.slid).toFixed(2), turned: +(m.angle * 180 / Math.PI).toFixed(1) });
         this.moving = null;
         this.pinAll(f);
-        this.seen.clear();
       } else if (k.from) {
         const [dx, dz] = this.slide(view, k.from, k.to);
         m.slid[0] += dx; m.slid[1] += dz;
@@ -264,8 +295,8 @@ class Scan {
       } else {
         // Seen from below, as on a ceiling, a clockwise twist turns the room the other way.
         const angle = this.ray.dir.y > 0.15 ? -k.angle : k.angle, [x, z] = m.pivot === null ? [this.camera.x, this.camera.z] : r.corners[m.pivot];
-        m.angle += angle; m.grow *= k.grow;
-        r.realign({ x, z, angle, grow: k.grow });
+        m.angle += angle;
+        r.realign({ x, z, angle });
       }
     }
   }
@@ -311,7 +342,7 @@ class Scan {
     if (['addCorner', 'setHeight', 'fixCorner', 'pick'].includes(action)) this.marks.push({ what: action, mode, found, auto });
   }
 
-  setMode() { this.seen.clear(); this.heldSince = 0; this.undone = null; }
+  setMode() { this.sights[FLOOR].clear(); this.sights[CEILING].clear(); this.choice.clear(); this.heldSince = 0; this.undone = null; }
 
   updateTarget() {
     const r = this.room;
@@ -403,7 +434,7 @@ class Scan {
       return;
     }
     this.undos++;
-    this.undone = C.along(this.ray, 3); this.seen.clear(); this.lastLook = performance.now() + 1500;
+    this.undone = C.along(this.ray, 3); this.choice.clear(); this.lastLook = performance.now() + 1500;
     if (this.measuring) { this.measuring = false; this.from = null; return; }
     if (this.fixing.length) { this.fixing = []; return; }
     if (this.checkSkipped || !Number.isNaN(r.checkError)) { this.checkSkipped = false; r.checkError = NaN; return; }
@@ -426,7 +457,7 @@ class Scan {
   }
 
   result() {
-    return this.room.toResult({ version: 'web-0.4', date: new Date().toISOString(), depth: this.depthReads ? this.session.depthType || 'unspecified' : 'none',
+    return this.room.toResult({ version: 'web-0.4.1', date: new Date().toISOString(), depth: this.depthReads ? this.session.depthType || 'unspecified' : 'none',
       anchors: this.anchors.some(a => a.anchor), planes: this.features.has('plane-detection'),
       ai: { status: eye.blind ? 'no camera access' : eye.status, looks: eye.looks, ms: Math.round(eye.ms), flipped: eye.flip, backs: this.undos, marks: this.marks }, realigned: this.realigned });
   }
@@ -458,9 +489,14 @@ class Scan {
     }
     // Where the model sees a corner, even when the cross is not on it yet.
     const choices = this.choices();
-    if (this.wanted() && !this.moving) for (const p of choices.length ? choices : this.seen.points) this.ring(p, choices.length ? 0.05 : 0.14, GREEN);
+    const faded = this.fadedNear();
+    if (!this.moving) {
+      for (const p of faded) this.ring(p, 0.04, FAINT);
+      if (choices.length) for (const p of choices) this.ring(p, p === this.choice.best ? 0.08 : 0.05, GREEN);
+      else if (this.wanted()) for (const p of this.spotted(this.wanted())) if (!this.choice.faded.has(p)) this.ring(p, 0.14, GREEN);
+    }
     if (this.moving?.pivot != null) { const [x, z] = r.corners[this.moving.pivot]; this.ring({ x, y, z }, 0.12, AMBER); if (r.heightKnown) this.ring({ x, y: y + r.height, z }, 0.12, AMBER); }
-    this.tag(m, choices);
+    this.tag(m, [...choices, ...faded]);
     const t = this.target, pointing = (!r.closed && (r.heightKnown || !r.corners.length)) || this.measuring || this.fixing.length;
     if (t && pointing) {
       this.ring(t, this.snapped ? 0.1 : 0.04, this.snapped ? GREEN : BLUE);
@@ -491,14 +527,14 @@ class Scan {
       const x = (q.x / w + 1) / 2 * innerWidth, ring = (1 - q.y / w) / 2 * innerHeight;
       let y = ring - 30;
       while (placed.some(o => Math.hypot(o.x - x, o.y - y) < 30)) y -= 6;
-      placed.push({ x, y, ring, number: p.number });
+      placed.push({ x, y, ring, number: p.number, look: p === this.choice.best ? 'best' : this.choice.faded.has(p) ? 'faded' : '' });
     }
     this.tags = placed;
     const box = $('tags');
     while (box.children.length < placed.length) box.append(document.createElement('span'));
     [...box.children].forEach((el, i) => {
       el.hidden = !placed[i];
-      if (placed[i]) { el.textContent = placed[i].number; el.style.transform = `translate(${placed[i].x}px, ${placed[i].y}px)`; }
+      if (placed[i]) { el.className = placed[i].look; el.textContent = placed[i].number; el.style.transform = `translate(${placed[i].x}px, ${placed[i].y}px)`; }
     });
   }
 
@@ -511,11 +547,11 @@ class Scan {
   publish(problem) {
     const r = this.room, p = this.now = problem ? { title: '', text: problem, main: null, alts: [] }
       : prompt({ ...this, ceilingNow: r.corners.length && !r.heightKnown ? this.ceilingReading() : null, dir: this.ray.dir, slowFloor: performance.now() - this.started > 10000,
-        choices: this.choices().map(c => c.number), moving: this.moving,
+        choices: this.choices().map(c => c.number), best: this.choices().length ? this.choice.best?.number : null, faded: this.fadedNear().map(c => c.number), moving: this.moving,
         found: this.lockAngle !== null && this.wanted() ? this.heldSince ? 'held' : this.lockAngle < REACH[mode] ? mode === 'assist' ? 'tap' : null : this.lockAngle < 25 ? 'near' : null : null });
     $('title').textContent = p.title;
     if ($('step').textContent !== p.text) $('step').textContent = p.text;
-    const set = (el, b) => { el.textContent = b.label; el.dataset.action = b.action; el.disabled = !b.enabled; };
+    const set = (el, b) => { el.textContent = b.label; el.dataset.action = b.action; if (b.number) el.dataset.number = b.number; else delete el.dataset.number; el.disabled = !b.enabled; };
     $('main').hidden = !p.main;
     if (p.main) set($('main'), p.main);
     // Rebuilt only when the choices change, so a button is never swapped out mid-tap.
@@ -524,11 +560,12 @@ class Scan {
       $('alts').dataset.key = key;
       $('alts').replaceChildren(...p.alts.map(b => { const el = document.createElement('button'); set(el, b); return el; }));
     }
-    const picks = p.picks || [];
+    // The preferred corner has the main button. The others, and any set aside earlier, are listed beside each other.
+    const picks = [...(p.picks || []).filter(n => n !== p.best).map(n => [n, '']), ...(p.faded || []).map(n => [n, 'faded'])], shown = picks.join(';');
     $('picks').hidden = !picks.length;
-    if ($('picks').dataset.key !== picks.join()) {
-      $('picks').dataset.key = picks.join();
-      $('picks').replaceChildren(...picks.map(n => { const el = document.createElement('button'); el.textContent = n; el.dataset.action = 'pick'; el.dataset.number = n; el.setAttribute('aria-label', `Corner ${n}`); return el; }));
+    if ($('picks').dataset.key !== shown) {
+      $('picks').dataset.key = shown;
+      $('picks').replaceChildren(...picks.map(([n, look]) => { const el = document.createElement('button'); el.textContent = n; el.className = look; el.dataset.action = 'pick'; el.dataset.number = n; el.setAttribute('aria-label', `Corner ${n}`); return el; }));
     }
     $('back').textContent = this.beforeMove ? 'Undo move' : 'Back';
     $('back').disabled = !r.corners.length;
@@ -621,7 +658,7 @@ async function start() {
 
 // Tapping nudges the phone, so an action uses the aim from the moment the finger landed.
 let aimAtTouch = null;
-const aimNow = () => scan?.ray ? { ray: scan.ray, camera: scan.camera, seen: scan.seen.points.map(p => ({ ...p })) } : null;
+const aimNow = () => scan?.ray ? { ray: scan.ray, camera: scan.camera, seen: [FLOOR, CEILING].flatMap(kind => scan.sights[kind].points.map(p => ({ ...p, kind }))) } : null;
 $('controls').addEventListener('pointerdown', () => { aimAtTouch = aimNow(); });
 $('controls').addEventListener('click', e => {
   const { action, number } = e.target.closest('button')?.dataset || {}, aim = aimAtTouch || aimNow();
@@ -646,7 +683,7 @@ function act(action, aim, number) {
 const gesture = new Gesture({
   start: () => scan?.startMove(),
   drag: (from, to) => scan?.moves.push({ from: place(from), to: place(to) }),
-  turn: (angle, grow) => scan?.moves.push({ angle, grow }),
+  turn: angle => scan?.moves.push({ angle }),
   end: () => scan?.moves.push({ end: true }),
   // Tapping a numbered corner in the view is the same as tapping its button.
   tap: ([x, y]) => {
