@@ -6,6 +6,10 @@ The site is static, with no build step and no server code. Host `index.html`, th
 
 After changing a script, raise the `?v=` number on every import so phones do not mix old and new files.
 
+## Turning and squaring up
+
+Hold the round arrow button to open an arc, then slide up to turn the room counterclockwise or down for clockwise. In Trace, 90° makes nearly square walls exactly square (`squareUp` in `core.js`). The original marks are kept, so tapping it again restores them.
+
 ## Doors, windows and stairs after a trace
 
 The home page offers Trace (one room, by aiming at corners) and Photos (room after room). When a trace is finished, the same photos can add its doors, windows and stairs. `Survey.fromTrace` locks the traced shape, so pictures only add to it. Each one can also be marked by hand with two taps, which needs no API key.

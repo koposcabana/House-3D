@@ -174,8 +174,48 @@ async function align() {
   await page.mouse.move(206, 400); await page.mouse.down(); await page.mouse.move(260, 400, { steps: 6 }); await page.mouse.up(); await settle(page);
   const slid = (await read()).realigned[0];
   assert.ok(slid.slid > 0.1 && slid.turned === 0, JSON.stringify(slid));
+  await page.click('#back'); await settle(page);
+  // The turn button: up is counterclockwise seen from above, down is clockwise.
+  const box = await page.locator('#turn').boundingBox(), mid = [box.x + 28, box.y + 28], turned = [];
+  await page.click('#turn'); assert.match(await text(page, '#toast'), /^Hold this/); assert.equal(await text(page, '#back'), 'Back');
+  for (const dy of [-60, 100]) {
+    await page.mouse.move(...mid); await page.mouse.down(); await page.mouse.move(mid[0], mid[1] + dy, { steps: 8 }); await settle(page); await page.waitForTimeout(200);
+    assert.ok(await page.isHidden('#main')); assert.match(await text(page, '#title'), /Lining up/);
+    if (process.argv[2]) await page.screenshot({ path: `${process.argv[2]}/ai-arc${dy}.png` });
+    await page.mouse.up(); await settle(page);
+    const r = await read(); turned.push(r.realigned[0].turned);
+    assert.ok(Math.abs(Math.atan2(r.corners[1][1], r.corners[1][0]) * 180 / Math.PI - turned.at(-1)) < 0.5);
+    assert.equal(await text(page, '#back'), 'Undo move'); await page.click('#back'); await settle(page);
+  }
+  assert.ok(turned[0] < -4 && turned[0] > -8 && turned[1] > 10 && turned[1] < 15, `${turned}`);
+  assert.deepEqual((await read()).corners, before.corners);
   assert.deepEqual(page.errors, []);
-  return ['align', m, slid];
+  return ['align', m, slid, turned];
 }
-try { for (const x of await Promise.all([jog(), close(), align(), modes(), scan('upright', browser), scan('upside down', browser)])) console.log(JSON.stringify(x)); console.log('aim-only scan passed'); }
+// Corners marked a little off: 90° makes the walls square, off puts the marks back, and it applies to new corners too.
+async function square() {
+  const page = await open(browser, url, {}, { before: p => p.check('[name=mode][value=manual]') });
+  const { W, D, FLOOR, CEIL } = await page.evaluate(() => { fake.sofa = false; return fake; });
+  const at = (x, z, y = FLOOR) => ({ x, y, z }), tap = async () => { await page.click('#main'); await settle(page); }, marks = [[0, 0], [W - 0.03, 0.12], [W - 0.1, D - 0.02], [0.04, D - 0.1]];
+  await aim(page, at(0, 0)); await tap(); await aim(page, at(0, 0, CEIL)); await tap();
+  assert.ok(await page.isHidden('#square'));
+  for (const c of marks.slice(1, 3)) { await aim(page, at(...c)); await tap(); }
+  const corners = () => page.evaluate(() => scanNow.room.corners.map(c => [...c])), angles = c => c.map((p, i) => { const a = c.at(i - 1), b = c[(i + 1) % c.length]; return Math.abs((p[0] - a[0]) * (b[0] - p[0]) + (p[1] - a[1]) * (b[1] - p[1])); });
+  const press = async () => { await page.click('#square'); await settle(page); };
+  await press(); assert.match(await text(page, '#toast'), /No corner moved more than \d/);
+  assert.ok(angles(await corners())[1] < 1e-6);
+  await aim(page, at(...marks[3])); await tap(); await aim(page, at(0, 0)); await tap();
+  const on = await corners(); assert.equal(on.length, 4); assert.ok(Math.max(...angles(on)) < 1e-6, JSON.stringify(on));
+  await aim(page, at(W / 2, D)); if (process.argv[2]) await page.screenshot({ path: `${process.argv[2]}/ai-square.png` });
+  // Dragging keeps it square, and undo brings it back.
+  await page.mouse.move(206, 500); await page.mouse.down(); await page.mouse.move(260, 500, { steps: 6 }); await page.mouse.up(); await settle(page);
+  assert.ok(Math.max(...angles(await corners())) < 1e-6);
+  await page.click('#back:has-text("Undo move")'); await settle(page);
+  const near = (a, b) => a.forEach((p, i) => assert.ok(Math.hypot(p[0] - b[i][0], p[1] - b[i][1]) < 0.002, JSON.stringify([a, b])));
+  near(await corners(), on);
+  await press(); near(await corners(), marks);
+  assert.deepEqual(page.errors, []);
+  return ['square', on];
+}
+try { for (const x of await Promise.all([square(), jog(), close(), align(), modes(), scan('upright', browser), scan('upside down', browser)])) console.log(JSON.stringify(x)); console.log('aim-only scan passed'); }
 finally { await browser.close(); server.close(); }

@@ -1,9 +1,9 @@
 // Photo mode: one picture at a time. Claude finds the corners, and a light shows where to take the next picture.
-import * as C from './core.js?v=13';
-import { Survey } from './survey.js?v=13';
-import { Painter, ring, nameWall } from './draw.js?v=13';
-import { turnTo, lostText } from './guide.js?v=13';
-import { FLOOR, CEILING } from './corner.js?v=13';
+import * as C from './core.js?v=14';
+import { Survey } from './survey.js?v=14';
+import { Painter, ring, nameWall } from './draw.js?v=14';
+import { turnTo, lostText } from './guide.js?v=14';
+import { FLOOR, CEILING } from './corner.js?v=14';
 
 const GREEN = [0.25, 0.9, 0.45, 1], AMBER = [1, 0.75, 0.2, 1], WHITE = [1, 1, 1, 0.95], FAINT = [1, 1, 1, 0.3], BLUE = [0.35, 0.7, 1, 1], LIGHT = [1, 0.9, 0.45, 1];
 const OPENING = { door: [1, 0.64, 0.3, 1], window: [0.56, 0.83, 1, 1], 'wide opening': [0.85, 0.76, 1, 1], stairs: [1, 0.54, 0.82, 1] }, TINT = [0.35, 0.7, 1, 0.16];
@@ -20,6 +20,7 @@ export function photoPrompt(s) {
     if (!type) return { title: 'Mark one yourself', text: 'What do you want to mark?', main: null, alts: [...Object.keys(OPENING).map(t => button(`trace:${t}`, t[0].toUpperCase() + t.slice(1))), ...cancel] };
     return { title: `Mark the ${type}`, text: type === 'stairs' ? `Put the cross on the ${end} end of the lowest step, at the floor.` : first ? `Now put the cross on its top right corner.` : `Put the cross on the bottom left corner of the ${type}.`, main: button('point', first ? 'Next: finish it' : 'Next', s.aimed), alts: cancel };
   }
+  if (s.moving) return { title: 'Turning the room', text: `Slide up or down until the lines sit on the real walls.${s.moving.corner ? ' It turns around the ringed corner.' : ''}`, main: null, alts: [] };
   if (s.steadying) return { title, text: 'Hold still.', main: null, alts: [] };
   if (s.busy !== null) return { title, text: `Claude is looking at the picture. ${s.busy} s`, main: null, alts: [button('stop', 'Cancel this picture')] };
   if (s.problem) return { title, text: s.problem.message, main: s.problem.fix === 'resend' ? button('resend', 'Send it again') : ['key', 'camera'].includes(s.problem.fix) ? button('finish', 'Finish') : button('take', 'Take picture'), alts: [...(s.problem.fix === 'retake' ? [] : [button('take', 'Take a new picture')]), ...(s.details ? [button('trace', 'Mark one myself')] : []), ...(s.details && s.problem.fix === 'key' ? [button('newKey', 'Enter another key')] : [])] };
@@ -63,7 +64,7 @@ export class PhotoScan {
   constructor(session, gl, tools) {
     Object.assign(this, tools, { session, gl });
     this.floor = new C.FloorFinder(); this.mesh = new C.LineMesh(); this.painter = new Painter(gl);
-    this.survey ||= null; this.plan = null; this.tracing = null; this.actions = []; this.frames = 0; this.lastLook = 0; this.started = performance.now();
+    this.survey ||= null; this.plan = null; this.tracing = null; this.moves = []; this.moving = null; this.undoTurn = null; this.actions = []; this.frames = 0; this.lastLook = 0; this.started = performance.now();
     this.camera = { x: 0, y: 0, z: 0 }; this.ray = null; this.lens = null; this.sent = 0; this.waiting = null; this.problem = null; this.last = null; this.steady = null;
     this.eye.attach(session, gl);
   }
@@ -89,6 +90,7 @@ export class PhotoScan {
   frame(time, f) {
     this.session.requestAnimationFrame((t, g) => this.frame(t, g));
     this.frames++;
+    this.applyTurn();
     const gl = this.gl, pose = f.getViewerPose(this.space);
     this.eye.poll();
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.layer.framebuffer);
@@ -114,6 +116,24 @@ export class PhotoScan {
     gl.viewport(port.x, port.y, port.width, port.height);
     this.draw(C.multiply(view.projectionMatrix, view.transform.inverse.matrix), aspect);
     if (this.frames % 6 === 0) this.publish();
+  }
+
+  startTurn() {
+    if (!this.ray || !this.survey) return;
+    let pivot = this.camera, least = 25;
+    for (const c of this.survey.active.corners) { const a = C.angleTo(this.ray, { x: c.x, y: this.survey.floorY, z: c.z }); if (a < least) { least = a; pivot = c; } }
+    this.moving = { x: pivot.x, z: pivot.z, corner: pivot !== this.camera };
+    this.undoTurn = this.space;
+  }
+  /** Turns the outline to fit the real room. The outline and every picture keep their positions, and the space they are measured in turns. */
+  applyTurn() {
+    for (const k of this.moves.splice(0)) {
+      if (k.end) { this.moving = null; if (this.survey) this.replan(); }
+      else if (this.moving) {
+        const { x, z } = this.moving, c = Math.cos(k.angle), s = Math.sin(k.angle);
+        this.space = this.space.getOffsetReferenceSpace(new XRRigidTransform({ x: x - c * x + s * z, y: 0, z: z - s * x - c * z }, { x: 0, y: -Math.sin(k.angle / 2), z: 0, w: Math.cos(k.angle / 2) }));
+      }
+    }
   }
 
   readFloor(f) {
@@ -212,6 +232,7 @@ export class PhotoScan {
   press(action) {
     this.actions.push(() => {
       const now = this.now;
+      if (action !== 'back') this.undoTurn = null;
       if (action !== 'back' && ![now?.main, ...(now?.alts || [])].some(b => b?.action === action)) return;
       const p = this.plan;
       if ((action === 'take' || action === 'resend') && !this.claude.key) this.askKey();
@@ -242,6 +263,7 @@ export class PhotoScan {
   /** Undoes the last picture or choice. */
   back() {
     this.steady = null;
+    if (this.undoTurn) { this.space = this.undoTurn; this.undoTurn = this.moving = null; return; }
     if (this.tracing) { if (this.tracing.first) this.tracing.first = null; else this.tracing = null; return; }
     if (this.waiting || this.problem) { this.waiting?.stop.abort(); this.waiting = this.problem = this.last = null; return; }
     if (this.plan?.mark && !this.survey.plan(this.camera, this.lens).mark) { this.replan(); return; } // Only leaves marking by hand.
@@ -263,9 +285,9 @@ export class PhotoScan {
   publish() {
     if (!this.ray) return;
     const s = this.survey, now = this.now = photoPrompt({ survey: s, plan: this.plan, camera: this.camera, dir: this.ray.dir, shots: s?.photos.length || 0, steadying: !!this.steady,
-      busy: this.waiting ? Math.floor((performance.now() - this.waiting.since) / 1000) : null, problem: this.problem, tracing: this.tracing, details: !!this.trace, found: summary(s),
+      busy: this.waiting ? Math.floor((performance.now() - this.waiting.since) / 1000) : null, problem: this.problem, tracing: this.tracing, moving: this.moving, details: !!this.trace, found: summary(s),
       aimed: this.tracing ? !this.tracing.type || this.tracing.type !== 'stairs' || !!C.hitHorizontal(this.ray, s.floorY, 9) : this.plan?.mark === 'height' || !!(s && C.hitHorizontal(this.ray, s.floorY, 12)), slowFloor: performance.now() - this.started > 10000 });
-    this.show(now, !!(s?.log.length || this.tracing || this.waiting || this.problem));
+    this.show(now, !!(s?.log.length || this.tracing || this.waiting || this.problem || this.undoTurn), { turn: s?.active.corners.length > 1, moved: !!this.undoTurn });
     const p = !this.waiting && !this.tracing && this.plan?.stand ? this.plan : null;
     const model = houseModel(s, this.trace?.result().scaleFactor), wall = p?.kind === 'wall' && p.wall !== undefined ? `Wall ${p.wall + 1}` : null;
     this.map({ ...model, active: wall ? model.walls.findIndex(w => w.name === wall) : -1, heading: Math.atan2(this.ray.dir.x, -this.ray.dir.z), you: [this.camera.x, this.camera.z], light: p && { at: [p.stand.x, p.stand.z], aim: [p.aim.x, p.aim.z] } });
@@ -293,6 +315,7 @@ export class PhotoScan {
         if (at) { mesh.dashed({ x: c.x, y, z: c.z }, at, LINE, BLUE); ring(mesh, at, 0.05, LINE, BLUE); }
       }
       this.wall(m, p, y);
+      if (this.moving?.corner) ring(mesh, { x: this.moving.x, y, z: this.moving.z }, 0.12, LINE, AMBER);
       const t = this.tracing;
       if (t?.type) {
         const at = t.type === 'stairs' ? C.hitHorizontal(this.ray, y, 9) : s.onWall(s.active, this.camera, this.ray.dir);

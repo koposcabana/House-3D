@@ -7,7 +7,9 @@ export const MODELS = {
 const KEY = 'room-scan-claude-key', MODEL = 'room-scan-claude-model';
 const read = k => { try { return localStorage.getItem(k); } catch { return null; } };
 const write = (k, v) => { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); return true; } catch { return false; } };
-export const saved = { get key() { return read(KEY) || ''; }, set key(v) { write(KEY, v.trim()); }, get model() { return MODELS[read(MODEL)] ? read(MODEL) : 'claude-opus-5-6'; }, set model(v) { write(MODEL, v); } };
+const SQUARE = 'room-scan-square';
+export const saved = { get key() { return read(KEY) || ''; }, set key(v) { write(KEY, v.trim()); }, get model() { return MODELS[read(MODEL)] ? read(MODEL) : 'claude-opus-5-6'; }, set model(v) { write(MODEL, v); },
+  get square() { return read(SQUARE) === 'on'; }, set square(v) { write(SQUARE, v ? 'on' : ''); } };
 
 const object = properties => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false });
 const maybe = (schema, description) => ({ anyOf: [schema, { type: 'null' }], description });
@@ -96,7 +98,7 @@ export class Claude {
   /** Switches to another key. */
   use(key) { this.key = key; this.client = null; }
   /** The library is only downloaded when this mode is used. */
-  load() { return this.loading ||= import('./claude/anthropic.js?v=13').catch(e => { this.loading = null; throw e; }); }
+  load() { return this.loading ||= import('./claude/anthropic.js?v=14').catch(e => { this.loading = null; throw e; }); }
   async describe(picture, signal) {
     const sdk = await this.load().catch(() => { throw new AskError('Claude’s connection code did not load. Check the connection, then send the picture again.', 'resend'); });
     this.client ||= new sdk.default({ apiKey: this.key, dangerouslyAllowBrowser: true, timeout: 90000, maxRetries: 2 });

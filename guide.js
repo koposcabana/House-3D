@@ -1,4 +1,4 @@
-import { feet, ceilingProblem } from './core.js?v=13';
+import { feet, ceilingProblem } from './core.js?v=14';
 
 const STEPS = ['Find the floor', 'First corner', 'Ceiling height', 'Other corners', 'Check the walls', 'Real size'];
 const at = (step, text, main, alts = []) => ({ step, title: `Step ${step} of ${STEPS.length}: ${STEPS[step - 1]}`, text, main, alts });
@@ -52,7 +52,7 @@ function current(s) {
   const spotted = s.found === 'held' ? 'Corner found. Hold still, or tap Next.' : s.found === 'tap' ? 'Locked onto the corner. Tap Next to accept it.' : s.found === 'near' ? 'I see a corner. Move the cross onto the green ring.' : null;
   if (s.moving) {
     const p = s.moving.pivot;
-    return { title: 'Lining up the outline', text: `Drag to slide it. Twist two fingers to turn it${p === null ? '' : `, around corner ${p + 1}`}.`, main: null, alts: [] };
+    return { title: 'Lining up the outline', text: s.moving.arc ? `Slide up or down until the lines sit on the real walls.${p === null ? '' : ` It turns around corner ${p + 1}.`}` : `Drag to slide it. Twist two fingers to turn it${p === null ? '' : `, around corner ${p + 1}`}.`, main: null, alts: [] };
   }
   const many = s.chosen ? 1 : s.choices?.length || 0, which = s.chosen ? `Number ${s.chosen} is chosen. Tap Next to accept it, or tap another number.`
     : many > 1 ? `I see ${many} corners. Number ${s.best} looks best. Tap Next to accept it, or tap another number.` : 'There is another corner right here. Tap Next to mark it too.';
@@ -93,7 +93,7 @@ function current(s) {
         null, [button('enough', 'Skip this part')]);
     }
     if (w.looksTooClose()) return at(5, `${name}: I can see past this outline. Is it a wide opening?`, button('confirmWall', 'Yes, it is an opening'), [button('fixWall', 'No, fix the corners')]);
-    return at(5, `${name}, the blue one: do the lines sit on its edges? If they are off, drag or twist to line them up.`, button('confirmWall', 'Yes, they match'), [button('fixWall', 'No, fix the corners')]);
+    return at(5, `${name}, the blue one: do the lines sit on its edges? If they are off, drag to line them up, or hold the round turn button and slide. The 90° button squares it up.`, button('confirmWall', 'Yes, they match'), [button('fixWall', 'No, fix the corners')]);
   }
 
   if (s.measuring) {

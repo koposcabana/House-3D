@@ -174,6 +174,35 @@ export class Wall {
   }
 }
 
+/**
+ * Makes every wall that is nearly parallel or at a right angle to the others exactly so, moving the corners as little
+ * as it can. Returns { corners, moved (the farthest any corner went), odd (walls left as they were) }. When a corner
+ * would have to move more than most, the room is not close enough to square and stays as marked.
+ */
+export function squareUp(corners, closed, { within = 10, most = 0.3 } = {}) {
+  const n = corners.length, walls = [];
+  for (let i = 0; i < (closed ? n : n - 1); i++) {
+    const [a, b] = [corners[i], corners[(i + 1) % n]];
+    walls.push({ i, j: (i + 1) % n, angle: Math.atan2(b[1] - a[1], b[0] - a[0]), length: Math.hypot(b[0] - a[0], b[1] - a[1]) });
+  }
+  const quarter = Math.PI / 2, off = (a, b) => (a - b) - quarter * Math.round((a - b) / quarter), near = t => walls.filter(w => Math.abs(off(w.angle, t)) < within * Math.PI / 180), total = l => l.reduce((s, w) => s + w.length, 0);
+  // The main direction is the one that most of the wall length agrees with.
+  let turn = 0, best = -1;
+  for (const w of walls) { const t = total(near(w.angle)); if (t > best) { best = t; turn = w.angle; } }
+  const agree = near(turn);
+  if (agree.length < 2) return { corners, moved: 0, odd: walls.length };
+  turn += agree.reduce((s, w) => s + off(w.angle, turn) * w.length, 0) / total(agree);
+  const c = Math.cos(turn), s = Math.sin(turn), local = corners.map(([x, z]) => [c * x + s * z, c * z - s * x]), straight = near(turn);
+  // Corners along one straight wall share one coordinate: the average of where they were marked.
+  for (const axis of [0, 1]) {
+    const group = corners.map((_, i) => i);
+    for (const w of straight) if (Math.abs(Math.round((w.angle - turn) / quarter)) % 2 !== axis) { const [p, q] = [group[w.i], group[w.j]]; group.forEach((g, i) => { if (g === q) group[i] = p; }); }
+    for (const g of new Set(group)) { const mine = local.filter((_, i) => group[i] === g), mean = mine.reduce((t, p) => t + p[axis], 0) / mine.length; for (const p of mine) p[axis] = mean; }
+  }
+  const square = local.map(([u, v]) => [c * u - s * v, s * u + c * v]), moved = Math.max(...square.map((p, i) => Math.hypot(p[0] - corners[i][0], p[1] - corners[i][1])));
+  return moved > most ? { corners, moved: 0, odd: walls.length, far: moved } : { corners: square, moved, odd: walls.length - straight.length };
+}
+
 /** One room: floor corners in order, a flat floor and a flat ceiling. Stored in tracking meters. */
 export class Room {
   constructor() {

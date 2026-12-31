@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { serve, launch, open as openPage, settle, aim, claude } from './page.mjs';
 const shots = process.argv[2], { url, server } = await serve({ 'ai/ort.wasm.min.mjs': 'test/fake-ort.js' }), browser = await launch(), open = (options, more) => openPage(browser, url, options, more);
 const step = page => page.textContent('#step');
+const near2 = (a, b) => assert.ok(Math.hypot(a[0] - b[0], a[1] - b[1]) < 0.01, `${a} should be ${b}`);
 const shot = (page, n) => shots && page.screenshot({ path: `${shots}/${n}.png` });
 
 const page = await open({ camera: 'upright' }, { before: p => p.check('[name=mode][value=manual]') }), { S, W, D, FLOOR, CEIL } = await page.evaluate(() => fake);
@@ -109,6 +110,17 @@ for (let i = 1; (p = await plan()).kind !== 'done'; i++) {
 }
 console.log('pictures after the trace:', (await plan()).photos);
 assert.match(await step(page), /1 door/); assert.match(await step(page), /1 window/);
+// Turning here keeps the traced walls and turns the view of them, around the corner in the cross.
+const V0 = { x: W, y: FLOOR, z: D }, sees = () => page.evaluate(() => ({ c: scanNow.camera, d: scanNow.ray.dir, corners: JSON.stringify(scanNow.survey.active.corners) }));
+await aim(page, V0, { x: W / 2, y: 0, z: D / 2 });
+const was = await sees(), box = await page.locator('#turn').boundingBox();
+await page.mouse.move(box.x + 28, box.y + 28); await page.mouse.down(); await page.mouse.move(box.x + 28, box.y + 128, { steps: 8 }); await settle(page);
+assert.match(await step(page), /ringed corner/); await shot(page, '6-turn');
+await page.mouse.up(); await settle(page);
+const now = await sees(), spin = v => Math.atan2(v[1], v[0]) * 180 / Math.PI, arm = s => [s.c.x - W, s.c.z - D], gone = spin(arm(was)) - spin(arm(now));
+assert.ok(gone > 10 && gone < 15, `turned ${gone}`); assert.equal(now.corners, was.corners);
+const k = (now.c.y - FLOOR) / -now.d.y; near2([now.c.x + k * now.d.x, now.c.z + k * now.d.z], [W, D]);
+await page.click('#back:has-text("Undo move")'); await settle(page); near2(arm(await sees()), arm(was));
 // Marking by hand: a wide opening on wall 3, undone once, and stairs.
 const V = (x, y, z) => ({ x, y, z }), eye = V(W / 2, 0, D / 2);
 await press('trace'); await shot(page, '6-kinds'); await press('trace:wide opening');

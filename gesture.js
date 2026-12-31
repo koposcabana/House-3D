@@ -1,6 +1,37 @@
 // Turns touches on the camera view into moves for the outline. Positions are in screen pixels.
 const SLOP = 12, TURN = 5 * Math.PI / 180;
 
+/** Degrees to turn for a slide of so many pixels: fine near the start, faster further out. */
+export function arcTurn(pixels) {
+  const d = Math.max(0, Math.abs(pixels) - 4);
+  return Math.sign(pixels) * (0.06 * d + 0.0007 * d * d) || 0;
+}
+
+/**
+ * The turn button. Holding it opens an arc, and sliding up or down turns the room counterclockwise or clockwise as
+ * seen from above. on has start(), turn(radians), show(offset, degrees), end() and tap().
+ */
+export class Arc {
+  constructor(on) { this.on = on; this.id = null; }
+  down(id, y) {
+    if (this.id !== null) return;
+    this.id = id; this.y = y; this.degrees = 0; this.active = false;
+    this.on.show(0, 0);
+  }
+  move(id, y) {
+    if (id !== this.id) return;
+    const degrees = arcTurn(y - this.y);
+    if (degrees && !this.active) { this.active = true; this.on.start(); }
+    if (this.active && degrees !== this.degrees) { this.on.turn((degrees - this.degrees) * Math.PI / 180); this.degrees = degrees; }
+    this.on.show(y - this.y, degrees);
+  }
+  up(id) {
+    if (id !== this.id) return;
+    this.id = null;
+    if (this.active) this.on.end(); else this.on.tap();
+  }
+}
+
 /**
  * One finger drags and two fingers turn. A small movement does nothing, so a tap stays a tap.
  * on has start(), drag(from, to), turn(angle), end() and tap(point).

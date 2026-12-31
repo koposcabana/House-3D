@@ -5,7 +5,7 @@ export function install(options = {}) {
   const S = 0.96, W = 4 * S, D = 3 * S, FLOOR = -1.4 * S, CEIL = 1.1 * S;
   const state = window.fake = { eye: { x: W / 2, y: 0, z: D / 2 }, at: { x: W / 2, y: FLOOR, z: D - 0.5 }, lost: false, S, W, D, FLOOR, CEIL, sofa: true, frames: 0 };
   const inv = m => new Float32Array(new DOMMatrix([...m]).inverse().toFloat32Array());
-  window.XRRigidTransform = class { constructor(p, matrix) { this.position = p; this.matrix = matrix; if (matrix) this.inverse = { matrix: inv(matrix) }; } };
+  window.XRRigidTransform = class { constructor(p, q) { const matrix = q?.w === undefined ? q : new DOMMatrix().translate(p.x, p.y, p.z).rotateAxisAngle(0, 1, 0, 2 * Math.atan2(q.y, q.w) * 180 / Math.PI).toFloat32Array(); this.position = p; this.matrix = matrix; if (matrix) this.inverse = { matrix: inv(matrix) }; } };
   window.XRWebGLLayer = class {
     constructor(s, gl) { this.framebuffer = null; this.gl = gl; const c = gl.canvas; c.style.display = 'block'; c.width = innerWidth; c.height = innerHeight; }
     getViewport() { return { x: 0, y: 0, width: this.gl.canvas.width, height: this.gl.canvas.height }; }
@@ -24,11 +24,14 @@ export function install(options = {}) {
     }
     return best;
   };
+  // A space that can be turned: at is where its origin sits in the real room.
+  const space = at => ({ at, getOffsetReferenceSpace: t => space(at.multiply(new DOMMatrix([...t.matrix]))) });
+  const within = (s, m) => { const k = s.at.inverse().multiply(new DOMMatrix([...m])).toFloat32Array(); return new XRRigidTransform({ x: k[12], y: k[13], z: k[14] }, k); };
   const session = new (class extends EventTarget {
     enabledFeatures = ['hit-test', 'dom-overlay', 'local', ...(options.bare ? [] : ['anchors', 'depth-sensing'])];
     depthType = 'raw';
     updateRenderState() {}
-    async requestReferenceSpace(t) { return { t }; }
+    async requestReferenceSpace(t) { return space(new DOMMatrix()); }
     async requestHitTestSource() { return {}; }
     requestAnimationFrame(cb) { if (!this.over) requestAnimationFrame(t => { if (!this.over) cb(t, frame(t)); }); }
     async end() { this.over = true; this.dispatchEvent(new Event('end')); }
@@ -60,9 +63,9 @@ export function install(options = {}) {
     const dir = (x, y) => { const c = { x: (2 * x - 1 + projection[8]) / projection[0], y: (1 - 2 * y + projection[9]) / projection[5] };
       return { x: pose[0] * c.x + pose[4] * c.y - pose[8], y: pose[1] * c.x + pose[5] * c.y - pose[9], z: pose[2] * c.x + pose[6] * c.y - pose[10] }; };
     const f = {
-      getViewerPose: () => state.lost ? null : { views: [{ camera: options.camera && { eye: { ...o }, dir }, projectionMatrix: projection, transform: new XRRigidTransform({ ...o }, pose) }] },
+      getViewerPose: s => state.lost ? null : { views: [{ camera: options.camera && { eye: { ...o }, dir }, projectionMatrix: projection, transform: within(s, pose) }] },
       getHitTestResults: () => { const d = dir(0.5, 0.5), h = cast(o, d); if (!h || h.normal !== 'up') return [];
-        return [{ getPose: () => ({ transform: { matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, o.x + h.t * d.x, o.y + h.t * d.y, o.z + h.t * d.z, 1] } }) }]; },
+        return [{ getPose: s => ({ transform: within(s, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, o.x + h.t * d.x, o.y + h.t * d.y, o.z + h.t * d.z, 1]) }) }]; },
       getPose: space => ({ transform: { position: space.p } }),
     };
     if (!options.bare) {

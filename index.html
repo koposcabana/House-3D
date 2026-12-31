@@ -36,6 +36,17 @@ th, td { text-align: left; padding: 8px 4px; border-bottom: 1px solid var(--line
 #tags .faded, #picks .faded { background: #56616c; color: #dfe5ea; }
 #tags .faded { opacity: .7; }
 #controls, #overlay > div:nth-child(4) { position: relative; pointer-events: none; }
+#turn { position: absolute; right: 12px; top: 34%; width: 56px; height: 56px; padding: 12px; border-radius: 50%; background: var(--panel); touch-action: none; user-select: none; -webkit-touch-callout: none; }
+#square { position: absolute; right: 12px; top: calc(34% - 66px); width: 56px; height: 56px; padding: 0; border-radius: 50%; background: var(--panel); font-weight: 700; }
+#square[aria-pressed=true] { background: #40e673; color: #11161c; }
+.turning #square { visibility: hidden; }
+#turn svg { display: block; pointer-events: none; }
+#arc { position: absolute; right: 40px; top: calc(34% + 28px); width: 1px; height: 1px; overflow: visible; opacity: 0; transform: scale(.3); transition: transform .15s ease-out, opacity .15s; pointer-events: none; }
+#arc text { fill: #fff; font-weight: 700; text-anchor: middle; paint-order: stroke; stroke: #11161c; stroke-width: 5px; }
+.turning #arc { opacity: 1; transform: none; }
+.turning #turn { background: var(--blue); }
+.turning #controls { visibility: hidden; }
+.turning #pad { pointer-events: none; }
 #picks { display: flex; gap: 8px; margin-bottom: 8px; }
 #picks button { flex: 1; min-height: 60px; background: #40e673; color: #11161c; font-size: 24px; font-weight: 700; }
 #picks .faded { min-height: 44px; font-size: 18px; opacity: .75; }
@@ -123,6 +134,15 @@ summary { padding: 14px 0; font-weight: 600; }
     <div id="prompt"><div id="title"></div><div id="step" aria-live="polite">Starting the camera.</div></div>
     <div id="toast" role="status" hidden></div>
   </div>
+  <button id="square" aria-label="Right angles" aria-pressed="false" hidden>90°</button>
+  <button id="turn" aria-label="Turn the room: hold, then slide up or down" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.6-5.9M20 3v4.5h-4.5"/></svg></button>
+  <svg id="arc" aria-hidden="true">
+    <path d="M-75 -130A150 150 0 0 0 -75 130" fill="none" stroke="#11161c" stroke-opacity=".7" stroke-width="16" stroke-linecap="round"/>
+    <path d="M-75 -130A150 150 0 0 0 -75 130" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-dasharray="1 13"/>
+    <text x="-62" y="-146" font-size="17">Counterclockwise</text>
+    <text x="-62" y="162" font-size="17">Clockwise</text>
+    <g id="knob" transform="translate(-150 0)"><circle r="17" fill="#2f7df6" stroke="#fff" stroke-width="3"/><text id="degrees" x="-50" y="8" font-size="24">0°</text></g>
+  </svg>
   <div id="controls">
     <canvas class="model" id="live" role="button" tabindex="0" aria-label="Open the wireframe full screen"></canvas>
     <div id="picks" hidden></div>
@@ -149,6 +169,6 @@ summary { padding: 14px 0; font-weight: 600; }
   </form>
 </div>
 <canvas id="gl"></canvas>
-<script type="module" src="app.js?v=13"></script>
+<script type="module" src="app.js?v=14"></script>
 </body>
 </html>

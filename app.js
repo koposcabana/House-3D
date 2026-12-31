@@ -1,13 +1,13 @@
-import * as C from './core.js?v=13';
-import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=13';
-import { drawModel } from './model.js?v=13';
-import { Painter, ring, nameWall } from './draw.js?v=13';
-import { PhotoScan } from './photo.js?v=13';
-import { Survey } from './survey.js?v=13';
-import { Claude, MODELS, saved } from './ask.js?v=13';
-import { Eye } from './eye.js?v=13';
-import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=13';
-import { Gesture } from './gesture.js?v=13';
+import * as C from './core.js?v=14';
+import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=14';
+import { drawModel } from './model.js?v=14';
+import { Painter, ring, nameWall } from './draw.js?v=14';
+import { PhotoScan } from './photo.js?v=14';
+import { Survey } from './survey.js?v=14';
+import { Claude, MODELS, saved } from './ask.js?v=14';
+import { Eye } from './eye.js?v=14';
+import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=14';
+import { Gesture, Arc } from './gesture.js?v=14';
 
 const $ = id => document.getElementById(id);
 const GREEN = [0.25, 0.9, 0.45, 1], AMBER = [1, 0.75, 0.2, 1], WHITE = [1, 1, 1, 0.95], FAINT = [1, 1, 1, 0.45], BLUE = [0.35, 0.7, 1, 1];
@@ -18,7 +18,7 @@ const REACH = { auto: 7, assist: 12, manual: 0 };
 // Corners this close to the cross are offered as choices when there are several.
 const PICK = { auto: 10, assist: 14, manual: 0 };
 const HOLD = 1500; // Milliseconds the cross must rest on a found corner before it is marked.
-const VERSION = 'web-0.7';
+const VERSION = 'web-0.8';
 const LINE = 0.0035, SAVED = 'room-scan-last';
 
 let supported = null, scan = null, result = null, toastTimer, kind = 'trace', mode = 'auto';
@@ -45,6 +45,7 @@ class Scan {
     this.camera = { x: 0, y: 0, z: 0 }; this.ray = null; this.target = null; this.snapped = false;
     this.targetCorner = -1; this.ceiling = false; this.measuring = false; this.from = null;
     this.fixing = []; this.scaleSkipped = false; this.checkSkipped = false; this.now = null;
+    this.square = saved.square;
     this.features = new Set(session.enabledFeatures || []);
     this.sights = { [FLOOR]: new Sightings(() => this.sights[CEILING].points.map(p => p.number)), [CEILING]: new Sightings(() => this.sights[FLOOR].points.map(p => p.number)) };
     this.choice = new Choices(); this.lockStep = ''; this.lockAngle = null; this.heldSince = 0; this.undone = null; this.lastLook = 0; this.marks = []; this.undos = 0;
@@ -126,12 +127,31 @@ class Scan {
     const p = this.floorAnchor && at(this.floorAnchor);
     if (p) this.room.floorY = p.y;
     if (this.moving) return;
-    this.anchors.forEach((a, i) => { const q = at(a); if (q) this.room.refineCorner(i, q.x, q.z); });
+    for (const a of this.anchors) { const q = at(a); if (q) a.at = [q.x, q.z]; }
+    this.fit();
+  }
+  /** Where the corners were marked, squared up when right angles are on. The marks are kept, so it can be turned off. */
+  fit() {
+    const marked = this.anchors.map(a => a.at), to = this.square && marked.length > 2 ? C.squareUp(marked, this.room.closed) : { corners: marked, moved: 0, odd: 0 };
+    to.corners.forEach(([x, z], i) => this.room.refineCorner(i, x, z));
+    return to;
+  }
+  /** Turns right angles on or off. */
+  toggleSquare(on) {
+    const r = this.room, before = r.corners.map(c => [...c]);
+    this.square = on; this.beforeMove = null;
+    const { moved, odd, far } = this.fit(), shift = i => Math.hypot(r.corners[i][0] - before[i][0], r.corners[i][1] - before[i][1]);
+    // A wall that shifted needs another look before it counts as confirmed.
+    r.walls.forEach((w, i) => { if (Math.max(shift(i), shift((i + 1) % before.length)) > 0.03) w.confirmed = false; });
+    if (!on) return 'Right angles are off. The corners are back where you marked them.';
+    if (r.corners.length < 3) return 'Right angles are on. Walls will snap as you mark the next corners.';
+    if (far) return `Right angles are on, but a corner would have to move ${C.feet(far * r.scale)}, so nothing changed.`;
+    return `Right angles are on. No corner moved more than ${(moved * r.scale * 39.37).toFixed(1)} inches.${odd ? ` ${odd} wall${odd > 1 ? 's' : ''} not close to a right angle stayed the same.` : ''}`;
   }
 
   /** Pins a point to the real room, so it stays put as tracking improves. Without anchor support it stays as marked. */
   pin(f, x, y, z) {
-    const slot = { anchor: null, gone: false };
+    const slot = { anchor: null, gone: false, at: [x, z] };
     if (f.createAnchor) {
       f.createAnchor(new XRRigidTransform({ x, y, z }), this.space).then(a => { if (slot.gone) a.delete(); else slot.anchor = a; }, () => {});
     }
@@ -296,10 +316,10 @@ class Scan {
     return best;
   }
 
-  startMove() {
+  startMove(arc = false) {
     if (!this.room.corners.length || !this.ray) return;
-    this.moving = { pivot: this.pivot(), slid: [0, 0], angle: 0 };
-    this.beforeMove = { corners: this.room.corners.map(c => [...c]), height: this.room.height, scale: this.room.scale };
+    this.moving = { arc, pivot: this.pivot(), slid: [0, 0], angle: 0 };
+    this.beforeMove = { marked: this.anchors.map(a => [...a.at]), height: this.room.height, scale: this.room.scale };
     this.heldSince = 0;
   }
 
@@ -315,12 +335,12 @@ class Scan {
       } else if (k.from) {
         const [dx, dz] = this.slide(view, k.from, k.to);
         m.slid[0] += dx; m.slid[1] += dz;
-        r.realign({ dx, dz });
+        this.realign({ dx, dz });
       } else {
         // Seen from below, as on a ceiling, a clockwise twist turns the room the other way.
-        const angle = this.ray.dir.y > 0.15 ? -k.angle : k.angle, [x, z] = m.pivot === null ? [this.camera.x, this.camera.z] : r.corners[m.pivot];
+        const angle = this.ray.dir.y > 0.15 && !k.above ? -k.angle : k.angle, [x, z] = m.pivot === null ? [this.camera.x, this.camera.z] : r.corners[m.pivot];
         m.angle += angle;
-        r.realign({ x, z, angle });
+        this.realign({ x, z, angle });
       }
     }
   }
@@ -337,9 +357,18 @@ class Scan {
     return [(rays[1].dir.x - rays[0].dir.x) * far, (rays[1].dir.z - rays[0].dir.z) * far];
   }
 
+  /** Moves the outline and the marks behind it together. */
+  realign(move) {
+    this.room.realign(move);
+    const marks = new C.Room();
+    marks.corners = this.anchors.map(a => a.at); marks.realign(move);
+    this.anchors.forEach((a, i) => { a.at = marks.corners[i]; });
+  }
   pinAll(f) {
+    const marked = this.anchors.map(a => a.at);
     this.anchors.forEach(a => this.drop(a));
-    this.anchors = this.room.corners.map(([x, z]) => this.pin(f, x, this.room.floorY, z));
+    this.anchors = marked.map(([x, z]) => this.pin(f, x, this.room.floorY, z));
+    this.fit();
   }
 
   /** Marks a found corner once the cross has rested on it, so there is no need to tap. */
@@ -461,7 +490,8 @@ class Scan {
   back(f) {
     const r = this.room;
     if (this.beforeMove) {
-      Object.assign(r, this.beforeMove);
+      const { marked, ...rest } = this.beforeMove;
+      Object.assign(r, rest); this.anchors.forEach((a, i) => { a.at = marked[i]; });
       this.beforeMove = null; this.moving = null; this.realigned.pop();
       this.pinAll(f);
       return;
@@ -492,7 +522,7 @@ class Scan {
   result() {
     return this.room.toResult({ version: VERSION, date: new Date().toISOString(), depth: this.depthReads ? this.session.depthType || 'unspecified' : 'none',
       anchors: this.anchors.some(a => a.anchor), planes: this.features.has('plane-detection'),
-      ai: { status: eye.blind ? 'no camera access' : eye.status, looks: eye.looks, ms: Math.round(eye.ms), flipped: eye.flip, backs: this.undos, marks: this.marks }, realigned: this.realigned });
+      ai: { status: eye.blind ? 'no camera access' : eye.status, looks: eye.looks, ms: Math.round(eye.ms), flipped: eye.flip, backs: this.undos, marks: this.marks }, realigned: this.realigned, rightAngles: this.square });
   }
 
   draw(m, aspect) {
@@ -585,6 +615,8 @@ class Scan {
     }
     $('back').textContent = this.beforeMove ? 'Undo move' : 'Back';
     $('back').disabled = !r.corners.length;
+    $('turn').hidden = $('square').hidden = !!problem || r.corners.length < 2;
+    $('square').setAttribute('aria-pressed', this.square);
     showMap({ corners: r.corners, active: p.wall ?? -1, height: r.heightOrDefault, heading: this.ray ? Math.atan2(this.ray.dir.x, -this.ray.dir.z) : 0, you: [this.camera.x, this.camera.z],
       walls: r.walls.map((k, i) => ({ state: k.confirmed ? 2 : k.ready() ? 1 : 0, label: C.feet(r.length(i)), name: `Wall ${i + 1}` })) });
   }
@@ -703,9 +735,9 @@ function showHouse(r, cell) {
 }
 
 /** Takes down everything that is placed over the camera view, and closes the full-screen wireframe. */
-function clearMarks() { $('picks').hidden = true; $('tags').replaceChildren(); $('wallTag').hidden = true; closeMap(); }
+function clearMarks() { $('picks').hidden = true; $('tags').replaceChildren(); $('wallTag').hidden = true; $('turn').hidden = $('square').hidden = true; closeMap(); }
 const photoTools = () => ({ eye, claude: new Claude(saved.key, saved.model), toast, save, version: VERSION, map: showMap, wallTag: $('wallTag'), askKey,
-  show: (p, canUndo = false) => { showPrompt(p); $('back').textContent = 'Back'; $('back').disabled = !canUndo; } });
+  show: (p, canUndo = false, { turn = false, moved = false } = {}) => { showPrompt(p); $('back').textContent = moved ? 'Undo move' : 'Back'; $('back').disabled = !canUndo; $('turn').hidden = !turn; } });
 
 /** Carries a finished trace over to Photo mode in the same AR session, so both share one set of positions. */
 function addDetails(from) {
@@ -795,6 +827,24 @@ $('pad').addEventListener('pointerdown', e => gesture.down(e.pointerId, e.client
 $('pad').addEventListener('pointermove', e => gesture.move(e.pointerId, e.clientX, e.clientY));
 $('pad').addEventListener('pointerup', e => gesture.up(e.pointerId));
 $('pad').addEventListener('pointercancel', e => gesture.up(e.pointerId, true));
+// The turn button sits at the right edge. Its arc opens to the left, so the finger never covers the marker.
+const arc = new Arc({
+  start: () => (scan?.startTurn ? scan.startTurn() : scan?.startMove?.(true)),
+  turn: angle => scan?.moves?.push({ angle, above: true }),
+  show: (offset, degrees) => {
+    $('overlay').classList.add('turning'); $('toast').hidden = true;
+    const y = Math.max(-130, Math.min(130, offset)), n = Math.abs(degrees);
+    $('knob').setAttribute('transform', `translate(${-Math.sqrt(150 * 150 - y * y)} ${y})`);
+    $('degrees').textContent = `${n.toFixed(n < 10 ? 1 : 0)}°`;
+  },
+  end: () => { $('overlay').classList.remove('turning'); scan?.moves?.push({ end: true }); },
+  tap: () => { $('overlay').classList.remove('turning'); toast('Hold this button, then slide up or down to turn the room.'); },
+});
+$('turn').addEventListener('pointerdown', e => { try { $('turn').setPointerCapture(e.pointerId); } catch { /* The finger already left. */ } arc.down(e.pointerId, e.clientY); });
+$('turn').addEventListener('pointermove', e => arc.move(e.pointerId, e.clientY));
+for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) $('turn').addEventListener(t, e => arc.up(e.pointerId));
+$('square').onclick = () => scan?.actions.push({ aim: aimNow(), run: s => { saved.square = !s.square; toast(s.toggleSquare(!s.square)); navigator.vibrate?.(30); s.publish(null); } });
+$('turn').addEventListener('contextmenu', e => e.preventDefault());
 $('back').onclick = () => { if (scan?.press) scan.press('back'); else if (scan?.ray) scan.actions.push({ aim: aimNow(), run: (s, f) => { s.back(f); s.updateTarget(); s.publish(null); } }); };
 function setMode(m) {
   mode = MODES[m] ? m : 'auto';
