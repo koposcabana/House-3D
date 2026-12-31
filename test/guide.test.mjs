@@ -4,7 +4,7 @@ import { Room } from '../core.js';
 import { prompt, turnTo, wallsToMeasure, currentWall } from '../guide.js';
 
 const v = (x, y, z) => ({ x, y, z });
-const state = (room, more = {}) => ({ room, camera: v(2, 0, 1.5), dir: v(0, 0, -1), target: v(1, -1.4, 1), targetCorner: -1, ceiling: false,
+const state = (room, more = {}) => ({ room, camera: v(2, 0, 1.5), dir: v(0, 0, -1), target: v(1, -1.4, 1), targetCorner: -1, ceiling: false, ceilingNow: null,
   measuring: false, from: null, fixing: [], slowFloor: false, scaleSkipped: false, checkSkipped: false, ...more });
 function room(n = 4, close = true) {
   const r = new Room();
@@ -21,7 +21,8 @@ test('steps come in order, each with at most one main button', () => {
   assert.equal(now().main, null);
   assert.equal(now({ slowFloor: true }).alts[0].action, 'useFloor');
   r.floorY = -1.4; assert.equal(now().main.action, 'addCorner');
-  r.addCorner(0, 0); assert.equal(now().main.action, 'setHeight');
+  r.addCorner(0, 0); assert.equal(now({ ceilingNow: { height: 1.4, side: 0, distance: 2 } }).main.enabled, false);
+  assert.match(now({ ceilingNow: { height: 2.5, side: 0, distance: 2 } }).main.label, /8' 2.5"/);
   r.setHeight(2.5); assert.equal(now().main.label, 'Mark corner 2');
   r.addCorner(4, 0); r.addCorner(4, 3); assert.equal(now({ targetCorner: 0 }).main.action, 'close');
   r.close(); assert.equal(now().step, 5);

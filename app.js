@@ -1,6 +1,6 @@
-import * as C from './core.js?v=3';
-import { prompt, currentWall, wallsToMeasure } from './guide.js?v=3';
-import { drawModel } from './model.js?v=3';
+import * as C from './core.js?v=4';
+import { prompt, currentWall, wallsToMeasure } from './guide.js?v=4';
+import { drawModel } from './model.js?v=4';
 
 const $ = id => document.getElementById(id);
 const GREEN = [0.25, 0.9, 0.45, 1], AMBER = [1, 0.75, 0.2, 1], WHITE = [1, 1, 1, 0.95], FAINT = [1, 1, 1, 0.45], BLUE = [0.35, 0.7, 1, 1];
@@ -100,7 +100,8 @@ class Scan {
     this.hit = { x: matrix[12], y: matrix[13], z: matrix[14] };
     // Fixed once a corner exists, so a step or a lower room cannot shift this one.
     if (this.room.corners.length || this.floorChosen) return;
-    if (matrix[5] > 0.95 && this.hit.y < this.camera.y - 0.6) this.floor.add(this.hit.y);
+    // Beds, sofas and tables are usually less than a meter below a phone held at chest height.
+    if (matrix[5] > 0.95 && this.hit.y < this.camera.y - 1) this.floor.add(this.hit.y);
     const y = this.floor.get();
     if (!Number.isNaN(y)) this.room.floorY = y;
   }
@@ -159,11 +160,11 @@ class Scan {
     return null;
   }
 
+  ceilingReading() { const r = this.room, [x, z] = r.corners[0]; return C.heightAtVertical(this.ray, x, z, r.floorY); }
   setHeight() {
-    const r = this.room, [x, z] = r.corners[0], h = C.heightAtVertical(this.ray, x, z, 0.4) - r.floorY;
-    if (!(h > 1.8 && h < 6)) return 'That is not above the corner. Go straight up from it to the ceiling.';
-    r.setHeight(h);
-    return null;
+    const h = this.ceilingReading(), problem = C.ceilingProblem(h);
+    if (!problem) this.room.setHeight(h.height);
+    return problem;
   }
 
   close() { const e = this.room.close(); if (!e) this.ceiling = false; return e; }
@@ -257,7 +258,13 @@ class Scan {
       if (!r.closed) for (const [x, z] of this.suggestions) this.ring({ x, y, z }, 0.08, FAINT);
       r.corners.forEach(([x, z], i) => this.ring({ x, y, z }, 0.05, i === this.fixing[0] ? BLUE : WHITE));
     }
-    const t = this.target, pointing = !r.closed || this.measuring || this.fixing.length;
+    if (r.corners.length === 1 && !r.heightKnown) {
+      // A line to follow straight up from corner 1, with a mark at the height being read.
+      const [x, z] = r.corners[0], h = this.ceilingReading();
+      mesh.dashed({ x, y, z }, { x, y: y + 4, z }, LINE * 1.5, BLUE);
+      if (h && h.height > 0.3 && h.height < 6) this.ring({ x, y: y + h.height, z }, 0.12, C.ceilingProblem(h) ? AMBER : GREEN);
+    }
+    const t = this.target, pointing = (!r.closed && (r.heightKnown || !r.corners.length)) || this.measuring || this.fixing.length;
     if (t && pointing) {
       this.ring(t, this.snapped ? 0.1 : 0.04, this.snapped ? GREEN : BLUE);
       const last = r.corners.at(-1);
@@ -286,7 +293,7 @@ class Scan {
   /** Puts the one current instruction and its buttons on screen. */
   publish(problem) {
     const r = this.room, p = this.now = problem ? { title: '', text: problem, main: null, alts: [] }
-      : prompt({ ...this, dir: this.ray.dir, slowFloor: performance.now() - this.started > 10000 });
+      : prompt({ ...this, ceilingNow: r.corners.length && !r.heightKnown ? this.ceilingReading() : null, dir: this.ray.dir, slowFloor: performance.now() - this.started > 10000 });
     $('title').textContent = p.title;
     if ($('step').textContent !== p.text) $('step').textContent = p.text;
     const set = (el, b) => { el.textContent = b.label; el.dataset.action = b.action; el.disabled = !b.enabled; };

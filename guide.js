@@ -1,4 +1,4 @@
-import { feet } from './core.js?v=3';
+import { feet, ceilingProblem } from './core.js?v=4';
 
 const STEPS = ['Find the floor', 'First corner', 'Ceiling height', 'Other corners', 'Check the walls', 'Real size'];
 const at = (step, text, main, alts = []) => ({ step, title: `Step ${step} of ${STEPS.length}: ${STEPS[step - 1]}`, text, main, alts });
@@ -23,7 +23,7 @@ export function wallsToMeasure(room) {
 
 /**
  * The single thing to do now. s has room, camera, dir (where the phone faces), target, targetCorner,
- * ceiling, measuring, from, fixing (corner numbers left to redo), slowFloor, scaleSkipped, checkSkipped.
+ * ceiling, ceilingNow, measuring, from, fixing (corner numbers left to redo), slowFloor, scaleSkipped, checkSkipped.
  */
 export function prompt(s) {
   const r = s.room, n = r.corners.length, aimed = !!s.target;
@@ -31,7 +31,10 @@ export function prompt(s) {
     return at(1, 'Point the phone at the floor and move it slowly from side to side.', null, s.slowFloor ? [button('useFloor', 'Use this spot as the floor')] : []);
   }
   if (!n) return at(2, 'Stand in the middle of the room. Put the cross on any corner where two walls meet the floor.', button('addCorner', 'Mark corner 1', aimed));
-  if (!r.heightKnown) return at(3, 'Tilt straight up from that corner. Put the cross where the walls meet the ceiling.', button('setHeight', 'Set ceiling height'));
+  if (!r.heightKnown) {
+    const problem = ceilingProblem(s.ceilingNow);
+    return at(3, problem || 'Follow the blue line up. Stop where the walls meet the ceiling.', button('setHeight', problem ? 'Set ceiling height' : `Set ceiling at ${feet(s.ceilingNow.height)}`, !problem));
+  }
   if (!r.closed) {
     const alts = [button('toggleCeiling', s.ceiling ? 'Aim at the floor instead' : 'Corner hidden? Use the ceiling')], next = n + 1;
     if (n >= 3) alts.unshift(button('close', 'That was the last corner'));

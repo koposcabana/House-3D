@@ -34,8 +34,18 @@ test('corners and ceiling height from aiming', () => {
   const eye = v(2, 0, 1.5);
   for (const c of BOX) { const h = C.hitHorizontal(aim(eye, v(c[0], -1.4, c[1])), -1.4, 15); near(h.x, c[0]); near(h.z, c[1]); }
   assert.equal(C.hitHorizontal(aim(eye, v(4, 1, 3)), -1.4, 15), null);
-  near(C.heightAtVertical(aim(eye, v(4, 1.1, 3)), 4, 3, 0.3), 1.1);
-  assert.ok(Number.isNaN(C.heightAtVertical(aim(eye, v(4, 1.1, 3)), 0, 3, 0.3)));
+  const h = C.heightAtVertical(aim(eye, v(4, 1.1, 3)), 4, 3, -1.4);
+  near(h.height, 2.5); near(h.side, 0); assert.equal(C.ceilingProblem(h), null);
+  assert.equal(C.heightAtVertical(aim(eye, v(4, 1.1, 3)), 0, 0, -1.4), null);
+});
+
+test('ceiling problems say what to do', () => {
+  const eye = v(2, 0, 1.5), read = (x, y, z) => C.ceilingProblem(C.heightAtVertical(aim(eye, v(x, y, z)), 2, 0, -1.4)); // corner straight ahead, toward -z
+  assert.match(read(3, 1.1, 0), /cross left/);
+  assert.match(read(1, 1.1, 0), /cross right/);
+  assert.match(read(2, -1.2, 0), /Tilt further up/);
+  assert.match(read(2, 0.3, 0), /only 5' 7"/);
+  assert.equal(read(2.2, 1.1, 0), null);
 });
 
 test('floor is the lowest surface seen often, not a table or a stray point', () => {

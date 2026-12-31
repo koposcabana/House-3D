@@ -46,13 +46,26 @@ export function hitHorizontal(ray, y, maxDistance) {
   return v(p.x, y, p.z);
 }
 
-/** Height at which the ray passes closest to a vertical line, or NaN if it misses by more than tolerance. */
-export function heightAtVertical(ray, x, z, tolerance) {
+/**
+ * Height above y where the ray passes closest to the vertical line at (x, z), plus how far to the side it
+ * passes (positive is right of the line). Null when the line is behind the phone.
+ */
+export function heightAtVertical(ray, x, z, y) {
   const o = ray.origin, d = unit(ray.dir), h2 = d.x * d.x + d.z * d.z;
-  if (h2 < 1e-4) return NaN;
   const t = ((x - o.x) * d.x + (z - o.z) * d.z) / h2;
-  if (t <= 0) return NaN;
-  return Math.hypot(o.x + t * d.x - x, o.z + t * d.z - z) > tolerance ? NaN : o.y + t * d.y;
+  if (h2 < 1e-4 || t <= 0) return null;
+  const n = Math.sqrt(h2), px = o.x + t * d.x - x, pz = o.z + t * d.z - z;
+  return { height: o.y + t * d.y - y, side: (-px * d.z + pz * d.x) / n, distance: Math.hypot(x - o.x, z - o.z) };
+}
+
+/** Why a ceiling reading cannot be right, or null when it can. */
+export function ceilingProblem(h) {
+  if (!h) return 'Corner 1 is behind you. Turn around to face it.';
+  if (Math.abs(h.side) > Math.max(0.4, h.distance * 0.2)) return `Move the cross ${h.side > 0 ? 'left' : 'right'}, onto the blue line above corner 1.`;
+  if (h.height < 1.2) return 'Tilt further up, to where the walls meet the ceiling.';
+  if (h.height < 1.9) return `That makes the ceiling only ${feet(h.height)} high. If the cross is on the ceiling, tap Back and mark corner 1 again.`;
+  if (h.height > 6) return `That makes the ceiling ${feet(h.height)} high. If the cross is on the ceiling, tap Back and mark corner 1 again.`;
+  return null;
 }
 
 /** Points where detected walls [ax, az, bx, bz] would meet if each were extended by at most reach meters. */

@@ -42,9 +42,9 @@ const tap = async () => { await page.click('#main'); await settle(page); };
 await aim(page, at(floor[0]));
 assert.equal(await main(), 'Mark corner 1');
 await tap();
-assert.match(await step(page), /^Tilt straight up/);
-await tap(); // still aimed at the floor
-assert.match(await page.textContent('#toast'), /not above the corner/);
+assert.match(await step(page), /^Tilt further up/);
+assert.ok(await page.isDisabled('#main'));
+await aim(page, at(floor[0], CEIL - 0.1)); await shot(page, '0-ceiling');
 await aim(page, at(floor[0], CEIL)); await tap();
 for (const i of [1, 2]) { await aim(page, at(floor[i])); assert.equal(await main(), `Mark corner ${i + 1}`); if (i === 2) await shot(page, '1-corner'); await tap(); }
 // Back removes only the last corner, and the hidden-corner option marks it from the ceiling.
