@@ -2,13 +2,17 @@
 
 Builds an empty 3D outline of a room, live, in Chrome on an Android phone that supports AR.
 
-The site is static: `index.html`, `app.js`, `guide.js`, `core.js` and `model.js`. There is no build step and no server code. Host those five files anywhere that serves https, which browsers require for AR. If the page sits inside a frame, that frame needs `allow="xr-spatial-tracking"`.
+The site is static, with no build step and no server code. Host `index.html`, the `.js` files beside it and the `ai` folder anywhere that serves https, which browsers require for AR. If the page sits inside a frame, that frame needs `allow="xr-spatial-tracking"`.
 
 After changing a script, raise the `?v=` number on every import so phones do not mix old and new files.
+
+## Corner detection
+
+`eye.js` takes a small picture from the AR camera about twice a second and passes it to `worker.js`. That runs a vision model on the phone, which labels wall, floor and ceiling, and `corner.js` finds where their edges meet. Pictures never leave the phone. The first visit downloads about 39 MB. If the model or the camera picture is not available, the scan still works by aiming and tapping. Sources and licenses are in `ai/README.md`.
 
 Scans stay in the phone's browser unless the user shares them.
 
 ## Tests
 
 - `node --test test/*.test.mjs` checks the room geometry.
-- `node test/e2e.mjs` walks a simulated room through the real page. It needs Playwright; edit the path at the top of the file to match your install.
+- `node test/e2e.mjs` walks a simulated room through the real page, and `node test/e2e-ai.mjs` scans it by aiming only, with corner detection on. Both need Playwright; edit the path at the top of `test/page.mjs` to match your install.

@@ -33,8 +33,13 @@ th, td { text-align: left; padding: 8px 4px; border-bottom: 1px solid var(--line
 #step { font-size: 18px; line-height: 1.3; }
 #title { font-size: 14px; color: var(--soft); }
 #alts button { width: 100%; margin-top: 8px; }
-.pair { grid-template-columns: 1fr 1fr; }
-.pair button { background: rgba(48, 59, 70, .7); min-height: 44px; }
+fieldset { border: 0; padding: 0; margin: 20px 0; }
+legend { padding: 0; font-weight: 600; }
+label:has([name=mode]) { display: flex; gap: 12px; align-items: center; margin-top: 8px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; color: var(--soft); line-height: 1.35; }
+label:has(:checked) { border-color: var(--blue); }
+label b { display: block; color: var(--ink); }
+input[type=radio] { min-height: 0; width: 20px; height: 20px; flex: none; accent-color: var(--blue); }
+.small button { background: rgba(48, 59, 70, .7); min-height: 44px; }
 #toast { margin-top: 8px; background: #fff; color: #11161c; border-radius: 12px; padding: 10px 14px; }
 #live { width: 150px; height: 150px; margin: 0 0 8px auto; }
 #dialog { position: absolute; left: 12px; right: 12px; top: 18%; background: #1a222b; border-radius: 16px; padding: 18px; }
@@ -49,6 +54,13 @@ th, td { text-align: left; padding: 8px 4px; border-bottom: 1px solid var(--line
   <p>Walk around one room and build an empty 3D outline of it, live. Nothing is recorded or uploaded.</p>
   <button class="main" id="start" disabled>Checking this phone</button>
   <p id="support" role="status"></p>
+  <p id="ai"></p>
+  <fieldset id="modes">
+    <legend>How to mark corners</legend>
+    <label><input type="radio" name="mode" value="auto"><span><b>Automatic</b>It finds the corner and marks it when you hold still.</span></label>
+    <label><input type="radio" name="mode" value="assist"><span><b>Assisted</b>Point near a corner. It locks on, and you tap to mark it.</span></label>
+    <label><input type="radio" name="mode" value="manual"><span><b>Manual</b>You put the cross exactly on the corner and tap.</span></label>
+  </fieldset>
   <button id="last" hidden>Open the last scan</button>
   <p>It tells you what to do one step at a time. Have a tape measure ready for the last step.</p>
 </main>
@@ -71,7 +83,7 @@ th, td { text-align: left; padding: 8px 4px; border-bottom: 1px solid var(--line
     <canvas class="model" id="live"></canvas>
     <button class="main" id="main" hidden></button>
     <div id="alts"></div>
-    <div class="row pair"><button id="back">Back</button><button id="finish">Finish early</button></div>
+    <div class="row small"><button id="back">Back</button><button id="mode"></button><button id="finish">Finish early</button></div>
   </div>
   <form id="dialog" hidden>
     <label for="real" id="realLabel"></label>
@@ -81,6 +93,6 @@ th, td { text-align: left; padding: 8px 4px; border-bottom: 1px solid var(--line
   </form>
 </div>
 <canvas id="gl"></canvas>
-<script type="module" src="app.js?v=4"></script>
+<script type="module" src="app.js?v=5"></script>
 </body>
 </html>

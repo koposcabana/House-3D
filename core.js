@@ -36,6 +36,20 @@ export function centerRay(projection, camera) {
   return { origin, dir: unit(minus(transform(camera, unproject(projection, 0.5, 0.5, 1)), origin)) };
 }
 
+/** World direction through a place in the view, given from 0 to 1 from the top left. */
+export function direction(camera, projection, sx, sy) {
+  return unit(minus(transform(camera, unproject(projection, sx, sy, 1)), v(camera[12], camera[13], camera[14])));
+}
+
+/** The point a set distance along a ray. */
+export const along = (ray, d) => plus(ray.origin, unit(ray.dir), d);
+
+/** Degrees between where a ray points and a point in the room. */
+export function angleTo(ray, p) {
+  const a = unit(ray.dir), b = unit(minus(p, ray.origin));
+  return Math.acos(Math.min(1, Math.max(-1, a.x * b.x + a.y * b.y + a.z * b.z))) * 180 / Math.PI;
+}
+
 /** Where the ray meets a level surface, or null when it points away or lands too far off. */
 export function hitHorizontal(ray, y, maxDistance) {
   const d = unit(ray.dir);

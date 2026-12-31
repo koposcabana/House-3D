@@ -29,6 +29,26 @@ export function install(options = {}) {
     requestAnimationFrame(cb) { if (!this.over) requestAnimationFrame(t => { if (!this.over) cb(t, frame(t)); }); }
     async end() { this.over = true; this.dispatchEvent(new Event('end')); }
   })();
+  if (options.camera) {
+    // The camera picture: each surface in its own shade of red, which test/fake-ort.js reads back.
+    session.enabledFeatures.push('camera-access');
+    const w = 206, h = 456, pixels = new Uint8Array(w * h * 4);
+    let texture;
+    window.XRWebGLBinding = class {
+      constructor(s, gl) { this.gl = gl; texture = gl.createTexture(); }
+      getCameraImage(camera) {
+        const gl = this.gl;
+        for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+          const hit = cast(camera.eye, camera.dir((x + 0.5) / w, (y + 0.5) / h)), row = options.camera === 'upside down' ? y : h - 1 - y;
+          pixels[(row * w + x) * 4] = hit?.normal === 'up' ? 160 : hit?.normal === 'down' ? 240 : 80;
+        }
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+        for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST);
+        return texture;
+      }
+    };
+  }
   const anchors = new Set();
   function frame() {
     state.frames++;
@@ -36,7 +56,7 @@ export function install(options = {}) {
     const dir = (x, y) => { const c = { x: (2 * x - 1 + projection[8]) / projection[0], y: (1 - 2 * y + projection[9]) / projection[5] };
       return { x: pose[0] * c.x + pose[4] * c.y - pose[8], y: pose[1] * c.x + pose[5] * c.y - pose[9], z: pose[2] * c.x + pose[6] * c.y - pose[10] }; };
     const f = {
-      getViewerPose: () => state.lost ? null : { views: [{ projectionMatrix: projection, transform: new XRRigidTransform({ ...o }, pose) }] },
+      getViewerPose: () => state.lost ? null : { views: [{ camera: options.camera && { eye: { ...o }, dir }, projectionMatrix: projection, transform: new XRRigidTransform({ ...o }, pose) }] },
       getHitTestResults: () => { const d = dir(0.5, 0.5), h = cast(o, d); if (!h || h.normal !== 'up') return [];
         return [{ getPose: () => ({ transform: { matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, o.x + h.t * d.x, o.y + h.t * d.y, o.z + h.t * d.z, 1] } }) }]; },
       getPose: space => ({ transform: { position: space.p } }),

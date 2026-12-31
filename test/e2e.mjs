@@ -1,36 +1,7 @@
 // Walks the simulated room through the real page. Run: node test/e2e.mjs [folder for screenshots]
 import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
-import { readFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
-const { chromium } = createRequire('/opt/node22/lib/node_modules/')('playwright');
-const root = new URL('../', import.meta.url), shots = process.argv[2];
-const types = { html: 'text/html', js: 'text/javascript' };
-const server = createServer(async (q, s) => {
-  const path = new URL(q.url, 'http://x').pathname.slice(1) || 'index.html';
-  try { const b = await readFile(new URL(path, root)); s.setHeader('content-type', types[path.split('.').pop()] || 'text/plain'); s.end(b); } catch { s.statusCode = 404; s.end(); }
-}).listen(0);
-const url = `http://localhost:${server.address().port}/`;
-const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-
-async function open(options) {
-  const page = await browser.newPage({ viewport: { width: 412, height: 915 } });
-  page.setDefaultTimeout(5000);
-  page.errors = [];
-  page.on('pageerror', e => page.errors.push(e.message));
-  page.on('console', m => m.type() === 'error' && page.errors.push(m.text()));
-  await page.route('**/app.js*', async r => {
-    const res = await r.fetch();
-    await r.fulfill({ response: res, body: `import { install } from './test/fake-xr.js'; install(${JSON.stringify(options)});\n${(await res.text()).replace("const ok = await", 'await 0; const ok = await')}` });
-  });
-  await page.goto(url);
-  await page.click('#start:enabled', { timeout: 5000 });
-  await page.waitForFunction(() => /corner where two walls/.test(document.getElementById('step').textContent), null, { timeout: 8000 })
-    .catch(async e => { throw new Error(`${await page.textContent('#step')} | ${await page.textContent('#support')} | ${page.errors} | ${e.message}`); });
-  return page;
-}
-const settle = (page, n = 13) => page.evaluate(k => new Promise(r => { const end = fake.frames + k; const go = () => fake.frames >= end ? r() : setTimeout(go, 5); go(); }), n);
-const aim = async (page, at, eye) => { await page.evaluate(([a, e]) => { fake.at = a; if (e) fake.eye = e; }, [at, eye]); await settle(page); };
+import { serve, launch, open as openPage, settle, aim } from './page.mjs';
+const shots = process.argv[2], { url, server } = await serve({ 'ai/ort.wasm.min.mjs': 'test/fake-ort.js' }), browser = await launch(), open = options => openPage(browser, url, options);
 const step = page => page.textContent('#step');
 const shot = (page, n) => shots && page.screenshot({ path: `${shots}/${n}.png` });
 

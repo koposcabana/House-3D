@@ -1,13 +1,24 @@
-import * as C from './core.js?v=4';
-import { prompt, currentWall, wallsToMeasure } from './guide.js?v=4';
-import { drawModel } from './model.js?v=4';
+import * as C from './core.js?v=5';
+import { prompt, currentWall, wallsToMeasure } from './guide.js?v=5';
+import { drawModel } from './model.js?v=5';
+import { Eye } from './eye.js?v=5';
+import { Lock, FLOOR, CEILING } from './corner.js?v=5';
 
 const $ = id => document.getElementById(id);
 const GREEN = [0.25, 0.9, 0.45, 1], AMBER = [1, 0.75, 0.2, 1], WHITE = [1, 1, 1, 0.95], FAINT = [1, 1, 1, 0.45], BLUE = [0.35, 0.7, 1, 1];
 const RED_FILL = [1, 0.3, 0.25, 0.22], AMBER_FILL = [1, 0.75, 0.2, 0.18], SHADOW = [0, 0, 0, 0.6];
+const MODES = { auto: 'Automatic', assist: 'Assisted', manual: 'Manual' };
+// How close the cross must be to a found corner, in degrees. Assisted is looser because a tap confirms it.
+const REACH = { auto: 7, assist: 12, manual: 0 };
+const HOLD = 1500; // Milliseconds the cross must rest on a found corner before it is marked.
 const LINE = 0.0035, SAVED = 'room-scan-last';
 
-let scan = null, result = null, toastTimer;
+let scan = null, result = null, toastTimer, mode = 'auto';
+
+const eye = new Eye((status, progress) => {
+  $('ai').textContent = status === 'ready' ? 'Corner detection is ready.' : status === 'failed' ? 'Corner detection could not load. You can still scan by aiming and tapping.'
+    : `Getting corner detection ready: ${Math.round(progress * 100)}%. This is a 39 MB download the first time.`;
+});
 
 function toast(text) {
   $('toast').textContent = text;
@@ -27,6 +38,8 @@ class Scan {
     this.targetCorner = -1; this.ceiling = false; this.measuring = false; this.from = null;
     this.fixing = []; this.scaleSkipped = false; this.checkSkipped = false; this.now = null;
     this.features = new Set(session.enabledFeatures || []);
+    this.lock = new Lock(); this.lockStep = ''; this.lockAngle = null; this.heldSince = 0; this.undone = null; this.lastLook = 0; this.marks = []; this.undos = 0;
+    eye.attach(session, gl);
     this.program = buildProgram(gl); this.buffer = gl.createBuffer();
   }
 
@@ -44,11 +57,14 @@ class Scan {
     this.session.requestAnimationFrame((t, g) => this.frame(t, g));
     this.frames++;
     const gl = this.gl, pose = f.getViewerPose(this.space);
+    eye.poll();
+    if (mode !== 'manual' && eye.blind && !this.toldBlind && this.wanted()) { this.toldBlind = true; toast('This phone is not sharing its camera picture, so corners cannot be found for you. Aim and tap instead.'); }
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.layer.framebuffer);
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
     if (!pose || pose.emulatedPosition) {
       this.ray = this.target = null;
+      this.heldSince = 0;
       this.actions.length = 0;
       if (this.frames % 6 === 0) this.publish('Lost track of the room. Move slowly, and point at edges or furniture in good light.');
       return;
@@ -67,7 +83,9 @@ class Scan {
       run(this, f);
     }
     this.ray = ray; this.camera = camera;
+    this.lookForCorner(time, view, port.width / port.height);
     this.updateTarget();
+    this.autoMark(time, f);
     if (this.frames % 5 === 0) this.room.observeView(this.camera, m, 6);
     if (time - this.lastDepth > 200) { this.lastDepth = time; this.readDepth(f, view); }
     gl.viewport(port.x, port.y, port.width, port.height);
@@ -135,6 +153,73 @@ class Scan {
     }
   }
 
+  /** The kind of corner this step needs, or null. */
+  wanted() {
+    const r = this.room;
+    if (Number.isNaN(r.floorY) || this.measuring) return null;
+    if (r.corners.length === 1 && !r.heightKnown) return CEILING;
+    return !r.closed || this.fixing.length ? this.ceiling ? CEILING : FLOOR : null;
+  }
+
+  /** Every so often, asks the on-phone model where the corner is and works out where that is in the room. */
+  lookForCorner(time, view, aspect) {
+    const r = this.room, kind = this.wanted(), step = [kind, r.corners.length, r.heightKnown, this.fixing[0]].join();
+    if (step !== this.lockStep) { this.lockStep = step; this.lock.clear(); this.heldSince = 0; }
+    if (!kind || mode === 'manual' || !eye.idle || time - this.lastLook < 300) return;
+    this.lastLook = time;
+    // The answer comes back later, so it is worked out from where the phone was when the picture was taken.
+    const matrix = view.transform.matrix.slice(), projection = view.projectionMatrix.slice(), { x, y, z } = this.camera;
+    eye.look(view, aspect, kind, this.ray.dir.y, c => {
+      if (this.lockStep !== step) return;
+      this.lock.add(c && this.cornerAt({ origin: { x, y, z }, dir: C.direction(matrix, projection, c.x, c.y) }, kind));
+    });
+    this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, this.layer.framebuffer);
+  }
+
+  /** The point in the room that a found corner stands for, or null when it makes no sense for this step. */
+  cornerAt(ray, kind) {
+    const r = this.room;
+    if (r.corners.length === 1 && !r.heightKnown) {
+      const [x, z] = r.corners[0], h = C.heightAtVertical(ray, x, z, r.floorY);
+      return C.ceilingProblem(h) || Math.abs(h.side) > 0.35 ? null : { x, y: r.floorY + h.height, z };
+    }
+    const p = C.hitHorizontal(ray, kind === CEILING ? r.floorY + r.height : r.floorY, 10);
+    // A corner that is already marked is not the one to look for.
+    return p && r.corners.some((c, i) => i !== this.fixing[0] && Math.hypot(c[0] - p.x, c[1] - p.z) < 0.3) ? null : p;
+  }
+
+  /** The found corner when the cross is close to it, otherwise null. */
+  lockedOn() {
+    const p = this.lock.point;
+    this.lockAngle = p && this.ray ? C.angleTo(this.ray, p) : null;
+    return p && this.lockAngle < REACH[mode] ? p : null;
+  }
+
+  /** Marks a found corner once the cross has rested on it, so there is no need to tap. */
+  autoMark(time, f) {
+    const main = this.now?.main, p = this.lockedOn();
+    // After Back, the phone must turn away before anything is marked for the person again.
+    if (this.undone && C.angleTo(this.ray, this.undone) > 15) this.undone = null;
+    if (mode !== 'auto' || !p || this.undone || this.actions.length || !main?.enabled || !['addCorner', 'setHeight'].includes(main.action)) { this.heldSince = 0; return; }
+    this.heldSince ||= time;
+    if (time - this.heldSince < HOLD) return;
+    this.heldSince = 0;
+    const error = this[main.action](f);
+    if (error) { this.undone = p; return; }
+    this.noteMark(main.action, true, true);
+    navigator.vibrate?.([40, 60, 40]);
+    $('toast').hidden = true;
+    this.updateTarget();
+    this.publish(null);
+  }
+
+  /** Remembers how each corner was marked, so the modes can be compared afterwards. */
+  noteMark(action, found, auto) {
+    if (['addCorner', 'setHeight', 'fixCorner'].includes(action)) this.marks.push({ what: action, mode, found, auto });
+  }
+
+  setMode() { this.lock.clear(); this.heldSince = 0; this.undone = null; }
+
   updateTarget() {
     const r = this.room;
     this.target = null; this.snapped = false; this.targetCorner = -1;
@@ -143,6 +228,8 @@ class Scan {
     if (!hit) return;
     let best = 0.2;
     r.corners.forEach((c, i) => { const d = Math.hypot(c[0] - hit.x, c[1] - hit.z); if (i !== this.fixing[0] && d < best) { best = d; this.targetCorner = i; } });
+    const seen = this.targetCorner < 0 && this.wanted() && (r.heightKnown || !r.corners.length) && this.lockedOn();
+    if (seen) { this.snapped = true; this.target = { x: seen.x, y, z: seen.z }; return; }
     const c = this.targetCorner >= 0 ? r.corners[this.targetCorner] : this.suggestions.find(s => Math.hypot(s[0] - hit.x, s[1] - hit.z) < 0.15);
     this.snapped = !!c;
     this.target = c ? { x: c[0], y, z: c[1] } : hit;
@@ -160,7 +247,10 @@ class Scan {
     return null;
   }
 
-  ceilingReading() { const r = this.room, [x, z] = r.corners[0]; return C.heightAtVertical(this.ray, x, z, r.floorY); }
+  ceilingReading() {
+    const r = this.room, [x, z] = r.corners[0], h = C.heightAtVertical(this.ray, x, z, r.floorY), p = this.wanted() === CEILING && this.lockedOn();
+    return h && p ? { ...h, height: p.y - r.floorY, side: 0 } : h;
+  }
   setHeight() {
     const h = this.ceilingReading(), problem = C.ceilingProblem(h);
     if (!problem) this.room.setHeight(h.height);
@@ -213,6 +303,8 @@ class Scan {
   /** Undoes the most recent step. */
   back() {
     const r = this.room;
+    this.undos++;
+    this.undone = C.along(this.ray, 3); this.lock.clear(); this.lastLook = performance.now() + 1500;
     if (this.measuring) { this.measuring = false; this.from = null; return; }
     if (this.fixing.length) { this.fixing = []; return; }
     if (this.checkSkipped || !Number.isNaN(r.checkError)) { this.checkSkipped = false; r.checkError = NaN; return; }
@@ -235,8 +327,9 @@ class Scan {
   }
 
   result() {
-    return this.room.toResult({ version: 'web-0.2', date: new Date().toISOString(), depth: this.depthReads ? this.session.depthType || 'unspecified' : 'none',
-      anchors: this.anchors.some(a => a.anchor), planes: this.features.has('plane-detection') });
+    return this.room.toResult({ version: 'web-0.3', date: new Date().toISOString(), depth: this.depthReads ? this.session.depthType || 'unspecified' : 'none',
+      anchors: this.anchors.some(a => a.anchor), planes: this.features.has('plane-detection'),
+      ai: { status: eye.blind ? 'no camera access' : eye.status, looks: eye.looks, ms: Math.round(eye.ms), flipped: eye.flip, backs: this.undos, marks: this.marks } });
   }
 
   draw(m, aspect) {
@@ -264,6 +357,8 @@ class Scan {
       mesh.dashed({ x, y, z }, { x, y: y + 4, z }, LINE * 1.5, BLUE);
       if (h && h.height > 0.3 && h.height < 6) this.ring({ x, y: y + h.height, z }, 0.12, C.ceilingProblem(h) ? AMBER : GREEN);
     }
+    // Where the model sees a corner, even when the cross is not on it yet.
+    if (this.lock.point && this.wanted()) this.ring(this.lock.point, 0.14, GREEN);
     const t = this.target, pointing = (!r.closed && (r.heightKnown || !r.corners.length)) || this.measuring || this.fixing.length;
     if (t && pointing) {
       this.ring(t, this.snapped ? 0.1 : 0.04, this.snapped ? GREEN : BLUE);
@@ -293,7 +388,8 @@ class Scan {
   /** Puts the one current instruction and its buttons on screen. */
   publish(problem) {
     const r = this.room, p = this.now = problem ? { title: '', text: problem, main: null, alts: [] }
-      : prompt({ ...this, ceilingNow: r.corners.length && !r.heightKnown ? this.ceilingReading() : null, dir: this.ray.dir, slowFloor: performance.now() - this.started > 10000 });
+      : prompt({ ...this, ceilingNow: r.corners.length && !r.heightKnown ? this.ceilingReading() : null, dir: this.ray.dir, slowFloor: performance.now() - this.started > 10000,
+        found: this.lock.point && this.wanted() ? this.heldSince ? 'held' : this.lockAngle < REACH[mode] ? mode === 'assist' ? 'tap' : null : this.lockAngle < 25 ? 'near' : null : null });
     $('title').textContent = p.title;
     if ($('step').textContent !== p.text) $('step').textContent = p.text;
     const set = (el, b) => { el.textContent = b.label; el.dataset.action = b.action; el.disabled = !b.enabled; };
@@ -367,7 +463,7 @@ async function start() {
   let session;
   try {
     session = await navigator.xr.requestSession('immersive-ar', {
-      requiredFeatures: ['hit-test', 'dom-overlay'], optionalFeatures: ['local', 'anchors', 'depth-sensing', 'plane-detection'],
+      requiredFeatures: ['hit-test', 'dom-overlay'], optionalFeatures: ['local', 'anchors', 'depth-sensing', 'plane-detection', 'camera-access'],
       domOverlay: { root: $('overlay') },
       depthSensing: { usagePreference: ['cpu-optimized'], dataFormatPreference: ['luminance-alpha', 'unsigned-short', 'float32'], depthTypeRequest: ['raw', 'smooth'] },
     });
@@ -406,13 +502,29 @@ $('controls').addEventListener('click', e => {
     const offered = [s.now?.main, ...(s.now?.alts || [])].some(b => b?.action === action);
     if (!offered) return;
     $('toast').hidden = true;
-    const error = s[action](f);
+    const found = !!s.lockedOn() && s.targetCorner < 0, error = s[action](f);
+    if (!error) s.noteMark(action, found, false);
     if (error) toast(error); else navigator.vibrate?.(30);
     s.updateTarget();
     s.publish(null);
   } });
 });
 $('back').onclick = () => { if (scan?.ray) scan.actions.push({ aim: aimNow(), run: s => { s.back(); s.updateTarget(); s.publish(null); } }); };
+function setMode(m) {
+  mode = MODES[m] ? m : 'auto';
+  try { localStorage.setItem('room-scan-mode', mode); } catch { /* Private browsing: the choice lasts until the page closes. */ }
+  document.querySelector(`[name=mode][value=${mode}]`).checked = true;
+  $('mode').textContent = MODES[mode];
+  $('mode').setAttribute('aria-label', `Marking mode: ${MODES[mode]}. Tap to change.`);
+  scan?.setMode();
+}
+$('modes').onchange = e => setMode(e.target.value);
+$('mode').onclick = () => {
+  const all = Object.keys(MODES);
+  setMode(all[(all.indexOf(mode) + 1) % all.length]);
+  toast({ auto: 'Automatic: hold still on a corner and it is marked.', assist: 'Assisted: point near a corner, then tap when it locks on.', manual: 'Manual: put the cross exactly on the corner, then tap.' }[mode]);
+};
+try { setMode(localStorage.getItem('room-scan-mode')); } catch { setMode('auto'); }
 $('finish').onclick = () => scan?.session.end();
 $('cancel').onclick = closeDialog;
 $('dialog').onsubmit = e => {

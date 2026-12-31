@@ -1,4 +1,4 @@
-import { feet, ceilingProblem } from './core.js?v=4';
+import { feet, ceilingProblem } from './core.js?v=5';
 
 const STEPS = ['Find the floor', 'First corner', 'Ceiling height', 'Other corners', 'Check the walls', 'Real size'];
 const at = (step, text, main, alts = []) => ({ step, title: `Step ${step} of ${STEPS.length}: ${STEPS[step - 1]}`, text, main, alts });
@@ -23,23 +23,25 @@ export function wallsToMeasure(room) {
 
 /**
  * The single thing to do now. s has room, camera, dir (where the phone faces), target, targetCorner,
- * ceiling, ceilingNow, measuring, from, fixing (corner numbers left to redo), slowFloor, scaleSkipped, checkSkipped.
+ * ceiling, ceilingNow, found (when the model sees the corner: 'near', 'tap' once the cross locks on, 'held' while it marks by itself), measuring, from, fixing (corner numbers left to redo), slowFloor, scaleSkipped, checkSkipped.
  */
 export function prompt(s) {
   const r = s.room, n = r.corners.length, aimed = !!s.target;
   if (Number.isNaN(r.floorY)) {
     return at(1, 'Point the phone at the floor and move it slowly from side to side.', null, s.slowFloor ? [button('useFloor', 'Use this spot as the floor')] : []);
   }
-  if (!n) return at(2, 'Stand in the middle of the room. Put the cross on any corner where two walls meet the floor.', button('addCorner', 'Mark corner 1', aimed));
+  const spotted = s.found === 'held' ? 'Corner found. Hold still.' : s.found === 'tap' ? 'Locked onto the corner. Tap to mark it.' : s.found === 'near' ? 'I see a corner. Move the cross onto the green ring.' : null;
+  if (!n) return at(2, spotted || 'Stand in the middle of the room. Put the cross on any corner where two walls meet the floor.', button('addCorner', 'Mark corner 1', aimed));
   if (!r.heightKnown) {
     const problem = ceilingProblem(s.ceilingNow);
-    return at(3, problem || 'Follow the blue line up. Stop where the walls meet the ceiling.', button('setHeight', problem ? 'Set ceiling height' : `Set ceiling at ${feet(s.ceilingNow.height)}`, !problem));
+    return at(3, s.found === 'held' && !problem ? 'Ceiling corner found. Hold still.' : s.found === 'tap' && !problem ? 'Locked onto the ceiling corner. Tap to set it.' : s.found === 'near' ? 'I see the ceiling corner. Move the cross onto the green ring.' : problem || 'Follow the blue line up. Stop where the walls meet the ceiling.', button('setHeight', problem ? 'Set ceiling height' : `Set ceiling at ${feet(s.ceilingNow.height)}`, !problem));
   }
   if (!r.closed) {
     const alts = [button('toggleCeiling', s.ceiling ? 'Aim at the floor instead' : 'Corner hidden? Use the ceiling')], next = n + 1;
     if (n >= 3) alts.unshift(button('close', 'That was the last corner'));
     if (n >= 3 && s.targetCorner === 0) return at(4, 'You are back at corner 1.', button('close', 'Close the room'), alts.slice(1));
     if (s.targetCorner >= 0) return at(4, `Corner ${s.targetCorner + 1} is marked. Turn right or left along the wall to the next corner.`, button('addCorner', `Mark corner ${next}`, false), alts);
+    if (spotted) return at(4, spotted, button('addCorner', `Mark corner ${next}`, aimed), alts);
     const where = s.ceiling ? 'where the walls meet the ceiling' : 'where the walls meet the floor';
     return at(4, n === 1 ? `Follow the wall to the next corner. Put the cross ${where}.`
       : `Keep going the same way around. Put the cross ${where}${n >= 3 ? ', or go back to corner 1' : ''}.`, button('addCorner', `Mark corner ${next}`, aimed), alts);
