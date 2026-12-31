@@ -185,6 +185,23 @@ export class Wall {
   }
 }
 
+/** How far an angle is from the nearest right angle to another, and how far that puts the end of a wall sideways. */
+const offTurn = (a, b) => (a - b) - Math.PI / 2 * Math.round((a - b) / (Math.PI / 2));
+/** An inch of error turns a short wall a lot, so short walls may be farther off as an angle. */
+const SIDEWAYS = 0.06;
+/**
+ * The direction that most of the length of some walls runs along or square to. walls have { angle, length }. Returns
+ * { turn, agree } with the walls that go along with it.
+ */
+export function mainTurn(walls, within = 10) {
+  const near = t => walls.filter(w => { const d = Math.abs(offTurn(w.angle, t)); return d < within * Math.PI / 180 || w.length * Math.sin(d) < SIDEWAYS; }), total = l => l.reduce((s, w) => s + w.length ** 2, 0);
+  let turn = 0, best = -1;
+  for (const w of walls) { const t = total(near(w.angle)); if (t > best) { best = t; turn = w.angle; } }
+  // Long walls show their direction much more exactly than short ones.
+  turn += near(turn).reduce((s, w) => s + offTurn(w.angle, turn) * w.length ** 2, 0) / (best || 1);
+  return { turn, agree: near(turn) };
+}
+
 /**
  * Makes every wall that is nearly parallel or at a right angle to the others exactly so, moving the corners as little
  * as it can. Returns { corners, moved (the farthest any corner went), odd (walls left as they were) }. When a corner
@@ -196,14 +213,9 @@ export function squareUp(corners, closed, { within = 10, most = 0.3 } = {}) {
     const [a, b] = [corners[i], corners[(i + 1) % n]];
     walls.push({ i, j: (i + 1) % n, angle: Math.atan2(b[1] - a[1], b[0] - a[0]), length: Math.hypot(b[0] - a[0], b[1] - a[1]) });
   }
-  const quarter = Math.PI / 2, off = (a, b) => (a - b) - quarter * Math.round((a - b) / quarter), near = t => walls.filter(w => Math.abs(off(w.angle, t)) < within * Math.PI / 180), total = l => l.reduce((s, w) => s + w.length, 0);
-  // The main direction is the one that most of the wall length agrees with.
-  let turn = 0, best = -1;
-  for (const w of walls) { const t = total(near(w.angle)); if (t > best) { best = t; turn = w.angle; } }
-  const agree = near(turn);
-  if (agree.length < 2) return { corners, moved: 0, odd: walls.length };
-  turn += agree.reduce((s, w) => s + off(w.angle, turn) * w.length, 0) / total(agree);
-  const c = Math.cos(turn), s = Math.sin(turn), local = corners.map(([x, z]) => [c * x + s * z, c * z - s * x]), straight = near(turn);
+  const quarter = Math.PI / 2, { turn, agree: straight } = mainTurn(walls, within);
+  if (straight.length < 2) return { corners, moved: 0, odd: walls.length };
+  const c = Math.cos(turn), s = Math.sin(turn), local = corners.map(([x, z]) => [c * x + s * z, c * z - s * x]);
   // Corners along one straight wall share one coordinate: the average of where they were marked.
   for (const axis of [0, 1]) {
     const group = corners.map((_, i) => i);

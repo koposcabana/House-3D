@@ -1,7 +1,7 @@
 // Builds a house from pictures. Each picture comes with the phone's exact position and a list of what Claude saw in
 // it. This file turns those into rooms and picks the next place to stand. No browser dependencies.
-import { direction, hitHorizontal, heightAtVertical, transform, squareUp } from './core.js?v=26';
-import { SIDES, suggestions, topAt, moved, footprint } from './extras.js?v=26';
+import { direction, hitHorizontal, heightAtVertical, transform, squareUp } from './core.js?v=27';
+import { SIDES, suggestions, topAt, moved, footprint } from './extras.js?v=27';
 
 /** What to do when the person points out the next corner, after a side of this kind. */
 export const markNext = side => `Where does ${SIDES[side].the} to the right of the yellow line end?`;
@@ -73,7 +73,7 @@ export class Survey {
    */
   addPhoto(photo, seen, spots = {}) { const p = this.plan(photo.camera, photo); this.apply({ photo, seen, spots, through: p.kind === 'door', wanted: p.kind + (p.door || p.corner || '') }); }
   /** The person's own decisions: { mark: { x, z, eye }, from: id or null, side }, where eye is where the phone was and side is what lies between, { kind: { id, type } } for what the side after a corner is, { markHeight: meters, real: the typed height or nothing }, { square: true or false },
-   * { move: { id, x, z } }, { moveWall: { id, by } } with id where the wall starts and by in meters out of the room, { add: an item for extras.js }, { hints: [ids], yes }, { opening: { type, a, b, low, high } }, { join: [from, to] }, { skipWall: id }, { skipDoor: id }, { skipHeight: true }. */
+   * { move: { id, x, z } }, { moveWall: { id, by } } with id where the wall starts and by in meters out of the room, { resize: { by, x, z } } to make everything by times as big around a place that stays, { add: an item for extras.js }, { hints: [ids], yes }, { opening: { type, a, b, low, high } }, { join: [from, to] }, { skipWall: id }, { skipDoor: id }, { skipHeight: true }. */
   decide(what) { this.apply({ room: this.active.id, ...what }); }
   apply(entry) { this.log.push(entry); this.run(entry); }
   /** Takes back the last picture or decision by working everything out again without it. */
@@ -92,12 +92,13 @@ export class Survey {
       if (e.kind) Object.assign(r.corner(e.kind.id) || {}, { side: e.kind.type, sideSet: true });
       if (e.markHeight) { r.heights = [e.markHeight]; r.realHeight = e.real ?? null; }
       if (e.square !== undefined) this.square = e.square;
-      if (e.square || e.looks?.length) this.fitSquare(r);
+      if (e.square || e.looks?.length || e.mark || e.join) this.fitSquare(r);
       if (e.opening) r.fixed.push({ ...structuredClone(e.opening), id: `D${++this.count}` });
       if (e.add) r.extras.push(structuredClone(e.add));
       for (const h of r.hints) if (e.hints?.includes(h.id)) { h.answer = e.yes; if (e.yes) r.extras.push(structuredClone(h.item)); }
       if (e.move) this.shift(r, e.move);
       if (e.moveWall) this.shiftWall(r, e.moveWall);
+      if (e.resize) this.resize(e.resize);
       if (e.join) { const c = r.corner(e.join[0]); c.next = e.join[1]; if (e.side) Object.assign(c, { side: e.side, sideSet: true }); }
       if (e.skipWall) r.skipped.add(e.skipWall);
       if (e.skipHeight) r.heights.push(2.44);
@@ -177,6 +178,17 @@ export class Survey {
     a.weight = b.weight = 9;
     for (const k of [a, b, room.prev(a), room.corner(b.next)]) if (k) k.leftWay = k.rightWay = null;
     this.link(room);
+  }
+
+  /** Makes everything bigger or smaller around one place, heights included. */
+  resize({ by, x, z }) {
+    const move = p => ({ x: x + (p.x - x) * by, z: z + (p.z - z) * by });
+    for (const r of this.rooms) {
+      for (const c of r.corners) { Object.assign(c, move(c)); c.eyes = c.eyes.map(k => ({ ...k, ...move(k) })); for (const k of ['leftEye', 'rightEye']) if (c[k]) c[k] = { ...c[k], ...move(c[k]) }; }
+      for (const s of r.sightings) s.eye = { ...s.eye, ...move(s.eye) };
+      for (const k of [...r.fixed, ...r.extras, ...r.partials]) moved(k, move);
+      r.heights = r.heights.map(h => h * by); r.measured = r.measured.map(h => h * by);
+    }
   }
 
   /** Moves a corner to where the person dragged it. Dropped onto another corner, the two become one. */

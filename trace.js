@@ -1,7 +1,8 @@
 // Trace: the person drags a green circle from corner to corner around one room and confirms each one. No pictures.
-import * as C from './core.js?v=26';
-import { Survey, bearing } from './survey.js?v=26';
-import { PhotoScan } from './photo.js?v=26';
+import * as C from './core.js?v=27';
+import { mainTurn } from './core.js?v=27';
+import { Survey, bearing } from './survey.js?v=27';
+import { PhotoScan } from './photo.js?v=27';
 
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z), toward = (p, angle, d) => ({ x: p.x + Math.sin(angle) * d, z: p.z - Math.cos(angle) * d });
 const quarter = Math.PI / 2;
@@ -13,21 +14,27 @@ export class DragTrace extends PhotoScan {
   /** The corner the room closes at, once there are enough corners. */
   get start() { const p = this.plan; return p?.mark === 'next' && p.join ? this.survey.active.corner(p.join[1]) : null; }
 
+  /** Moves a place onto a right angle with the walls so far, when right angles are on and it is close to one. slack is how far it may move, in meters. */
+  snap(at, slack = 0.08) {
+    const start = this.start, r = this.survey.active, c = this.plan.mark === 'next' && r.corner(this.plan.corner), p = { x: at.x, z: at.z }, walls = r.walls().map(([a, b]) => ({ angle: bearing(a, b), length: flat(a, b) })), d = c && flat(c, p);
+    if (!this.square || !c || !walls.length || d < 0.01) return p;
+    // After only short walls, the first long one tells the direction of the room better than they do. They follow it later.
+    if (d > 1 && d > 3 * walls.reduce((s, w) => s + w.length, 0)) return p;
+    const { turn: main } = mainTurn(walls), a = bearing(c, p), before = r.prev(c), back = before && bearing(c, before), apart = (x, y) => Math.abs(Math.atan2(Math.sin(x - y), Math.cos(x - y)));
+    // The nearest of the four directions, but never back over the last wall.
+    const turn = [0, 1, 2, 3].map(k => main + k * quarter).filter(t => !before || apart(t, back) > 0.8).sort((x, y) => apart(x, a) - apart(y, a))[0], off = apart(turn, a);
+    if (off > 12 * Math.PI / 180 && !(off < 1.2 && d * Math.sin(off) < slack)) return p;
+    let l = Math.max(0.03, d * Math.cos(off));
+    // Straight across from the first corner, the last wall is square too.
+    if (start) { const e = Math.sin(turn) * (start.x - c.x) - Math.cos(turn) * (start.z - c.z); if (Math.abs(l - e) < 0.12 && e > 0.1) l = e; }
+    return toward(c, turn, l);
+  }
   /** Puts the circle down. It snaps to the first corner, and to right angles when those are on. */
   setMarker(at, exact = false) {
     // Small steps go exactly where they are sent.
     if (exact) { this.marker = { x: at.x, z: at.z, touched: true }; return; }
-    const start = this.start, r = this.survey.active, c = this.plan.mark === 'next' && r.corner(this.plan.corner), [side] = r.walls();
-    let p = { x: at.x, z: at.z };
-    if (this.square && c && side) {
-      const main = bearing(...side), a = bearing(c, p), turn = Math.round((a - main) / quarter) * quarter + main;
-      if (Math.abs(a - turn) < 12 * Math.PI / 180) {
-        let d = flat(c, p) * Math.cos(a - turn);
-        // Straight across from the first corner, the last wall is square too.
-        if (start) { const e = Math.sin(turn) * (start.x - c.x) - Math.cos(turn) * (start.z - c.z); if (Math.abs(d - e) < 0.12 && e > 0.1) d = e; }
-        p = toward(c, turn, d);
-      }
-    }
+    const start = this.start;
+    const p = this.snap(at);
     this.marker = start && flat(at, start) < 0.15 ? { x: start.x, z: start.z, touched: true, closes: true } : { ...p, touched: true };
   }
   /** Nothing is guessed. The circle stays in the middle of the screen until it is moved another way. */

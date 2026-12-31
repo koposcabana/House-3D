@@ -125,6 +125,8 @@ test('moving a corner keeps right angles while they are on, and only then', () =
   s.decide({ moveWall: { id: b, by: 0.5 } }); assert.deepEqual(all(), [true, true, true, true]);
   assert.ok(Math.abs(at(b)[0] - before[1][0] - 0.5) < 0.01 && Math.abs(at(c)[0] - before[2][0] - 0.5) < 0.01); assert.deepEqual([at(a), at(d)], [before[0], before[3]]);
   const last = s.undo(); assert.deepEqual([a, b, c, d].map(at), before); s.apply(last); assert.ok(at(b)[0] > 5.4);
+  s.decide({ resize: { by: 1.1, x: before[0][0], z: before[0][1] } }); assert.deepEqual(at(a), before[0]); assert.ok(at(b)[0] > 5.9); assert.deepEqual(all(), [true, true, true, true]);
+  assert.ok(Math.abs(Survey.replay(s.record()).active.corner(b).x - at(b)[0]) < 0.001); s.undo();
   s.decide({ moveWall: { id: b, by: -9 } }); assert.ok(at(b)[0] > 5.4); s.undo(); s.undo();
   s.decide({ square: false }); s.decide({ move: { id: c, x: 6, z: 4.5 } }); assert.deepEqual(at(b), before[1]);
 });

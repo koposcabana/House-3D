@@ -10,6 +10,10 @@ test('an L-shaped room at any angle becomes exactly square', () => {
     assert.ok(skew(r.corners) < 1e-9 && r.moved < 0.1 && r.moved > 0 && r.odd === 0, JSON.stringify(r));
   }
 });
+test('short walls follow the long ones, however far off their angle is', () => {
+  const r = squareUp([[0, 0], [0.15, 0.05], [0.12, 0.17], [4, 0.2], [4, 3], [0, 3]], true);
+  assert.equal(r.odd, 0); assert.ok(skew(r.corners) < 1e-9 && r.moved < 0.08, JSON.stringify(r));
+});
 test('a slanted wall stays slanted', () => {
   const r = squareUp([[0, 0], [4, 0.05], [4.05, 2], [3, 3], [0, 3]], true), [a, b] = [r.corners[2], r.corners[3]];
   assert.equal(r.odd, 1); assert.ok(Math.abs(Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI - 136) < 5);

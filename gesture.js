@@ -1,5 +1,5 @@
 // Turns touches on the camera view into moves for the outline. Positions are in screen pixels.
-const SLOP = 12, TURN = 5 * Math.PI / 180;
+const SLOP = 12, TURN = 5 * Math.PI / 180, PINCH = 16;
 
 /** Degrees to turn for a slide of so many pixels: fine near the start, faster further out. */
 export function arcTurn(pixels) {
@@ -33,21 +33,24 @@ export class Arc {
 }
 
 /**
- * One finger drags and two fingers turn. A small movement does nothing, so a tap stays a tap.
- * on has start(), drag(from, to), turn(angle), end() and tap(point).
+ * One finger drags and two fingers turn or pinch. A small movement does nothing, so a tap stays a tap.
+ * on has start(), drag(from, to), turn(angle), end() and tap(point), and may have pinch(ratio, middle), where ratio is
+ * how much farther apart the fingers are than just before.
  */
 export class Gesture {
   constructor(on) { this.on = on; this.fingers = new Map(); this.reset(); }
-  reset() { this.active = false; this.began = null; this.pair = null; this.turning = false; this.many = false; }
+  reset() { this.active = false; this.began = null; this.pair = null; this.turning = false; this.apart = null; this.pinching = false; this.many = false; }
   begin() { if (!this.active) { this.active = true; this.on.start(); } }
   measure() {
     const [a, b] = [...this.fingers.values()];
     return Math.atan2(b[1] - a[1], b[0] - a[0]);
   }
+  /** How far apart two fingers are, and the place between them. */
+  spread() { const [a, b] = [...this.fingers.values()]; return { d: Math.max(20, Math.hypot(a[0] - b[0], a[1] - b[1])), middle: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] }; }
   down(id, x, y) {
     this.fingers.set(id, [x, y]);
     if (this.fingers.size === 1) this.began = [x, y];
-    if (this.fingers.size === 2) { this.many = true; this.pair = this.measure(); this.turning = false; }
+    if (this.fingers.size === 2) { this.many = true; this.pair = this.measure(); this.turning = false; this.apart = this.spread().d; this.pinching = false; }
   }
   move(id, x, y) {
     const from = this.fingers.get(id);
@@ -64,6 +67,10 @@ export class Gesture {
       // Starting to turn uses up the movement so far, so the outline does not jump.
       if (!this.turning && Math.abs(turned) > TURN) { this.turning = true; this.pair = now; }
       else if (this.turning) { this.begin(); this.on.turn(turned); this.pair = now; }
+      if (!this.on.pinch) return;
+      const { d, middle } = this.spread();
+      if (!this.pinching && Math.abs(d - this.apart) > PINCH) { this.pinching = true; this.apart = d; }
+      else if (this.pinching) { this.begin(); this.on.pinch(d / this.apart, middle); this.apart = d; }
     }
   }
   up(id, cancelled = false) {

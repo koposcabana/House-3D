@@ -1,4 +1,4 @@
-import { feet, ceilingProblem } from './core.js?v=26';
+import { feet, ceilingProblem } from './core.js?v=27';
 
 const STEPS = ['Find the floor', 'First corner', 'Ceiling height', 'Other corners', 'Check the walls', 'Real size'];
 const at = (step, text, main, alts = []) => ({ step, title: `Step ${step} of ${STEPS.length}: ${STEPS[step - 1]}`, text, main, alts });

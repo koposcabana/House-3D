@@ -24,6 +24,13 @@ test('a twist turns and a pinch does nothing', () => {
   assert.ok(twist.log.filter(l => l[0] === 'turn').reduce((s, l) => s + l[1], 0) > 0.35);
   assert.deepEqual(pinch.log, []);
 });
+test('a pinch says how much farther apart the fingers are', () => {
+  const { g, log } = record(); let by = 1;
+  g.on.pinch = r => { by *= r; };
+  g.down(1, 100, 100); g.down(2, 300, 100); g.move(2, 310, 100); assert.equal(by, 1);
+  for (let x = 320; x <= 440; x += 10) g.move(2, x, 100);
+  assert.ok(Math.abs(by - 340 / 220) < 1e-9, `${by}`); g.up(1); g.up(2); assert.deepEqual(log, [['start'], ['end']]);
+});
 test('lifting one of two fingers does not drag or tap', () => {
   const { g, log } = record();
   g.down(1, 100, 100); g.down(2, 300, 100); g.up(2); g.move(1, 200, 200); g.up(1);

@@ -1,7 +1,7 @@
 // Corners: the person goes around one room clockwise and pictures each corner from wherever it is seen best. Several
 // angles of the same corner are combined into one place.
-import * as C from './core.js?v=26';
-import { DragTrace } from './trace.js?v=26';
+import * as C from './core.js?v=27';
+import { DragTrace } from './trace.js?v=27';
 
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
@@ -65,7 +65,7 @@ export class CornerShots extends DragTrace {
   update() {
     const at = this.place, start = this.start, left = this.here.map(k => k.seen?.corner?.left_side).filter(k => k && k !== 'unclear').at(-1);
     if (left && this.sidePicked !== this.plan) this.side = left;
-    this.marker = !at ? null : start && flat(at, start) < 0.3 ? { x: start.x, z: start.z, closes: true } : { x: at.x, z: at.z };
+    this.marker = !at ? null : start && flat(at, start) < 0.3 ? { x: start.x, z: start.z, closes: true } : this.snap(at, 0.12);
   }
   setMarker(at, exact) { if (this.views && !this.marker) return; super.setMarker(at, exact); }
 

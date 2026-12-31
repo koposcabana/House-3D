@@ -67,6 +67,15 @@ async function run(options) {
   await aim(page, { x: W / 2, y: CEIL, z: 0 }, { x: W / 2, y: 0, z: D - 0.2 });
   const was2 = await high(), top = FLOOR + was2; await pull(await real({ x: W / 2, z: 0 }, top), await real({ x: W / 2, z: 0 }, top - 0.2)); assert.ok(Math.abs(await high() - was2 + 0.2) < 0.02, `ceiling ${await high()}`); assert.match(await page.textContent('#toast'), /ceiling is now/); await undo(); assert.equal(await high(), was2);
 
+  // Two fingers resize the room around the corner nearest to them, which stays put.
+  const finger = (t, id, x) => page.evaluate(([t, id, x, y]) => document.getElementById('pad').dispatchEvent(new PointerEvent(t, { pointerId: id, clientX: x, clientY: y, bubbles: true })), [t, id, x, 330]);
+  const spread = async (from, to, during) => { await finger('pointerdown', 1, 200 - from); await finger('pointerdown', 2, 200 + from); for (let i = 1; i <= 8; i++) { const d = from + (to - from) * i / 8; await finger('pointermove', 1, 200 - d); await finger('pointermove', 2, 200 + d); } await settle(page, 6); await during?.(); await finger('pointerup', 1, 200 - to); await finger('pointerup', 2, 200 + to); await settle(page); };
+  await aim(page, inward(P[2], 0.3)); await spread(50, 90, async () => { assert.match(await page.textContent('#title'), /^Resizing: 1[12]\d\.\d%/); await shot('pinch'); });
+  const big = await corners(), k = (big[2].x - big[0].x) / (start[2].x - start[0].x); near(big[2], start[2], 1e-6); assert.ok(k > 1.08 && k < 1.25, `${k}`); near(big[0], { x: start[2].x - k * (start[2].x - start[0].x), z: start[2].z - k * (start[2].z - start[0].z) }); assert.ok(Math.abs(await high() / was2 - k) < 1e-6);
+  assert.match(await page.textContent('#toast'), /% bigger/); await undo(); (await corners()).forEach((c, i) => near(c, start[i], 1e-6)); assert.equal(await high(), was2);
+  await spread(90, 60); assert.match(await page.textContent('#toast'), /% smaller/); await undo();
+  await page.click('#lineUp'); await settle(page); await spread(50, 80); await alt('Put it back'); (await corners()).forEach((c, i) => near(c, start[i], 1e-6));
+
   // The phone loses track: the outline is now 40 cm and 6 degrees off. Two drags put it back.
   const before = await corners();
   await page.evaluate(() => { const a = 3 * Math.PI / 180; scanNow.space = scanNow.space.getOffsetReferenceSpace(new XRRigidTransform({ x: 0.3, y: 0, z: -0.25 }, { x: 0, y: Math.sin(a), z: 0, w: Math.cos(a) })); });
