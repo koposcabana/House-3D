@@ -36,12 +36,25 @@ async function run(camera, trouble) {
     return ['trouble', calls.length];
   }
   await take(1);
-  // Marking by hand: the cross on the next corner, then Next. Back undoes it.
+  // Marking by hand: the green circle guesses the next corner, and finds it once it is in view.
   await page.click('#alts button:has-text("Mark the next corner myself")'); await settle(page);
-  await aim(page, { x: W, y: FLOOR, z: 0 }); await shot(page, `${camera[0]}-mark`);
+  assert.doesNotMatch(await text(page, '#step'), /corner \d/);
+  await aim(page, { x: W - 0.25, y: FLOOR, z: 0.15 });
+  const circle = () => page.evaluate(() => scanNow.marker), near = (p, x, z, e = 0.08) => assert.ok(p && Math.hypot(p.x - x, p.z - z) < e, JSON.stringify([p, x, z]));
+  await page.waitForFunction(() => scanNow.marker?.seen, null, { timeout: 8000 }); near(await circle(), W, 0); await settle(page);
+  assert.match(await text(page, '#main'), /green circle is right/); await shot(page, `${camera[0]}-mark`);
+  // Dragging moves the circle by as much as the finger moved, and it stays where it was put.
+  const onScreen = p => page.evaluate(q => { const m = scanNow.mesh.m, [x, y, w] = [0, 1, 3].map(i => m[i] * q.x + m[4 + i] * q.y + m[8 + i] * q.z + m[12 + i]); return [(x / w + 1) / 2 * innerWidth, (1 - y / w) / 2 * innerHeight]; }, { ...p, y: FLOOR });
+  const drag = async (p, q) => { await page.mouse.move(...await onScreen(p)); await page.mouse.down(); await page.mouse.move(...await onScreen(q), { steps: 8 }); await page.mouse.up(); await settle(page); };
+  await drag(await circle(), { x: W - 0.2, z: 0.2 }); near(await circle(), W - 0.2, 0.2); await settle(page, 60); near(await circle(), W - 0.2, 0.2);
+  await page.mouse.click(...await onScreen({ x: W, z: 0 })); await settle(page); near(await circle(), W, 0, 0.02);
   await page.click('#main'); await settle(page);
-  const c = await page.evaluate(() => scanNow.survey.active.corners.map(c => [c.x, c.z, !!c.next]));
+  const read = () => page.evaluate(() => scanNow.survey.active.corners.map(c => [c.x, c.z, !!c.next])), c = await read();
   assert.ok(c.length === 2 && c[0][2] && Math.hypot(c[1][0] - W, c[1][1]) < 0.02, JSON.stringify(c));
+  // A corner that is already placed can be dragged too, and Back puts it back.
+  await drag({ x: W, z: 0 }, { x: W - 0.3, z: 0.1 }); near({ x: (await read())[1][0], z: (await read())[1][1] }, W - 0.3, 0.1);
+  assert.match(await text(page, '#toast'), /Moved the corner/); assert.equal((await read())[0][2], true, 'still joined');
+  await page.click('#back'); await settle(page); assert.deepEqual(await read(), c);
   await page.click('#back'); await settle(page);
   assert.equal(await page.evaluate(() => scanNow.survey.active.corners.length), 1);
   let i = 1, away = false, door = false;

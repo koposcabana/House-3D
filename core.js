@@ -85,11 +85,11 @@ export function wallTop(a, b, ha, hb, folds = []) {
 
 /** Why a ceiling reading cannot be right, or null when it can. low means the person said this corner has a low ceiling. */
 export function ceilingProblem(h, low = false) {
-  if (!h) return 'Corner 1 is behind you. Turn around to face it.';
-  if (Math.abs(h.side) > Math.max(0.4, h.distance * 0.2)) return `Move the cross ${h.side > 0 ? 'left' : 'right'}, onto the blue line above corner 1.`;
+  if (!h) return 'The corner you marked is behind you. Turn around to face it.';
+  if (Math.abs(h.side) > Math.max(0.4, h.distance * 0.2)) return `Move the cross ${h.side > 0 ? 'left' : 'right'}, onto the blue line above the corner.`;
   if (h.height < (low ? 0.4 : 1.2)) return 'Tilt further up, to where the walls meet the ceiling.';
-  if (h.height < 1.9 && !low) return `That makes the ceiling only ${feet(h.height)} high. If the cross is on the ceiling, tap Back and mark corner 1 again.`;
-  if (h.height > 6) return `That makes the ceiling ${feet(h.height)} high. If the cross is on the ceiling, tap Back and mark corner 1 again.`;
+  if (h.height < 1.9 && !low) return `That makes the ceiling only ${feet(h.height)} high. If the cross is on the ceiling, tap Back and mark the corner again.`;
+  if (h.height > 6) return `That makes the ceiling ${feet(h.height)} high. If the cross is on the ceiling, tap Back and mark the corner again.`;
   return null;
 }
 

@@ -1,14 +1,14 @@
-import * as C from './core.js?v=18';
-import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=18';
-import { drawModel } from './model.js?v=18';
-import { Tilt } from './tilt.js?v=18';
-import { Painter, ring, nameWall } from './draw.js?v=18';
-import { PhotoScan } from './photo.js?v=18';
-import { Survey } from './survey.js?v=18';
-import { Claude, MODELS, saved } from './ask.js?v=18';
-import { Eye } from './eye.js?v=18';
-import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=18';
-import { Gesture, Arc } from './gesture.js?v=18';
+import * as C from './core.js?v=19';
+import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=19';
+import { drawModel } from './model.js?v=19';
+import { Tilt } from './tilt.js?v=19';
+import { Painter, ring, nameWall } from './draw.js?v=19';
+import { PhotoScan } from './photo.js?v=19';
+import { Survey } from './survey.js?v=19';
+import { Claude, MODELS, saved } from './ask.js?v=19';
+import { Eye } from './eye.js?v=19';
+import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=19';
+import { Gesture, Arc } from './gesture.js?v=19';
 
 const $ = id => document.getElementById(id);
 const GREEN = [0.25, 0.9, 0.45, 1], AMBER = [1, 0.75, 0.2, 1], WHITE = [1, 1, 1, 0.95], FAINT = [1, 1, 1, 0.45], BLUE = [0.35, 0.7, 1, 1];
@@ -19,7 +19,7 @@ const REACH = { auto: 7, assist: 12, manual: 0 };
 // Corners this close to the cross are offered as choices when there are several.
 const PICK = { auto: 10, assist: 14, manual: 0 };
 const HOLD = 1500; // Milliseconds the cross must rest on a found corner before it is marked.
-const VERSION = 'web-0.9.3';
+const VERSION = 'web-0.10';
 const LINE = 0.0035, SAVED = 'room-scan-last';
 
 const tilt = new Tilt();
@@ -470,7 +470,7 @@ class Scan {
     return problem;
   }
   typeHeight() {
-    askLength('Ceiling height at corner 1, from floor to ceiling', real => {
+    askLength('Ceiling height at the corner you marked, from floor to ceiling', real => {
       if (!(real > 0.4 && real < 8)) return 'That does not look like a ceiling height.';
       this.room.setHeight(real / this.room.scale, real); this.heightFrom = 'typed';
     });
@@ -488,7 +488,7 @@ class Scan {
   fixCorner(f) {
     const i = this.fixing[0], t = this.target;
     if (!t) return 'Point at the corner first.';
-    if (this.targetCorner >= 0) return `That is corner ${this.targetCorner + 1}.`;
+    if (this.targetCorner >= 0) return 'There is already a corner here.';
     this.room.moveCorner(i, t.x, t.z);
     this.drop(this.anchors[i]);
     this.anchors[i] = this.pin(f, t.x, this.room.floorY, t.z);
@@ -582,6 +582,7 @@ class Scan {
     if (!Number.isNaN(y)) {
       if (!r.closed) for (const [x, z] of this.suggestions) this.ring({ x, y, z }, 0.08, FAINT);
       r.corners.forEach(([x, z], i) => this.ring({ x, y, z }, 0.05, i === this.fixing[0] ? BLUE : WHITE));
+      if (this.fixing.length) { const [x, z] = r.corners[this.fixing[0]]; mesh.line({ x, y, z }, { x, y: y + r.heightOrDefault, z }, LINE * 3, BLUE); }
     }
     if (r.corners.length === 1 && !r.heightKnown) {
       // A line to follow straight up from corner 1, with a mark at the height being read.
@@ -655,7 +656,7 @@ class Scan {
     $('back').disabled = !r.corners.length;
     $('turn').hidden = $('square').hidden = !!problem || r.corners.length < 2;
     $('square').setAttribute('aria-pressed', this.square);
-    showMap({ corners: r.corners, active: p.wall ?? -1, height: r.heightOrDefault, heading: this.ray ? Math.atan2(this.ray.dir.x, -this.ray.dir.z) : 0, you: [this.camera.x, this.camera.z],
+    showMap({ corners: r.corners, active: p.wall ?? -1, height: r.heightOrDefault, spots: this.fixing.length ? [{ at: r.corners[this.fixing[0]], color: '#59b3ff' }] : [], heading: this.ray ? Math.atan2(this.ray.dir.x, -this.ray.dir.z) : 0, you: [this.camera.x, this.camera.z],
       walls: r.walls.map((k, i) => ({ state: k.confirmed ? 2 : k.ready() ? 1 : 0, label: C.feet(r.length(i)), name: `Wall ${i + 1}` })) });
   }
 }
@@ -869,6 +870,7 @@ const gesture = new Gesture({
   tap: ([x, y]) => {
     const near = (scan?.tags || []).map(t => ({ n: t.number, d: Math.min(Math.hypot(t.x - x, t.y - y), Math.hypot(t.x - x, t.ring - y)) })).sort((a, b) => a.d - b.d)[0], aim = aimNow();
     if (near?.d < 44 && aim) act('pick', aim, near.n);
+    scan?.tapped?.(place([x, y]));
   },
 });
 const place = ([x, y]) => [x / innerWidth, y / innerHeight];

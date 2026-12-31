@@ -74,7 +74,7 @@ async function close() {
   await aim(page, { x: 0.12, y: FLOOR, z: 0 }); await next('Next: accept corner 3');
   await aim(page, { x: 0.02, y: FLOOR, z: 0.02 });
   assert.equal(await text(page, '#main'), 'Close the room');
-  await page.click('#alts button:has-text("No, this is corner 4")'); await settle(page);
+  await page.click('#alts button:has-text("No, this is another corner")'); await settle(page);
   assert.equal((await page.evaluate(() => new Promise(r => setTimeout(() => r(JSON.parse(localStorage.getItem('room-scan-last'))), 2100)))).corners.length, 4);
   assert.deepEqual(page.errors, []);
   return ['close'];

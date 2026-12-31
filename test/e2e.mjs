@@ -53,8 +53,8 @@ for (let turn = 0; turn < 150; turn++) {
     if (wall === 1 && !fixed) { // say no once: shift corner 2 and put it back
       fixed = true;
       await alt('No, fix'); await settle(page);
-      assert.match(await step(page), /right spot for corner 2/);
-      await aim(page, at(floor[1])); await tap();
+      assert.match(await step(page), /corner at the blue line in the right spot/);
+      await shot(page, '3-fix'); await aim(page, at(floor[1])); await tap();
       await alt('This corner is fine'); await settle(page);
       assert.match(await step(page), /^Wall 1 of 4/, 'wall 1 shares the moved corner, so it is checked again');
     } else { if (wall === 3) await shot(page, '3-confirm'); await tap(); }

@@ -1,6 +1,6 @@
 // What a traced room has besides its walls: ceiling heights that differ, ridges and folds, half walls, and small
 // things such as outlets. No browser dependencies.
-import { direction, heightAtVertical, hitHorizontal, feet, wallTop } from './core.js?v=18';
+import { direction, heightAtVertical, hitHorizontal, feet, wallTop } from './core.js?v=19';
 
 export const FIXTURES = { outlet: '#ffe673', 'light switch': '#7ef0c0', thermostat: '#ff9d9d', vent: '#b9c7d4', 'network jack': '#c9a3ff' };
 const far = (a, b) => Math.hypot(a.x - b.x, a.z - b.z), middle = (a, b) => ({ x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 });
@@ -84,7 +84,7 @@ export function say(room, e) {
   if (e.kind === 'half wall') return `a half wall ${feet(e.high)} tall`;
   if (e.kind === 'fold') return 'a ridge or fold in the ceiling, along the pink line';
   const [[id, h]] = Object.entries(e.tops);
-  return `a ceiling height of ${feet(h)} at corner ${id.slice(1)}, not ${feet(topAt(room, id))}`;
+  return `a ceiling height of ${feet(h)} at the lit corner, not ${feet(topAt(room, id))}`;
 }
 /** A point to look at to see an item, as { x, z, h }. */
 export function lookAt(room, e) {

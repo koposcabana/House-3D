@@ -87,3 +87,15 @@ test('copes with places that are about 1% off', () => {
   const noise = () => { seed = seed * 16807 % 2147483647; return (seed / 2147483647 - 0.5) * 0.02; };
   same(walk(HOUSE, { noise }).s.toResult(), HOUSE, 0.3);
 });
+test('dragging one corner onto another joins them, and guesses follow the shape of the room', () => {
+  const s = new Survey(FLOOR), eye = { x: 2, y: 0, z: 2 }, mark = (x, z, from = null) => { s.decide({ mark: { x, z, eye }, from }); return s.active.corners.at(-1).id; };
+  const a = mark(0, 0), b = mark(5, 0, a), g = s.guessNext(b);
+  assert.ok(Math.abs(g.x - 5) < 0.01 && g.z > 1, JSON.stringify(g)); // turns right at the corner
+  const c = mark(5, 4, b), h = s.guessNext(c);
+  assert.ok(Math.hypot(h.x, h.z - 4) < 0.01, JSON.stringify(h)); // as long as the wall across from it
+  const extra = mark(5.4, 4.3); s.decide({ move: { id: extra, x: 5.03, z: 4.02 } });
+  assert.equal(s.active.corners.length, 3); assert.equal(s.active.corner(b).next, c);
+  s.decide({ move: { id: c, x: 5, z: 3 } }); assert.equal(s.active.corner(c).z, 3); assert.equal(s.active.corner(b).next, c);
+  assert.equal(Survey.replay(s.record()).active.corner(c).z, 3);
+  s.undo(); assert.equal(s.active.corner(c).z, 4);
+});
