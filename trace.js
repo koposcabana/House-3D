@@ -1,15 +1,15 @@
 // Trace: the person drags a green circle from corner to corner around one room and confirms each one. No pictures.
-import * as C from './core.js?v=23';
-import { Survey, bearing } from './survey.js?v=23';
-import { PhotoScan } from './photo.js?v=23';
+import * as C from './core.js?v=24';
+import { Survey, bearing } from './survey.js?v=24';
+import { PhotoScan } from './photo.js?v=24';
 
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z), toward = (p, angle, d) => ({ x: p.x + Math.sin(angle) * d, z: p.z - Math.cos(angle) * d });
 const quarter = Math.PI / 2;
 
 export class DragTrace extends PhotoScan {
-  constructor(session, gl, tools) { super(session, gl, tools); this.hand = true; this.square = this.saved.square; this.scale = null; }
+  constructor(session, gl, tools) { super(session, gl, tools); this.hand = true; this.scale = null; }
   get hasResult() { return !!this.survey?.active.corners.length; }
-  begun(y) { this.survey = new Survey(y); this.survey.hand = true; this.replan(); }
+  begun(y) { this.survey = new Survey(y); this.survey.hand = true; this.survey.square = this.survey.squareStart = this.saved.square; this.replan(); }
   /** The corner the room closes at, once there are enough corners. */
   get start() { const p = this.plan; return p?.mark === 'next' && p.join ? this.survey.active.corner(p.join[1]) : null; }
 
@@ -42,17 +42,6 @@ export class DragTrace extends PhotoScan {
     if (this.grab || this.lining || this.marker?.touched) return;
     const q = C.hitHorizontal(this.ray, this.survey.floorY, 9);
     if (q) { this.setMarker(q); this.marker.touched = false; this.marker.free = true; } else this.marker = null;
-  }
-  toggleSquare() {
-    this.square = this.saved.square = !this.square;
-    const s = this.survey;
-    if (!this.square) { this.toast('Right angles are off.'); return; }
-    if (!s?.active.outline()) { this.toast('Right angles are on. The green circle snaps to them.'); return; }
-    const to = C.squareUp(s.active.outline().map(c => [c.x, c.z]), true);
-    if (to.far) { this.toast(`A corner would have to move ${C.feet(to.far * this.scaleFactor)}, so nothing changed.`); return; }
-    s.decide({ square: true });
-    this.toast(`Right angles are on. No corner moved more than ${(to.moved * this.scaleFactor * 39.37).toFixed(1)} inches. Back undoes it.`);
-    this.replan(); this.save(this.result());
   }
 
   /** Buttons that only Trace has. Returns whether it was one of them. */

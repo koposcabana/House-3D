@@ -1,17 +1,17 @@
-import * as C from './core.js?v=23';
-import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=23';
-import { drawModel } from './model.js?v=23';
-import { Tilt } from './tilt.js?v=23';
-import { Painter, ring, nameWall } from './draw.js?v=23';
-import { PhotoScan } from './photo.js?v=23';
-import { SIDES } from './extras.js?v=23';
-import { DragTrace } from './trace.js?v=23';
-import { CornerShots } from './shots.js?v=23';
-import { Survey } from './survey.js?v=23';
-import { Claude, MODELS, saved } from './ask.js?v=23';
-import { Eye } from './eye.js?v=23';
-import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=23';
-import { Gesture, Arc } from './gesture.js?v=23';
+import * as C from './core.js?v=24';
+import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=24';
+import { drawModel } from './model.js?v=24';
+import { Tilt } from './tilt.js?v=24';
+import { Painter, ring, nameWall } from './draw.js?v=24';
+import { PhotoScan } from './photo.js?v=24';
+import { SIDES } from './extras.js?v=24';
+import { DragTrace } from './trace.js?v=24';
+import { CornerShots } from './shots.js?v=24';
+import { Survey } from './survey.js?v=24';
+import { Claude, MODELS, saved } from './ask.js?v=24';
+import { Eye } from './eye.js?v=24';
+import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=24';
+import { Gesture, Arc } from './gesture.js?v=24';
 
 const $ = id => document.getElementById(id);
 const GREEN = [0.25, 0.9, 0.45, 1], AMBER = [1, 0.75, 0.2, 1], WHITE = [1, 1, 1, 0.95], FAINT = [1, 1, 1, 0.45], BLUE = [0.35, 0.7, 1, 1];
@@ -22,7 +22,7 @@ const REACH = { auto: 7, assist: 12, manual: 0 };
 // Corners this close to the cross are offered as choices when there are several.
 const PICK = { auto: 10, assist: 14, manual: 0 };
 const HOLD = 1500; // Milliseconds the cross must rest on a found corner before it is marked.
-const VERSION = 'web-0.14';
+const VERSION = 'web-0.15';
 const LINE = 0.0035, SAVED = 'room-scan-last';
 
 const tilt = new Tilt();
@@ -798,7 +798,7 @@ const photoTools = () => ({ eye, claude: new Claude(saved.key, saved.model), toa
 
 /** Carries a finished trace over to Photo mode in the same AR session, so both share one set of positions. */
 function addDetails(from) {
-  const r = from.room, done = from.result(), survey = Survey.fromTrace({ sides: done.sides, openings: from.openings, look: { name: done.name || '', wallColor: done.wallColor || null, floorColor: done.floorColor || null }, floorY: r.floorY, height: r.height, corners: r.corners.map(c => [...c]), eyes: [{ ...from.camera }, ...(from.eyes || [])] });
+  const r = from.room, done = from.result(), survey = Survey.fromTrace({ sides: done.sides, square: done.rightAngles, openings: from.openings, look: { name: done.name || '', wallColor: done.wallColor || null, floorColor: done.floorColor || null }, floorY: r.floorY, height: r.height, corners: r.corners.map(c => [...c]), eyes: [{ ...from.camera }, ...(from.eyes || [])] });
   from.over = true;
   $('mode').hidden = true;
   clearMarks();

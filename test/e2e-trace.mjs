@@ -44,6 +44,17 @@ async function run(options) {
   const height = await page.evaluate(() => scanNow.survey.active.height); assert.ok(Math.abs(height - (CEIL - FLOOR)) < (options.tilt ? 0.08 : 0.02), `height ${height}`);
   (await corners()).forEach((c, i) => near(c, P[i]));
 
+  // A dot that is already placed can be tapped and moved, and the walls beside a right angle move along.
+  const start = await corners(); await aim(page, inward(P[2], 0.3)); await page.click('#square'); await settle(page); assert.match(await page.textContent('#toast'), /small square/); await shot('square');
+  assert.equal(await page.evaluate(() => scanNow.survey.active.corners.filter(c => scanNow.survey.isSquare(scanNow.survey.active, c)).length), 4);
+  await page.mouse.click(...await real(P[2])); await settle(page); assert.equal(await page.textContent('#title'), 'Move this corner'); assert.match(await step(), /right angle stays/);
+  await by(P[2], { x: W - 0.3, z: D - 0.2 }); await press('up'); await press('down'); await shot('move');
+  await page.click('#alts button:has-text("Put it back")'); await settle(page); near((await corners())[2], P[2]);
+  await page.mouse.click(...await real(P[2])); await settle(page); await by(P[2], { x: W - 0.3, z: D - 0.2 }); await next();
+  const moved = await corners(); near(moved[2], { x: W - 0.3, z: D - 0.2 }); near(moved[1], { x: W - 0.3, z: 0 }); near(moved[3], { x: 0, z: D - 0.2 }); near(moved[0], P[0]);
+  await page.click('#back'); await settle(page); near((await corners())[1], P[1]); await page.click('#square'); await settle(page);
+  await page.click('#back'); await settle(page); await page.click('#back'); await settle(page); (await corners()).forEach((c, i) => near(c, start[i], 1e-6));
+
   // The phone loses track: the outline is now 40 cm and 6 degrees off. Two drags put it back.
   const before = await corners();
   await page.evaluate(() => { const a = 3 * Math.PI / 180; scanNow.space = scanNow.space.getOffsetReferenceSpace(new XRRigidTransform({ x: 0.3, y: 0, z: -0.25 }, { x: 0, y: Math.sin(a), z: 0, w: Math.cos(a) })); });

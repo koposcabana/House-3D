@@ -109,3 +109,17 @@ test('a side can be stairs, a railing or an opening, and that is kept through un
   s.undo(); s.decide({ kind: { id: b, type: 'wall' } }); assert.deepEqual(kinds(s), [['wide opening', true]]);
   assert.deepEqual(s.toResult().rooms[0].sides, ['wall', 'wall', 'wide opening', 'wall']);
 });
+test('moving a corner keeps right angles while they are on, and only then', () => {
+  const s = new Survey(FLOOR), eye = { x: 2, y: 0, z: 2 }, mark = (x, z, from = null) => { s.decide({ mark: { x, z, eye }, from }); return s.active.corners.at(-1).id; };
+  s.hand = true;
+  const a = mark(0, 0), b = mark(5, 0.1, a), c = mark(5, 4, b), d = mark(0, 4, c); s.decide({ join: [d, a] });
+  const all = () => s.chain().map(k => s.isSquare(s.active, k)), at = id => { const k = s.active.corner(id); return [k.x, k.z]; };
+  assert.deepEqual(all(), [false, false, false, false]);
+  s.decide({ square: true }); assert.deepEqual(all(), [true, true, true, true]);
+  const before = [a, b, c, d].map(at); s.decide({ move: { id: c, x: 6, z: 4.5 } });
+  assert.deepEqual(all(), [true, true, true, true]); assert.deepEqual(at(c), [6, 4.5]); assert.deepEqual(at(a), before[0]);
+  assert.ok(Math.abs(at(b)[0] - 6) < 0.05 && Math.abs(at(d)[1] - 4.5) < 0.05, JSON.stringify([at(b), at(d)]));
+  assert.deepEqual(Survey.replay(s.record()).chain().map(k => k.id), s.chain().map(k => k.id));
+  s.undo(); assert.deepEqual([a, b, c, d].map(at), before);
+  s.decide({ square: false }); s.decide({ move: { id: c, x: 6, z: 4.5 } }); assert.deepEqual(at(b), before[1]);
+});

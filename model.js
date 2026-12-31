@@ -1,5 +1,5 @@
-import { wallTop } from './core.js?v=23';
-import { FIXTURES, SIDES, steps } from './extras.js?v=23';
+import { wallTop } from './core.js?v=24';
+import { FIXTURES, SIDES, steps } from './extras.js?v=24';
 
 const OPENING = { 'half wall': '#ffffff',  door: '#ffa24d', window: '#8fd3ff', 'wide opening': '#d9c2ff', stairs: SIDES.stairs.color, railing: SIDES.railing.color };
 
@@ -8,7 +8,7 @@ const OPENING = { 'half wall': '#ffffff',  door: '#ffa24d', window: '#8fd3ff', '
  * doors, windows and stairs as { type, from, to, bottom, top }. tops are the ceiling heights at the corners when they differ, folds are
  * ridges as { from, to, fromHeight, toHeight }, marks are outlets and the like as { type, at, height }, halfWalls are { corners, height }, and spots are places on the floor to point out as { at, color }. fills are floors to color, and light is where to stand next and what to point at. heading turns it so that up is the way the user faces, and you marks where they stand.
  */
-export function drawModel(canvas, { corners, walls, height, heading = 0, you = null, fills = [], light = null, active = -1, tilt = 0.6, openings = [], tops = null, folds = [], marks = [], halfWalls = [], spots = [] }) {
+export function drawModel(canvas, { corners, walls, height, heading = 0, you = null, fills = [], light = null, active = -1, tilt = 0.6, openings = [], tops = null, folds = [], marks = [], halfWalls = [], spots = [], squares = [] }) {
   const ratio = devicePixelRatio || 1, W = canvas.clientWidth, H = canvas.clientHeight, g = canvas.getContext('2d');
   if (canvas.width !== Math.round(W * ratio)) { canvas.width = Math.round(W * ratio); canvas.height = Math.round(H * ratio); }
   g.setTransform(ratio, 0, 0, ratio, 0, 0);
@@ -49,6 +49,9 @@ export function drawModel(canvas, { corners, walls, height, heading = 0, you = n
     // Stairs and railings have no wall above them.
     if (!['stairs', 'railing'].includes(w.side)) top.slice(1).forEach((p, k) => line(top[k], p, 1)); line(low[i], high[i], 1); line(low[j], high[j], 1);
   });
+  // Right angles.
+  g.strokeStyle = '#fff';
+  for (const [a, b, c] of squares) { line(flat(a), flat(b), 1.2); line(flat(b), flat(c), 1.2); }
   g.strokeStyle = '#ff8ad0';
   for (const f of folds) line(up(flat(f.from), f.fromHeight), up(flat(f.to), f.toHeight), 2);
   for (const o of openings) {

@@ -1,5 +1,5 @@
 // Puts a LineMesh on screen over the camera view.
-import { transform } from './core.js?v=23';
+import { transform } from './core.js?v=24';
 
 function buildProgram(gl) {
   const p = gl.createProgram();
@@ -45,4 +45,10 @@ export function nameWall(el, m, name, at) {
 export function ring(mesh, c, radius, width, color) {
   const at = i => ({ x: c.x + radius * Math.cos(i * Math.PI / 8), y: c.y, z: c.z + radius * Math.sin(i * Math.PI / 8) });
   for (let i = 0; i < 16; i++) mesh.line(at(i), at(i + 1), width, color);
+}
+
+/** A filled dot on the floor, about the same size on the screen from near and far. */
+export function dot(mesh, at, away, color) {
+  const r = Math.min(0.06, Math.max(0.012, away * 0.011)), edge = i => ({ x: at.x + r * Math.cos(i * Math.PI / 6), y: at.y, z: at.z + r * Math.sin(i * Math.PI / 6) });
+  for (let i = 0; i < 12; i++) mesh.quad([at, edge(i), edge(i + 1), at], color);
 }

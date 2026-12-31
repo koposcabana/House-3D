@@ -1,7 +1,7 @@
 // Corners: the person goes around one room clockwise and pictures each corner from wherever it is seen best. Several
 // angles of the same corner are combined into one place.
-import * as C from './core.js?v=23';
-import { DragTrace } from './trace.js?v=23';
+import * as C from './core.js?v=24';
+import { DragTrace } from './trace.js?v=24';
 
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
