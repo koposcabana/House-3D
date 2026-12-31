@@ -52,6 +52,17 @@ This time the person goes around the room and pictures one corner at a time, som
 - Report only the corner they pointed at, in corner. They aimed the middle of the picture at it, so it is normally the one closest to the middle. A corner listed as known is one they already have. Do not report that one, unless it is clearly what they aimed at.
 - Never work out floor from where furniture stands. Use null and give line instead: the same corner from another place then settles where it is.`;
 
+/** The questions when the person tapped a corner during a walkthrough: everything, and that corner. */
+export const TAPPED = object({ ...SCHEMA.properties, corner: CORNER.properties.corner });
+const TAP = `
+
+This time the person tapped the picture to point out a corner of the room that is hard to see. They stand in the room, so take it that there is one.
+- Find the upright line where two walls meet nearest to the tap, and report it in corner. The tap is only roughly right, by up to about an eighth of the picture's width.
+- Kitchen cabinets, counters, shelves or furniture may hide its floor and its ceiling. Then use null for those, and give line: a place on the upright line that you can see, such as between a counter and the cabinets above it. When things cover all of it, work out line from where the two wall surfaces would meet.
+- The front corner of a cabinet or counter is not the corner. Follow the walls behind it.
+- Never work out floor or ceiling from where cabinets or furniture stand.
+- Report all other corners in corners as usual, but not this one again.`;
+
 /** The extra questions for a room that is already traced. */
 export const DETAILS = object({ ...SCHEMA.properties,
   fixtures: { type: 'array', items: object({ type: { type: 'string', enum: ['outlet', 'light switch', 'thermostat', 'vent', 'network jack'] }, at: point }) },
@@ -95,11 +106,12 @@ Openings
 Colors are the main wall color and the main floor color as they would look in plain daylight, without shadows or tint from lamps.`;
 
 /** The request for one picture. known is from Survey.known, and width and height are the picture's size in pixels. */
-export function request({ model, image, width, height, known, details = false, one = false }) {
+export function request({ model, image, width, height, known, details = false, one = false, tap = null }) {
   const list = known.corners.filter(c => c.floor || c.x > 0 && c.x < 1).map(c => c.floor ? `${c.id}: expected near x ${Math.round(c.floor.x * width)}, y ${Math.round(c.floor.y * height)}` : `${c.id}: its upright line is expected near x ${Math.round(c.x * width)}, with its floor point outside the picture`);
   const text = [`This picture is ${width} by ${height} pixels.`, known.room ? `The room so far is called ${known.room}.` : '',
-    list.length ? `Corners already known, with where they should be. Expected places can be off by a few percent. Reuse the id when you see the same corner, and report where you actually see it:\n${list.join('\n')}` : 'No known corner is expected in this picture.'].filter(Boolean).join('\n');
-  const body = { model, max_tokens: 12000, system: details ? SYSTEM + MORE : one ? SYSTEM + ONE : SYSTEM, output_config: { effort: 'medium', format: { type: 'json_schema', schema: details ? DETAILS : one ? CORNER : SCHEMA } },
+    list.length ? `Corners already known, with where they should be. Expected places can be off by a few percent. Reuse the id when you see the same corner, and report where you actually see it:\n${list.join('\n')}` : 'No known corner is expected in this picture.',
+    tap ? `The person tapped at x ${Math.round(tap.x * width)}, y ${Math.round(tap.y * height)}.` : ''].filter(Boolean).join('\n');
+  const body = { model, max_tokens: 12000, system: details ? SYSTEM + MORE : one ? SYSTEM + ONE : tap ? SYSTEM + TAP : SYSTEM, output_config: { effort: 'medium', format: { type: 'json_schema', schema: details ? DETAILS : one ? CORNER : tap ? TAPPED : SCHEMA } },
     messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: image } }, { type: 'text', text }] }] };
   // If a safety filter stops the first model by mistake, another one answers instead.
   return model.startsWith('claude-opus') ? { ...body, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } : body;
@@ -139,7 +151,7 @@ export class Claude {
   /** Switches to another key. */
   use(key) { this.key = key; this.client = null; }
   /** The library is only downloaded when this mode is used. */
-  load() { return this.loading ||= import('./claude/anthropic.js?v=36').catch(e => { this.loading = null; throw e; }); }
+  load() { return this.loading ||= import('./claude/anthropic.js?v=37').catch(e => { this.loading = null; throw e; }); }
   async describe(picture, signal) {
     const sdk = await this.load().catch(() => { throw new AskError('Claude’s connection code did not load. Check the connection, then send the picture again.', 'resend'); });
     this.client ||= new sdk.default({ apiKey: this.key, dangerouslyAllowBrowser: true, timeout: 90000, maxRetries: 2 });

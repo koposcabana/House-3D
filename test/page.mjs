@@ -53,7 +53,13 @@ export async function claude(page, house, floorY, { calls = [], failures = [], o
     const s = describe({ camera: eye, matrix: pose, view, projection }, house, floorY, noise), px = p => p && { x: Math.round(p.x * w), y: Math.round(p.y * high) };
     const body = { upside_down: over, ...s, corners: s.corners.map(c => ({ ...c, floor: px(c.floor), ceiling: px(c.ceiling), wall_left: px(c.wall_left), wall_right: px(c.wall_right) })), openings: s.openings.map(o => ({ ...o, left: px(o.left), right: px(o.right), top: px(o.top) })), fixtures: s.fixtures.map(f => ({ ...f, at: px(f.at) })), ceiling_lines: s.ceiling_lines.map(l => ({ start: px(l.start), end: px(l.end) })), half_walls: s.half_walls.map(w => ({ left: px(w.left), right: px(w.right), top: px(w.top) })) };
     over = false;
-    if (q.output_config.format.schema.properties.corner) {
+    const tap = words.text.match(/tapped at x (\d+), y (\d+)/);
+    if (tap) {
+      // Behind cabinets only a piece of the upright line shows, at the height of a counter.
+      const [x, z] = house.blind, v = view, p = { x, y: floorY + 1.2, z }, Q = i => v[i] * p.x + v[4 + i] * p.y + v[8 + i] * p.z + v[12 + i], d = -Q(2), P = projection;
+      const lx = ((P[0] * Q(0) + P[8] * Q(2)) / d + 1) / 2 * w, ly = (1 - (P[5] * Q(1) + P[9] * Q(2)) / d) / 2 * high;
+      body.corner = d > 0.1 && Math.abs(lx - tap[1]) < w / 6 ? { floor: null, ceiling: null, line: { x: Math.round(lx), y: Math.round(ly) }, left_side: 'wall', right_side: 'wall' } : null;
+    } else if (q.output_config.format.schema.properties.corner) {
       const c = body.corners.filter(c => c.floor).sort((a, b) => Math.abs(a.floor.x - w / 2) - Math.abs(b.floor.x - w / 2))[0], hide = c && hidden(eye);
       body.corner = c ? { floor: hide ? null : c.floor, ceiling: c.ceiling, line: { x: c.floor.x, y: c.floor.y - 60 }, left_side: 'wall', right_side: c.right_side } : null; delete body.corners;
     }

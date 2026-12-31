@@ -1,10 +1,10 @@
 // Photo mode: one picture at a time. Claude finds the corners, and a light shows where to take the next picture.
-import * as C from './core.js?v=36';
-import { Survey, markNext } from './survey.js?v=36';
-import { FIXTURES, SIDES, isStairs, isOpen, typeName, steps, topEdge, topAt, say, lookAt, halfWallEnd, counts, footprint, thickness, usualThickness } from './extras.js?v=36';
-import { Painter, ring, dot, nameWall } from './draw.js?v=36';
-import { turnTo, lostText } from './guide.js?v=36';
-import { FLOOR, CEILING } from './corner.js?v=36';
+import * as C from './core.js?v=37';
+import { Survey, markNext } from './survey.js?v=37';
+import { FIXTURES, SIDES, isStairs, isOpen, typeName, steps, topEdge, topAt, say, lookAt, halfWallEnd, counts, footprint, thickness, usualThickness } from './extras.js?v=37';
+import { Painter, ring, dot, nameWall } from './draw.js?v=37';
+import { turnTo, lostText } from './guide.js?v=37';
+import { FLOOR, CEILING } from './corner.js?v=37';
 
 const GREEN = [0.25, 0.9, 0.45, 1], AMBER = [1, 0.75, 0.2, 1], WHITE = [1, 1, 1, 0.95], FAINT = [1, 1, 1, 0.3], BLUE = [0.35, 0.7, 1, 1], LIGHT = [1, 0.9, 0.45, 1];
 const OPENING = { door: [1, 0.64, 0.3, 1], window: [0.56, 0.83, 1, 1], 'wide opening': [0.85, 0.76, 1, 1], stairs: [1, 0.54, 0.82, 1], 'stairs down': [1, 0.54, 0.82, 1], railing: [0.5, 0.88, 0.82, 1] }, TINT = [0.35, 0.7, 1, 0.16], PINK = [1, 0.54, 0.82, 1];
@@ -437,6 +437,7 @@ export class PhotoScan {
     const circle = near && this.markerAt, own = circle && !this.picked ? Math.hypot((circle[0] - at[0]) * innerWidth, (circle[1] - at[1]) * innerHeight) : Infinity;
     if (near?.d < 34 && !(own < near.d)) { if (near.c.id !== this.picked?.id) this.pick(near.c); navigator.vibrate?.(20); return; }
     if (this.picked) return;
+    if (!this.marking && this.pointOut?.(at)) return;
     const p = this.marking && this.floorAt(at);
     if (this.marking && this.marker?.touched) return; // It only moves by dragging and arrows once it has been placed, so a stray tap does nothing.
     if (p) { this.keepCircle(); this.setMarker(p); }
@@ -544,7 +545,7 @@ export class PhotoScan {
     else if (!list.some(({ r, c }) => s.isSquare(r, c))) this.toast('Right angles are on, but no corner here is close enough to one, so nothing changed.');
     else {
       const to = Math.max(...before.map(b => flat(b, corner(b) || b))), odd = s.fitSquare()?.odd || 0;
-      this.toast(`Right angles are on and marked with a small square. No corner moved more than ${(to * this.scaleFactor * 39.37).toFixed(1)} inches.${odd ? ` ${odd} wall${odd > 1 ? 's lean' : ' leans'} too far and stay${odd > 1 ? '' : 's'} slanted. A corner may be missing there.` : ''}`);
+      this.toast(`Right angles are on and marked with a small square. No corner moved more than ${(to * this.scaleFactor * 39.37).toFixed(1)} inches.${odd ? ` ${odd} wall${odd > 1 ? 's run' : ' runs'} diagonally across the floor plan and stay${odd > 1 ? '' : 's'} that way. A corner may be missing there.` : ''}`);
     }
     if (!this.marking) this.replan();
     this.save(this.result());
@@ -943,6 +944,10 @@ export class PhotoScan {
         else if (edge) dot(mesh, { x: edge.x, y, z: edge.z }, C.distance(this.camera, { x: edge.x, y, z: edge.z }) * 1.4, OPENING[put]);
         if (!put && g && c && this.side !== 'wall' && flat(c, g) > 0.3) this.opening({ type: this.side, a: c, b: g, low: 0, high: this.side === 'railing' ? 0.95 : 2.4 }, y);
       }
+      // A corner the person tapped, and the line on which it must lie until it was tapped from another spot.
+      if (this.tip) dot(mesh, this.tip.at, C.distance(this.camera, this.tip.at) * 2, BLUE);
+      const half = this.walk && s.halfTold;
+      if (half) mesh.dashed({ x: half.eye.x + Math.sin(half.way) * 0.4, y, z: half.eye.z - Math.cos(half.way) * 0.4 }, { x: half.eye.x + Math.sin(half.way) * 7, y, z: half.eye.z - Math.cos(half.way) * 7 }, LINE * 1.5, BLUE);
       this.wall(m, p, y);
       this.wallTag.style.background = g ? '#40e673' : '';
       if (g) nameWall(this.wallTag, m, this.putting ? `Edge of the ${this.putting.type}?` : this.hand && !g.closes ? '' : g.closes ? 'Back at the start?' : { wall: 'Next corner?', stairs: 'End of the step?', 'stairs down': 'End of the stairs?', railing: 'End of the railing?' }[this.side] || 'End of the opening?', () => ({ x: g.x, y: y + 0.6, z: g.z }));

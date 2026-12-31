@@ -70,3 +70,14 @@ test('a second room takes the ceiling height of the first', () => {
   const s = start(); around(s, 2.5, 2); around(s, 1.5, 2.6); see(s, 1.5, 2, 5, 0, k => k); upward(s, HOUSE, 2.5, 2); assert.ok(Math.abs(s.rooms[0].height - 2.5) < 0.05, String(s.rooms[0].height));
   see(s, 5.6, 2.85, 7, 0.2); upward(s, { ...HOUSE, couches: true }, 6, 1.8); const k = s.rooms[1]; assert.ok(k.corners.length >= 4, JSON.stringify(k.corners)); assert.ok(Math.abs(s.tall(k) - 2.5) < 0.05);
 });
+
+/** The person taps a corner that cabinets hide, so Claude only sees a piece of its upright line. */
+const tapped = (s, x, z, [cx, cz]) => { const photo = shoot({ x, y: 0, z }, { x: cx, y: -0.3, z: cz }); s.said = null; s.apply({ photo, seen: { ...describe(photo, { ...HOUSE, blind: [cx, cz] }, FLOOR), told: { floor: null, ceiling: null, line: { x: 0.5, y: 0.5 }, right_side: 'wall' } }, spots: {}, live: true, wanted: 'walk' }); return s.said; };
+test('a tapped corner behind cabinets is where the walls that lead to it cross the line of sight', () => {
+  const s = start(), house = { ...HOUSE, blind: [0, 0] }; for (const [x, z] of [[2.5, 2], [1.5, 2.6]]) for (let i = 0; i < 10; i++) { const photo = shoot({ x, y: 0, z }, { x: x + 2 * Math.sin(i * 0.6283), y: -0.7, z: z - 2 * Math.cos(i * 0.6283) }); s.apply({ photo, seen: describe(photo, house, FLOOR), spots: {}, live: true, wanted: 'walk' }); }
+  assert.equal(s.rooms[0].corners.length, 3); assert.equal(tapped(s, 2.5, 2, [0, 0]), 'placed'); assert.equal(s.rooms[0].corners.length, 4); assert.ok(s.rooms[0].outline()); near(s.rooms[0].corners.at(-1), [0, 0], 0.1);
+  assert.equal(tapped(s, 2, 2.4, [0, 0]), 'known'); assert.equal(Survey.replay(s.record()).rooms[0].corners.length, 4);
+});
+test('with no wall leading to it, a second tap from the side settles it', () => {
+  const s = start(); assert.equal(tapped(s, 2.5, 3.4, [0, 0]), 'again'); s.rooms[0].corners = []; assert.ok(s.halfTold); assert.equal(tapped(s, 3.6, 1, [0, 0]), 'placed'); assert.equal(s.halfTold, undefined); near(s.rooms[0].corners.find(c => c.told), [0, 0], 0.05);
+});

@@ -10,7 +10,7 @@ let seed = 7; const rough = () => { seed = (seed * 16807) % 2147483647; return (
 async function run(trouble, drift = '') {
   const calls = [], failures = trouble ? [null, { status: 401, body: { type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } } }] : [], shot = n => process.argv[2] && page.screenshot({ path: `${process.argv[2]}/walk-${n}.png` });
   const page = await open(browser, url, { camera: 'upright' }, { query: '', first: 'Walk slowly|look along|walls', before: async page => {
-    await claude(page, drift === 'couch' ? { ...HOUSE, couches: true } : HOUSE, FLOOR, { calls, failures, delay: n => n % 3 ? 100 : 900, noise: drift === 'noisy' ? rough : undefined });
+    await claude(page, drift === 'couch' ? { ...HOUSE, couches: true } : drift === 'tap' ? { ...HOUSE, blind: HOUSE.rooms[0].poly[0] } : HOUSE, FLOOR, { calls, failures, delay: n => n % 3 ? 100 : 900, noise: drift === 'noisy' ? rough : undefined });
     await page.check('[name=kind][value=walk]'); await page.fill('#key', KEY); await page.click('#keyForm button');
     if (!trouble) await page.screenshot({ path: `${process.argv[2] || '/tmp'}/walk-home.png`, fullPage: true });
   } });
@@ -63,6 +63,22 @@ async function run(trouble, drift = '') {
     await page.click('#alts button:has-text("Place a corner myself")'); await settle(page); assert.match(await text('#title'), /Mark the corner yourself/); await page.click('#alts button:has-text("Go on without it")'); await settle(page); assert.match(await text('#title'), /^Walkthrough/);
     return `trouble, ${(await state()).sent} pictures`;
   }
+  if (drift === 'tap') {
+    // Cabinets hide one corner. A tap shows Claude where it is.
+    await turn(1.9, 1.4); await calm(); await settle(page); assert.equal(await page.evaluate(() => scanNow.survey.rooms[0].corners.length), 3);
+    const tapIt = async (x, z, by = 0) => {
+      await go(x, z, 0, 0, -0.2); await settle(page); const n = (await state()).sent; await page.waitForFunction(() => !scanNow.reading.length);
+      const [px, py] = await page.evaluate(() => { const p = new DOMPoint(0, fake.FLOOR + 1.2, 0), m = scanNow.lens, v = new DOMMatrix([...m.matrix]).inverse().transformPoint(p), c = new DOMMatrix([...m.projection]).transformPoint(v); return [(c.x / c.w + 1) / 2 * innerWidth, (1 - c.y / c.w) / 2 * innerHeight]; });
+      await page.mouse.click(px + by, py); await page.waitForFunction(n => scanNow.sent > n, n, { timeout: 4000 }); await calm(); await settle(page);
+    };
+    await tapIt(1.9, 1.4, 14); await shot('tap');
+    const { corners, closed, tip } = await page.evaluate(() => ({ corners: scanNow.survey.rooms[0].corners.map(c => [c.x, c.z]), closed: !!scanNow.survey.rooms[0].outline(), tip: scanNow.tip })); assert.equal(tip, null);
+    assert.equal(corners.length, 4, JSON.stringify([corners, await text('#toast')])); const off = Math.min(...corners.map(([x, z]) => Math.hypot(x, z))); assert.ok(off < 0.12, `off by ${off}`); assert.ok(closed); assert.match(await text('#toast'), /Corner placed/);
+    // It stays after more pictures that do not show it.
+    await turn(1.2, 1.9, 6, 0.3); await calm(); await settle(page); assert.equal(await page.evaluate(() => scanNow.survey.rooms[0].corners.length), 4);
+    await tapIt(2.4, 1.2); assert.match(await text('#toast'), /already have/);
+    assert.deepEqual(page.errors, []); return `tap: corner off by ${off.toFixed(3)} m`;
+  }
   if (drift === 'couch') {
     // Furniture hides every floor corner, so only the ceiling shows where the walls are.
     for (const [x, z] of [[1.9, 1.4], [1, 2.1], [2.9, 0.8]]) for (let i = 0; i < 9; i++) { const a = i * 2 * Math.PI / 9; await go(x, z, x + 2 * Math.sin(a), z - 2 * Math.cos(a), 0.45); }
@@ -100,7 +116,7 @@ async function run(trouble, drift = '') {
 }
 process.on('unhandledRejection', () => {});
 // Too many phones at once make each one stutter, so there are two halves: 'one', 'two', or both in turn.
-const halves = { one: [[false], [true], [false, 'spin'], [false, 'noisy']], two: [[false, 'slow'], [false, 'jump'], [false, 'known'], [false, 'couch']] };
+const halves = { one: [[false], [true], [false, 'spin'], [false, 'noisy'], [false, 'tap']], two: [[false, 'slow'], [false, 'jump'], [false, 'known'], [false, 'couch']] };
 try { for (const runs of process.argv[3] ? [halves[process.argv[3]]] : Object.values(halves)) for (const x of await Promise.all(runs.map(([a, b]) => run(a, b).catch(e => { process.exitCode = 1; return e; })))) console.log(x); if (!process.exitCode) console.log('walkthrough passed'); }
 catch (e) { console.error(e); process.exitCode = 1; }
 finally { await browser.close(); server.close(); }

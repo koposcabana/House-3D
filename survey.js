@@ -1,9 +1,9 @@
 // Builds a house from pictures. Each picture comes with the phone's exact position and a list of what Claude saw in
 // it. This file turns those into rooms and picks the next place to stand. No browser dependencies.
-import { direction, hitHorizontal, heightAtVertical, transform, squareUp, mainTurn } from './core.js?v=36';
-import { compare, moveBy, movePhoto } from './drift.js?v=36';
-import { along, stairWall } from './parts.js?v=36';
-import { SIDES, isStairs, isOpen, suggestions, topAt, moved, footprint } from './extras.js?v=36';
+import { direction, hitHorizontal, heightAtVertical, transform, squareUp, mainTurn } from './core.js?v=37';
+import { compare, moveBy, movePhoto } from './drift.js?v=37';
+import { along, stairWall } from './parts.js?v=37';
+import { SIDES, isStairs, isOpen, suggestions, topAt, moved, footprint } from './extras.js?v=37';
 
 /** What to do when the person points out the next corner, after a side of this kind. */
 export const markNext = side => `Where does ${SIDES[side].the} to the right of the yellow line end?`;
@@ -35,7 +35,7 @@ const area = poly => poly.reduce((s, a, i) => { const b = poly[(i + 1) % poly.le
 
 /** One room. A corner's next is the corner at the right end of the wall on its right, seen from inside. */
 class Space {
-  constructor(id) { this.id = id; this.name = ''; this.corners = []; this.heights = []; this.openings = []; this.fixed = []; this.extras = []; this.hints = []; this.partials = []; this.sightings = []; this.measured = []; this.highs = []; this.parallax = null; this.used = []; this.leadsTo = new Map(); this.wallColor = this.floorColor = null; this.skipped = new Set(); }
+  constructor(id) { this.id = id; this.name = ''; this.corners = []; this.heights = []; this.openings = []; this.fixed = []; this.extras = []; this.hints = []; this.partials = []; this.sightings = []; this.measured = []; this.highs = []; this.parallax = null; this.used = []; this.sights = []; this.leadsTo = new Map(); this.wallColor = this.floorColor = null; this.skipped = new Set(); }
   get height() { const h = this.heightSet ? [this.heights[0]] : [...this.heights].sort((a, b) => a - b); return h.length ? h[h.length >> 1] : this.parallax ?? NaN; }
   corner(id) { return this.corners.find(c => c.id === id); }
   prev(c) { return this.corners.find(k => k.next === c.id); }
@@ -123,7 +123,7 @@ export class Survey {
     const r = this.active, heights = [...r.heights], found = this.place(photo, r, seen.corners || [], spots);
     r.heights = heights;
     // Places that rest on an assumed ceiling height say little about drift.
-    const sure = Number.isNaN(r.height) ? found.filter(f => f.tall === null) : found, known = this.rooms.flatMap(k => k.corners.filter(c => !c.guessed || !Number.isNaN(k.height))), missing = c => { const q = inPicture(photo, { x: c.x, y: this.floorY, z: c.z }); return !!q && q.x > 0.08 && q.x < 0.92 && q.y > 0.05 && q.y < 0.95 && !found.some(f => far(f, c) < 0.12); };
+    const sure = Number.isNaN(r.height) ? found.filter(f => f.tall === null) : found, known = this.rooms.flatMap(k => k.corners.filter(c => !c.guessed || c.guessed !== 'told' && !Number.isNaN(k.height))), missing = c => { const q = inPicture(photo, { x: c.x, y: this.floorY, z: c.z }); return !!q && q.x > 0.08 && q.x < 0.92 && q.y > 0.05 && q.y < 0.95 && !found.some(f => far(f, c) < 0.12); };
     const now = sure.map(({ x, z, leftWay, rightWay, eye }) => ({ x, z, leftWay: leftWay?.angle ?? null, rightWay: rightWay?.angle ?? null, eye })), all = [...lately.filter(k => !now.some(f => far(f, k) < 0.4)), ...now];
     return { ...compare(all, known, photo.camera, now, missing), seen: now };
   }
@@ -204,14 +204,14 @@ export class Survey {
     this.photos.push({ ...photo, room: room.id });
     if (seen.room_name) room.name ||= seen.room_name;
     for (const [k, from] of [['wallColor', seen.wall_color], ['floorColor', seen.floor_color]]) if (/^#[0-9a-f]{6}$/i.test(from || '')) room[k] = from;
-    const found = this.place(photo, room, seen.corners || [], spots);
+    const told = seen.told, found = this.place(photo, room, [...(seen.corners || []), ...(told && (told.floor || told.ceiling) ? [{ ...told, told: true, id: null, edge: 'floor', wall_left: null, wall_right: null }] : [])], spots);
     for (const f of found) if (f.up) { room.used.push(f.tall); room.highs.push({ at: { x: f.eye.x - f.up.x * f.eye.y, z: f.eye.z - f.up.z * f.eye.y }, per: f.up, left: f.leftWay?.angle, right: f.rightWay?.angle }); }
     if (found.some(f => f.up)) room.parallax = ceilingFrom(room.highs, this.floorY);
     // A walkthrough is checked before a picture counts, in walk.js.
     if (!e.live) this.straighten(room, found);
     if (e.live) this.doubt(room, photo, found);
     // A traced room keeps its shape.
-    if (!this.trace) { for (const f of found) this.merge(room, f); this.link(room); this.fitSquare(); }
+    if (!this.trace) { for (const f of found) this.merge(room, f); if (told) this.tell(room, photo, told, found); this.link(room); this.fitSquare(); }
     this.oneFlight(room);
     const look = p => p ? direction(photo.matrix, photo.projection, p.x, p.y) : null;
     for (const o of seen.openings || []) room.sightings.push({ id: `D${++this.count}`, type: o.type, eye: photo.camera, left: look(o.left), right: look(o.right), top: look(o.top), leads: !this.trace && o.type !== 'window' && !isStairs(o.type) && !!o.leads_to_room });
@@ -478,7 +478,7 @@ export class Survey {
   doubt(room, photo, found) {
     const crossed = c => room.walls().some(([a, b]) => { if (a === c || b === c) return false; const s = (p, q, k) => (q.x - p.x) * (k.z - p.z) - (q.z - p.z) * (k.x - p.x); return s(a, b, photo.camera) * s(a, b, c) < 0 && s(photo.camera, c, a) * s(photo.camera, c, b) < 0; });
     for (const c of [...room.corners]) {
-      if (c.pinned || c.eyes.length > 1 || found.some(f => far(f, c) < 0.6)) continue;
+      if (c.pinned || c.told || c.eyes.length > 1 || found.some(f => far(f, c) < 0.6)) continue;
       const q = inPicture(photo, { x: c.x, y: this.floorY, z: c.z }), d = far(photo.camera, c);
       if (!q || q.x < 0.1 || q.x > 0.9 || q.y < 0.05 || q.y > 0.92 || d < 0.7 || d > 4.5 || crossed(c)) continue;
       c.missed = (c.missed || 0) + 1;
@@ -534,7 +534,7 @@ export class Survey {
       const level = c.edge === 'ceiling' ? this.floorY + tall : this.floorY;
       const way = p => { const q = p && !Number.isNaN(level) && hitHorizontal(ray(p), level, 12); const d = q && far(at, q); return d > 0.25 ? { angle: bearing(at, q), sure: Math.min(d, 2) / Math.max(1, far(photo.camera, at)) } : null; };
       const up = guessed && ray(high);
-      return [{ tall: guessed ? tall : null, up: up && { x: up.dir.x / up.dir.y, z: up.dir.z / up.dir.y }, x: at.x, z: at.z, id: c.id, left: !!c.wall_left, right: !!c.wall_right, side: SIDES[c.right_side] ? c.right_side : null, leftWay: way(c.wall_left), rightWay: way(c.wall_right), eye: photo.camera, weight: (guessed ? 0.3 : 1) / Math.max(1, far(photo.camera, at)) ** 2 }];
+      return [{ told: !!c.told, tall: guessed ? tall : null, up: up && { x: up.dir.x / up.dir.y, z: up.dir.z / up.dir.y }, x: at.x, z: at.z, id: c.id, left: !!c.wall_left || !!c.told, right: !!c.wall_right || !!c.told, side: SIDES[c.right_side] ? c.right_side : null, leftWay: way(c.wall_left), rightWay: way(c.wall_right), eye: photo.camera, weight: (guessed ? 0.3 : 1) / Math.max(1, far(photo.camera, at)) ** 2 }];
     });
   }
 
@@ -570,7 +570,8 @@ export class Survey {
     let c = this.match(room, f, this.taken.set);
     if (!c) { c = { id: `C${++this.count}`, x: f.x, z: f.z, weight: 0, guessed: true, next: null, left: false, right: false, leftWay: null, rightWay: null, leftEye: null, rightEye: null, eyes: [] }; room.corners.push(c); }
     // Once the floor of a corner is seen, that says where it is.
-    if (c.guessed && f.tall === null) { c.guessed = false; c.weight = 0; }
+    if (c.guessed === 'told' || c.guessed && f.tall === null) { c.guessed = f.tall !== null; c.weight = 0; }
+    if (f.told) c.told = true;
     const w = c.weight + f.weight;
     // What the person placed stays there.
     if (!c.pinned) { c.x = (c.x * c.weight + f.x * f.weight) / w; c.z = (c.z * c.weight + f.z * f.weight) / w; c.weight = w; }
@@ -588,6 +589,38 @@ export class Survey {
     c.eyes.push(f.eye);
     this.taken.set.add(c);
   }
+
+  /**
+   * The person pointed out a corner. When its floor or ceiling shows, it is placed like any other. Behind cabinets only the direction is known, and
+   * then the wall that leads to it, or the same corner tapped from another spot, says how far away it is. this.said becomes what came of it: placed, again or known.
+   */
+  tell(room, photo, told, found) {
+    if (found.some(f => f.told)) { this.said = 'placed'; return; }
+    this.said = null;
+    const p = told.line; if (!p) return;
+    const eye = photo.camera, d = direction(photo.matrix, photo.projection, p.x, p.y), way = Math.atan2(d.x, -d.z), ahead = (k, w) => toward(k, w, 1);
+    const near = room.corners.filter(c => far(c, eye) > 0.3 && Math.abs(wrap(bearing(eye, c) - way)) < 0.045)[0];
+    if (near) { near.told = true; this.said = 'known'; return; }
+    /** Where the line of sight crosses the line from a place in some direction, or null when it does not, or hardly turns away from it. */
+    const cross = (from, w, least) => {
+      const a = ahead({ x: 0, z: 0 }, way), b = ahead({ x: 0, z: 0 }, w), det = a.x * b.z - a.z * b.x; if (Math.abs(det) < 0.2) return null;
+      const x = from.x - eye.x, z = from.z - eye.z, t = (x * b.z - z * b.x) / det, u = (x * a.z - z * a.x) / det;
+      return t > 0.4 && t < 9 && u > least && u < 9 ? { x: eye.x + a.x * t, z: eye.z + a.z * t } : null;
+    };
+    // Walls that lead away from a corner to an end that is not known yet.
+    const walls = room.corners.flatMap(c => [...(!c.next && c.rightWay !== null ? [{ c, right: true, at: cross(c, c.rightWay, 0.3) }] : []), ...(!room.prev(c) && c.leftWay !== null ? [{ c, right: false, at: cross(c, c.leftWay, 0.3) }] : [])]).filter(k => k.at);
+    const one = walls.length && walls.every(k => far(k.at, walls[0].at) < 0.4), again = [...room.sights].reverse().filter(s => !s.done).map(s => ({ s, at: cross(s.eye, s.way, 0.4) })).find(k => k.at);
+    const at = again ? again.at : one ? { x: walls.reduce((s, k) => s + k.at.x, 0) / walls.length, z: walls.reduce((s, k) => s + k.at.z, 0) / walls.length } : null;
+    if (!at) { room.sights.push({ eye: { x: eye.x, z: eye.z }, way, done: false }); this.said = 'again'; return; }
+    if (again) again.s.done = true;
+    let c = room.corners.find(k => far(k, at) < 0.3);
+    if (!c) { c = { id: `C${++this.count}`, ...at, weight: 0.2, guessed: 'told', next: null, leftWay: null, rightWay: null, leftEye: null, rightEye: null, eyes: [] }; room.corners.push(c); }
+    Object.assign(c, { told: true, left: true, right: true, side: c.side || (SIDES[told.right_side] ? told.right_side : null) }); c.eyes.push(eye);
+    for (const k of walls) if (k.c !== c && far(k.at, at) < 0.4) { if (k.right && !k.c.next && !room.prev(c)) k.c.next = c.id; else if (!k.right && !c.next && !room.prev(k.c)) c.next = k.c.id; }
+    this.said = 'placed';
+  }
+  /** The last line of sight to a corner that still needs a second look, or undefined. */
+  get halfTold() { return this.active.sights.filter(s => !s.done).at(-1); }
 
   /** How much of the stretch between two points has been in a picture of this room, and the first point that has not. */
   covered(room, a, b) {
