@@ -1,12 +1,14 @@
 // Walkthrough: the person just walks. Pictures are taken on their own whenever the view is steady and new, Claude reads
 // them in the background, and the parts of the house appear and get corrected along the way.
-import * as C from './core.js?v=35';
-import { FLOOR, CEILING } from './corner.js?v=35';
-import { moveBy, movePhoto, about, part, between, agree, leapt } from './drift.js?v=35';
-import { PhotoScan } from './photo.js?v=35';
+import * as C from './core.js?v=36';
+import { FLOOR, CEILING } from './corner.js?v=36';
+import { moveBy, movePhoto, about, part, between, agree, leapt } from './drift.js?v=36';
+import { PhotoScan } from './photo.js?v=36';
 
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 export const BATCH = 40, AT_ONCE = 4;
+/** A turn on the spot is one picture for each of these parts of a circle. */
+export const PARTS = 9;
 /** Whether a view shows something that the views so far do not. A place is looked at again once, later on, because a second angle corrects the first. */
 export function fresh(view, views, now) {
   const alike = views.filter(k => flat(k.eye, view.eye) < 0.8 && k.dir.x * view.dir.x + k.dir.y * view.dir.y + k.dir.z * view.dir.z > Math.cos(24 * Math.PI / 180));
@@ -16,16 +18,34 @@ export function fresh(view, views, now) {
 export class Walk extends PhotoScan {
   constructor(session, gl, tools) { super(session, gl, tools); this.blank = 0; this.taken = []; this.paused = false; this.limit = BATCH; this.quietFor = 0; this.next = false; this.ending = false; this.lastShot = -9999;
     // path is how far the phone has gone, where turning counts too. good is the path up to which the model is known to fit.
-    this.path = 0; this.good = 0; this.unsure = null; this.held = []; this.trips = []; this.lastGlance = 0; this.pins = []; this.lastPins = 0; this.fixed = []; this.gone = false; this.track = []; this.signs = []; this.lately = []; this.glimpses = []; }
+    this.path = 0; this.good = 0; this.unsure = null; this.held = []; this.trips = []; this.lastGlance = 0; this.pins = []; this.lastPins = 0; this.fixed = []; this.gone = false; this.track = []; this.signs = []; this.spin = null; this.lately = []; this.glimpses = []; }
   async begin() { await super.begin(); this.space.addEventListener?.('reset', () => this.doubt('The phone lost its place.')); }
   frame(time, f) { this.xrFrame = f; if (this.lostAt != null && time - this.lostAt > 400) this.gone = true; super.frame(time, f); }
   /** From here on nothing is added to the model until a picture shows that it still fits, or how far it is off. */
   doubt(why, jump = true) {
+    if (jump && this.spin?.parts.size) { this.held.push(...this.spin.items); this.startSpin(); this.toast('The view jumped, so the turn starts over.'); }
     this.signs.push([why, Math.round(this.path * 10) / 10]);
     if (!this.survey || this.survey.active.corners.length + this.survey.rooms.length < 3 || this.unsure) { if (this.unsure) this.unsure.lone = 0; if (this.unsure && jump) { this.unsure.jump = this.path; this.path += 0.001; } return; }
     this.unsure = { why, jump: jump ? this.path : null, from: this.path, moves: [], tries: 0, stuck: false };
     if (jump) this.path += 0.001; // What comes next is after the jump, also when the phone stands still.
     navigator.vibrate?.([60, 60, 60]);
+  }
+  /** Turning on the spot shows a whole room at once, which says better than one or two corners where the phone is. */
+  startSpin() { this.path += 0.02; this.spin = { path: this.path - 0.01, eye: null, parts: new Set(), items: [], last: false }; this.lately = []; this.glimpses = []; this.trips = []; this.limit = Math.max(this.limit, this.sent + PARTS); this.problem = null; }
+  /** Which part of the circle this is, counted from where the turn began, or null when it has its picture already. */
+  partOf(dir) { const way = Math.atan2(dir.x, -dir.z), s = this.spin, k = Math.round((way - (s.from ?? way)) / (2 * Math.PI / PARTS)); return s.parts.has((k + 2 * PARTS) % PARTS) ? null : { way, k: (k + 2 * PARTS) % PARTS }; }
+  endSpin() {
+    const { spin, survey } = this, { items } = spin; this.spin = null;
+    // The pictures of the turn wait with the others, and come in once it is known where they belong.
+    this.held.push(...items);
+    const { state, move, sure, count } = survey.checkTurn(items.flatMap(k => k.seen), spin.eye || this.camera);
+    if (sure && state === 'off') { this.fix(move, spin.path); this.release(); }
+    else if (sure && state === 'good') { this.settled(); this.release(false); this.toast('In step: the lines are where they should be.'); }
+    else if (this.unsure || survey.active.corners.length > 2) {
+      if (!this.unsure) this.doubt('The turn did not match the lines.', false);
+      if (this.unsure) { this.unsure.lone = 0; this.unsure.stuck = true; } else this.release();
+      this.toast(count ? 'I found only some of the corners. Line up the room by hand.' : 'I did not find the corners of this room. Line up the room by hand.');
+    } else this.release();
   }
   /** The corners seen on the last few meters, but none from before a jump. */
   recent(list, path, most) { const from = this.unsure?.jump ?? -1; return list.filter(k => k.path > from && Math.abs(path - k.path) < most); }
@@ -57,6 +77,7 @@ export class Walk extends PhotoScan {
     this.track = [...this.track.filter((k, i, all) => time - k.time < 350 || i === all.length - 1), now]; this.gone = false;
     this.follow(time);
     if (this.busy || !this.eye.idle || time - this.lastGlance < 700 || time - this.lastShot < 300 || this.quietFor < 2) return;
+    if (this.spin) return;
     this.lastGlance = time;
     const photo = { camera: { ...this.camera }, matrix: view.transform.matrix.slice(), projection: view.projectionMatrix.slice() }, path = this.path, space = this.space, survey = this.survey;
     this.eye.look(view, aspect, FLOOR, this.ray.dir.y, spots => {
@@ -124,8 +145,8 @@ export class Walk extends PhotoScan {
   /** What the prompt shows about the walk. */
   get walk() {
     const p = this.plan;
-    return { paused: this.paused, sent: this.sent, dollars: this.claude.cost, reading: this.reading.length, full: this.sent >= this.limit, behind: this.reading.length >= AT_ONCE, ending: this.ending, unsure: this.unsure?.why, stuck: !!this.unsure?.stuck, done: p?.kind === 'done', rooms: this.survey?.rooms.length || 0,
-      hint: this.path - this.good > 14 && this.survey?.rooms.length + this.survey?.active.corners.length > 3 ? 'Look back at two corners you already have, so I can check that I am still in step.' : p?.kind === 'corner' && p.corner ? 'Next, look along the wall from the yellow line.' : p?.kind === 'ceiling' ? 'Tilt up to where the walls meet the ceiling.' : p?.kind === 'wall' ? 'I have not seen all the walls of this room yet.' : p?.kind === 'door' ? 'This room is done. Walk on to the next one.' : p?.kind === 'done' ? 'Every room I know about is mapped.' : 'Look at where the walls meet the floor.' };
+    return { paused: this.paused, sent: this.sent, dollars: this.claude.cost, reading: this.reading.length, full: this.sent >= this.limit, behind: this.reading.length >= AT_ONCE, ending: this.ending, unsure: this.unsure?.why, stuck: !!this.unsure?.stuck, spin: this.spin && { done: this.spin.parts.size, of: PARTS, last: this.spin.last }, done: p?.kind === 'done', rooms: this.survey?.rooms.length || 0,
+      hint: this.path - this.good > 14 && this.survey?.rooms.length + this.survey?.active.corners.length > 3 ? 'Look back at two corners you already have, or tap Spin to resync, so I can check that I am still in step.' : p?.kind === 'corner' && p.corner ? 'Next, look along the wall from the yellow line.' : p?.kind === 'ceiling' ? 'Tilt up to where the walls meet the ceiling.' : p?.kind === 'wall' ? 'I have not seen all the walls of this room yet.' : p?.kind === 'door' ? 'This room is done. Walk on to the next one.' : p?.kind === 'done' ? 'Every room I know about is mapped.' : 'Look at where the walls meet the floor.' };
   }
 
   guess(view, aspect, time) {
@@ -140,11 +161,12 @@ export class Walk extends PhotoScan {
     this.sense(view, aspect, time, was);
     this.quietFor = turned < 25 && speed < 0.8 ? this.quietFor + 1 : 0;
     // The first answer shows whether the camera picture arrives upside down, so nothing else goes out before it.
-    const atOnce = this.taken.some(k => k.answered) ? AT_ONCE : 1;
-    if (this.paused || this.ending || this.problem || this.busy || this.sent >= this.limit || this.reading.length >= atOnce || this.eye.status === 'ready' && !this.eye.idle && time - this.lastShot < 4000 || this.quietFor < 4 || time - this.lastShot < 900 || dir.y < -0.9 || dir.y > 0.6) return;
+    const atOnce = this.spin ? PARTS : this.taken.some(k => k.answered) ? AT_ONCE : 1;
+    if (this.paused || this.ending || this.problem || this.busy || this.sent >= this.limit || this.reading.length >= atOnce || this.eye.status === 'ready' && !this.eye.idle && time - this.lastShot < 4000 || this.quietFor < 4 || time - this.lastShot < 900 || dir.y < -0.9 || dir.y > (this.spin ? 0.35 : 0.6) || this.spin?.last) return;
     const look = { eye: { ...this.camera }, dir: { ...dir }, at: time, path: this.path };
     // To find its place again it may look at the same things once more, but standing still costs nothing.
-    if (!this.next && !fresh(look, this.unsure ? this.taken.filter(k => k.path >= this.unsure.from) : this.taken, time)) return;
+    const part = this.spin && this.partOf(dir);
+    if (this.spin ? !part : !this.next && !fresh(look, this.unsure ? this.taken.filter(k => k.path >= this.unsure.from) : this.taken, time)) return;
     const shot = this.eye.capture(view, aspect);
     // The camera picture can take a moment to arrive at the start.
     if (!shot) { if (++this.blank > 60) this.problem = { message: 'This phone is not sharing its camera picture, so Walkthrough cannot work. Finish, then choose Trace.', fix: 'camera' }; return; }
@@ -154,8 +176,9 @@ export class Walk extends PhotoScan {
       setTimeout(() => done({}), 5000);
     });
     this.lastShot = time; this.taken.push(look);
-    const photo = { camera: look.eye, matrix: view.transform.matrix.slice(), projection: view.projectionMatrix.slice(), view: view.transform.inverse.matrix.slice() }, item = { look, newRoom: this.next, path: this.path };
-    this.next = false; this.pin(this.path); if (this.unsure && ++this.unsure.tries > 8) this.unsure.stuck = true;
+    const photo = { camera: look.eye, matrix: view.transform.matrix.slice(), projection: view.projectionMatrix.slice(), view: view.transform.inverse.matrix.slice() }, item = { look, newRoom: this.next, path: this.path, spin: this.spin, part: part?.k };
+    if (part) { this.spin.from ??= part.way; this.spin.eye ||= { ...this.camera }; this.spin.parts.add(part.k); if (this.spin.parts.size === PARTS) this.spin.last = true; }
+    this.next = false; this.pin(this.path); if (this.unsure && !this.spin && ++this.unsure.tries > 8) this.unsure.stuck = true;
     this.sendAlong({ ...shot, photo, spots, flip: this.eye.flip }, item);
   }
   async sendAlong(shot, item) {
@@ -165,7 +188,7 @@ export class Walk extends PhotoScan {
     catch (e) {
       if (item.stop.signal.aborted) return;
       // The view counts as not seen, so it is taken again when the person looks there.
-      this.reading = this.reading.filter(k => k !== item); this.taken = this.taken.filter(k => k !== item.look);
+      this.reading = this.reading.filter(k => k !== item); this.taken = this.taken.filter(k => k !== item.look); if (item.spin) { item.spin.parts.delete(item.part); item.spin.last = false; }
       if (item.newRoom) { const after = this.reading.find(k => k.look.at > item.look.at); if (after) after.newRoom = true; else this.next = true; }
       if (e.fix !== 'retake') this.problem = { message: e.message.replace(/,? (then )?send (it|the picture) again\.?/i, ', then carry on.').replace(/\. Send the picture again\./, '.'), fix: e.fix || 'resend' };
     }
@@ -177,6 +200,7 @@ export class Walk extends PhotoScan {
     if (this.survey) this.decidePath();
     while (this.reading[0]?.answer) {
       const item = this.reading.shift(), s = this.survey, before = tally(s), { shot, answer: { seen, spots }, path } = item, u = this.unsure, early = u?.jump != null && path <= u.jump, { state, move, count, seen: corners } = s.check(shot.photo, seen, spots, early ? [] : this.recent(this.lately, path, 6));
+      if (item.spin) { item.seen = corners; if (item.spin === this.spin) this.spin.items.push(item); else this.held.push(item); some = true; continue; }
       if (!early) this.lately = [...this.recent(this.lately, path, 6), ...corners.map(k => ({ ...k, path }))].slice(-16);
       some = true;
       // Pictures from before the jump are fine.
@@ -197,6 +221,9 @@ export class Walk extends PhotoScan {
       const now = tally(s), more = Object.keys(now).filter(k => now[k] > (before[k] || 0));
       if (more.length && !this.unsure && state !== 'off') { this.toast(`Added: ${more.join(', ')}.`); navigator.vibrate?.(30); }
     }
+    if (this.spin?.last && !this.reading.length) { this.endSpin(); some = true; }
+    // Nothing waits on after a turn that was called off.
+    if (!this.spin && !this.unsure && this.held.length) this.release(false);
     if (some) { this.replan(); this.save(this.result()); }
     if (this.ending && !this.reading.length) { this.release(false); this.session.end(); }
   }
@@ -204,6 +231,9 @@ export class Walk extends PhotoScan {
     if (action === 'pause') this.paused = true;
     else if (action === 'go') { this.paused = false; this.problem = null; if (this.sent >= this.limit) this.limit = this.sent + BATCH; }
     else if (action === 'fits') { this.settled(); this.release(); }
+    else if (action === 'spin') this.startSpin();
+    else if (action === 'spinDone') this.spin.last = true;
+    else if (action === 'spinCancel') { this.held.push(...this.spin.items); this.spin = null; }
     else if (action === 'newRoom') { this.next = true; this.toast('The next picture starts a new room.'); }
     else if (action === 'end') { if (this.ending || !this.reading.length) this.session.end(); else { this.ending = true; } }
     else if (action === 'corner') { const p = this.survey.plan(this.camera, this.lens), next = p.kind === 'corner' && p.corner; this.problem = null; this.plan = { ...p, corner: next ? p.corner : undefined, mark: next ? 'next' : 'first', join: next ? p.join : null, stand: null, aim: null, text: next ? '' : 'Where is a corner of this room?' }; }

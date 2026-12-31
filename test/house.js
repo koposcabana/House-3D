@@ -40,7 +40,7 @@ export function describe(photo, house, floorY, noise = () => 0) {
   const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
   const corners = poly.flatMap((c, i) => {
     if (!sees(...c) || house.blind && c[0] === house.blind[0] && c[1] === house.blind[1]) return [];
-    const floor = at(c[0], floorY, c[1]), ceiling = at(c[0], floorY + (house.tops?.[i] ?? house.height), c[1]);
+    const floor = house.couches ? null : at(c[0], floorY, c[1]), ceiling = at(c[0], floorY + (house.tops?.[i] ?? house.height), c[1]);
     if (!floor && !ceiling) return [];
     const y = floor ? floorY : floorY + house.height;
     const along = to => { for (let t = 1; t > 0.04; t -= 0.05) { const q = mix(c, to, t), p = sees(...q) && at(q[0], y, q[1]); if (p) return p; } return null; };

@@ -1,10 +1,10 @@
 // Photo mode: one picture at a time. Claude finds the corners, and a light shows where to take the next picture.
-import * as C from './core.js?v=35';
-import { Survey, markNext } from './survey.js?v=35';
-import { FIXTURES, SIDES, isStairs, isOpen, typeName, steps, topEdge, topAt, say, lookAt, halfWallEnd, counts, footprint, thickness, usualThickness } from './extras.js?v=35';
-import { Painter, ring, dot, nameWall } from './draw.js?v=35';
-import { turnTo, lostText } from './guide.js?v=35';
-import { FLOOR, CEILING } from './corner.js?v=35';
+import * as C from './core.js?v=36';
+import { Survey, markNext } from './survey.js?v=36';
+import { FIXTURES, SIDES, isStairs, isOpen, typeName, steps, topEdge, topAt, say, lookAt, halfWallEnd, counts, footprint, thickness, usualThickness } from './extras.js?v=36';
+import { Painter, ring, dot, nameWall } from './draw.js?v=36';
+import { turnTo, lostText } from './guide.js?v=36';
+import { FLOOR, CEILING } from './corner.js?v=36';
 
 const GREEN = [0.25, 0.9, 0.45, 1], AMBER = [1, 0.75, 0.2, 1], WHITE = [1, 1, 1, 0.95], FAINT = [1, 1, 1, 0.3], BLUE = [0.35, 0.7, 1, 1], LIGHT = [1, 0.9, 0.45, 1];
 const OPENING = { door: [1, 0.64, 0.3, 1], window: [0.56, 0.83, 1, 1], 'wide opening': [0.85, 0.76, 1, 1], stairs: [1, 0.54, 0.82, 1], 'stairs down': [1, 0.54, 0.82, 1], railing: [0.5, 0.88, 0.82, 1] }, TINT = [0.35, 0.7, 1, 0.16], PINK = [1, 0.54, 0.82, 1];
@@ -45,15 +45,19 @@ export function photoPrompt(s) {
   if (s.choosing) return { title: 'What is this side?', text: `What runs along the ${s.choosing.corner ? 'blue' : 'green'} line on the floor?`, main: null, alts: [...Object.entries(SIDES).map(([k, v]) => button(`side:${k}`, v.label)), ...(s.hand && s.choosing.corner ? [button('typeSide', 'Type its real length')] : []), button('keepSide', 'Cancel')] };
   if (s.steadying) return { title, text: 'Hold still.', main: null, alts: [] };
   if (s.busy !== null) return { title, text: `Claude is looking at the picture. ${s.busy} s`, main: null, alts: [button('stop', 'Cancel this picture')] };
+  if (s.walk?.spin && !s.problem) {
+    const { done, of, last } = s.walk.spin, title = `Spin to resync: ${done} of ${of}`;
+    return { title, text: last ? 'Hold still. Claude is matching what you saw with the lines.' : done ? 'Keep turning slowly the same way, with the corners in view. Pictures are taken on their own.' : 'Stand in the middle of the room. Turn all the way around slowly, with the corners in view: at the floor, or at the ceiling where furniture hides the floor.', main: last ? null : button('spinDone', 'That is all I can see'), alts: [button('spinCancel', 'Cancel')] };
+  }
   if (s.walk && !s.plan?.mark) {
     const w = s.walk, count = `${w.sent} picture${w.sent === 1 ? '' : 's'}, about $${w.dollars.toFixed(2)}`, name = s.survey.active.name, title = `Walkthrough${name ? `: ${name}` : ''} (${count})`;
-    const end = button('end', w.ending ? 'Stop now without them' : 'Done: see my house'), corner = button('corner', 'Place a corner myself'), room = button('newRoom', 'I am in a new room');
+    const end = button('end', w.ending ? 'Stop now without them' : 'Done: see my house'), corner = button('corner', 'Place a corner myself'), room = button('newRoom', 'I am in a new room'), spin = button('spin', 'Spin to resync');
     if (s.problem) return { title, text: s.problem.message, main: s.problem.fix === 'camera' ? null : s.problem.fix === 'key' ? button('newKey', 'Enter another key') : button('go', 'Carry on'), alts: [end] };
-    if (w.stuck) return { title, text: 'I cannot tell where I am. If the lines sit on the real walls, tap the blue button. If not, line up the room by hand.', main: button('fits', 'The lines fit: carry on'), alts: [button('lineUp', 'Line up the room'), end] };
+    if (w.stuck) return { title, text: 'I cannot tell where I am. If the lines sit on the real walls, tap the blue button. If not, spin around in the middle of a room you already have, or line it up by hand.', main: button('fits', 'The lines fit: carry on'), alts: [corner, button('lineUp', 'Line up the room'), spin, end] };
     if (w.ending) return { title, text: `Finishing. Claude is still looking at ${w.reading} picture${w.reading === 1 ? '' : 's'}.`, main: null, alts: [end] };
     if (w.full) return { title, text: `That is ${count}. Take up to 40 more?`, main: button('go', 'Yes, keep going'), alts: [corner, end] };
     if (w.paused) return { title, text: 'Paused. No pictures are taken. You can drag corners and walls, or tap a wall to say what it is.', main: button('go', 'Carry on'), alts: [corner, end] };
-    return { title, text: w.unsure ? `${w.unsure} Look at a corner you already have, with the floor in view.` : w.behind ? 'Hold on a moment, Claude is catching up.' : !w.sent ? 'Walk slowly and look around. Point at where the walls meet the floor. Pictures are taken on their own.' : w.hint, main: button('pause', 'Pause'), alts: [corner, room, end] };
+    return { title, text: w.unsure ? `${w.unsure} Look at a corner you already have, with the floor in view, or tap Spin to resync.` : w.behind ? 'Hold on a moment, Claude is catching up.' : !w.sent ? 'Walk slowly and look around. Point at corners: at the floor, or at the ceiling where furniture hides the floor. Pictures are taken on their own.' : w.hint, main: button('pause', 'Pause'), alts: [corner, room, spin, end] };
   }
   if (s.problem) return { title, text: s.problem.message, main: s.problem.fix === 'resend' ? button('resend', 'Send it again') : ['key', 'camera'].includes(s.problem.fix) ? button('finish', 'Finish') : button('take', 'Take picture'), alts: [...(s.problem.fix === 'retake' ? [] : [button('take', 'Take a new picture')]), ...(s.details ? [button('trace', 'Mark one myself')] : []), ...(s.details && s.problem.fix === 'key' ? [button('newKey', 'Enter another key')] : [])] };
   const p = s.plan, take = button('take', 'Take picture');
@@ -533,14 +537,14 @@ export class PhotoScan {
   toggleSquare() {
     const on = this.saved.square = !this.square, s = this.survey;
     if (!s) return;
-    const list = s.chain(), before = list.map(c => ({ c: c.id, x: c.x, z: c.z }));
+    const list = s.rooms.flatMap(r => r.corners.map(c => ({ r, c }))), before = list.map(({ r, c }) => ({ r: r.id, c: c.id, x: c.x, z: c.z })), corner = b => s.rooms.find(r => r.id === b.r)?.corner(b.c);
     s.decide({ square: on });
     if (!on) this.toast('Right angles are off. Corners move freely.');
     else if (list.length < 3) this.toast('Right angles are on. Corners snap to them.');
-    else if (!list.some(c => s.isSquare(s.active, c))) this.toast('Right angles are on, but no corner here is close enough to one, so nothing changed.');
+    else if (!list.some(({ r, c }) => s.isSquare(r, c))) this.toast('Right angles are on, but no corner here is close enough to one, so nothing changed.');
     else {
-      const to = Math.max(...before.map(b => flat(b, s.active.corner(b.c))));
-      this.toast(`Right angles are on and marked with a small square. No corner moved more than ${(to * this.scaleFactor * 39.37).toFixed(1)} inches.`);
+      const to = Math.max(...before.map(b => flat(b, corner(b) || b))), odd = s.fitSquare()?.odd || 0;
+      this.toast(`Right angles are on and marked with a small square. No corner moved more than ${(to * this.scaleFactor * 39.37).toFixed(1)} inches.${odd ? ` ${odd} wall${odd > 1 ? 's lean' : ' leans'} too far and stay${odd > 1 ? '' : 's'} slanted. A corner may be missing there.` : ''}`);
     }
     if (!this.marking) this.replan();
     this.save(this.result());

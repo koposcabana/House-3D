@@ -152,3 +152,14 @@ test('a door lies on one wall and counts once', () => {
   r.look('door', [2.2, 1.2], [3.9, 2.9]); assert.deepEqual(r.found(), ['door'], 'straight across the room');
   r.look('door', [0, 2.2], [0, 1.3]); assert.deepEqual(r.found(), ['door', 'door'], 'another wall');
 });
+
+test('right angles hold for every wall in the house, also in rooms that were seen turned and between walls that are not joined yet', () => {
+  const s = new Survey(FLOOR), room = (id, pts, closed) => { const r = id === 1 ? s.rooms[0] : (s.rooms.push(Object.assign(Object.create(Object.getPrototypeOf(s.rooms[0])), structuredClone({ ...s.rooms[0], corners: [] }), { id })), s.rooms.at(-1)); r.corners = pts.map(([x, z], i) => ({ id: `R${id}${i}`, x, z, next: i < pts.length - 1 || closed ? `R${id}${(i + 1) % pts.length}` : null, eyes: [] })); return r; };
+  const turned = (pts, deg) => { const c = Math.cos(deg / 57.3), n = Math.sin(deg / 57.3); return pts.map(([x, z]) => [c * x - n * z, n * x + c * z]); };
+  room(1, [[0, 0], [6, 0.7], [6.2, 4], [0, 4]], true); room(2, turned([[7, 0], [10, 0], [10, 4], [7, 4]], 9), true); room(3, turned([[0, 6], [3, 6], [3, 9]], -8), false);
+  s.square = true; assert.deepEqual(s.fitSquare(), { odd: 0 });
+  const ways = s.rooms.flatMap(r => r.walls().map(([a, b]) => Math.atan2(b.z - a.z, b.x - a.x))); assert.equal(ways.length, 10);
+  for (const w of ways) { const d = (w - ways[0]) / (Math.PI / 2); assert.ok(Math.abs(d - Math.round(d)) < 1e-9, String(ways)); }
+  // A wall at 45 degrees is slanted for real.
+  room(3, turned([[0, 6], [3, 6], [5, 8]], 3), false); assert.deepEqual(s.fitSquare(), { odd: 1 });
+});

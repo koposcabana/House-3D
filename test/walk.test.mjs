@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Survey } from '../survey.js';
+import { Survey, ceilingFrom } from '../survey.js';
 import { fresh } from '../walk.js';
 import { describe, HOUSE } from './house.js';
 import { look } from './math.js';
@@ -47,4 +47,26 @@ test('one door that two pictures put in different places is still one door, and 
   const s = start(); around(s, 2.5, 2); around(s, 1.5, 2.6); see(s, 4.6, 2.85, 7, 2.85); see(s, 5.6, 2.85, 7, 0.2);
   see(s, 3, 2.6, 5, 2.9, k => ({ ...k, corners: [], openings: k.openings.map(o => ({ ...o, left: o.left && { ...o.left, x: o.left.x + 0.12, y: o.left.y - 0.03 }, right: o.right && { ...o.right, x: Math.min(1, o.right.x + 0.12), y: o.right.y - 0.03 } })) }));
   const doors = s.rooms[0].openings.filter(o => o.type === 'door' && o.mid); assert.equal(doors.length, 1, JSON.stringify(doors)); assert.equal(doors[0].to, 2);
+});
+
+/** Pictures that look up at the ceiling corners, in a house where furniture hides every floor corner. */
+const upward = (s, house, x, z, noise, n = 10) => { for (let i = 0; i < n; i++) { const photo = shoot({ x, y: 0, z }, { x: x + 2 * Math.sin(i / n * 6.283), y: 0.5, z: z - 2 * Math.cos(i / n * 6.283) }); s.apply({ photo, seen: describe(photo, house, FLOOR, noise), spots: {}, live: true, wanted: 'walk' }); } return s; };
+test('where furniture hides the floor, ceiling corners make the room, and two places to stand give its height', () => {
+  for (const height of [2.3, 2.44, 2.9]) for (const wobble of [0, 0.008]) {
+    let seed = 5; const noise = () => { seed = seed * 16807 % 2147483647; return (seed / 2147483647 - 0.5) * wobble; }, house = { ...HOUSE, height, couches: true }, s = start();
+    upward(s, house, 2.5, 2, noise); const r = s.rooms[0]; assert.equal(r.corners.length, 4, 'shown at once');
+    upward(s, house, 1.4, 2.9, noise); upward(s, house, 3.6, 1.2, noise); const q = s.rooms[0], tell = JSON.stringify([height, wobble, q.height, q.corners.map(c => [c.x, c.z])]);
+    assert.ok(Math.abs(q.height - height) < 0.06, tell); assert.equal(q.corners.length, 4, tell); for (const c of q.corners) near(c, [c.x > 2.5 ? 5 : 0, c.z > 2 ? 4 : 0], 0.15);
+    assert.ok(q.outline(), tell); const again = Survey.replay(s.record()).rooms[0].corners.map(c => [c.x, c.z]); again.forEach(([x, z], i) => near(q.corners[i], [x, z], 0.02));
+  }
+});
+test('one look at the floor corrects what an assumed ceiling height said', () => {
+  const s = start(), house = { ...HOUSE, height: 2.9 }; upward(s, { ...house, couches: true }, 2.5, 2); const off = Math.max(...s.rooms[0].corners.map(c => Math.hypot(c.x - (c.x > 2.5 ? 5 : 0), c.z - (c.z > 2 ? 4 : 0)))); assert.ok(off > 0.3);
+  s.decide({ markHeight: 2.9 }); for (const c of s.rooms[0].corners) near(c, [c.x > 2.5 ? 5 : 0, c.z > 2 ? 4 : 0], 0.05); assert.equal(s.rooms[0].corners.length, 4);
+  s.undo(); assert.equal(s.rooms[0].corners.length, 4);
+  assert.equal(ceilingFrom([], FLOOR), null);
+});
+test('a second room takes the ceiling height of the first', () => {
+  const s = start(); around(s, 2.5, 2); around(s, 1.5, 2.6); see(s, 1.5, 2, 5, 0, k => k); upward(s, HOUSE, 2.5, 2); assert.ok(Math.abs(s.rooms[0].height - 2.5) < 0.05, String(s.rooms[0].height));
+  see(s, 5.6, 2.85, 7, 0.2); upward(s, { ...HOUSE, couches: true }, 6, 1.8); const k = s.rooms[1]; assert.ok(k.corners.length >= 4, JSON.stringify(k.corners)); assert.ok(Math.abs(s.tall(k) - 2.5) < 0.05);
 });

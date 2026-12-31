@@ -120,7 +120,12 @@ async function run(options) {
   await alt('Add doors, windows and more'); assert.match(await page.textContent('#title'), /^Add features/); await shot('details');
   await page.click('#finish'); await page.waitForSelector('#result:not([hidden])'); await picture('result');
   // The finished model turns, zooms and moves, and goes full screen and back.
-  await page.reload(); await page.click('#last'); const look2 = () => page.evaluate(() => window.finalNow.state), ink = () => page.evaluate(() => document.getElementById('final').toDataURL()), box = await page.locator('#final').boundingBox(), [mx, my] = [box.x + box.width / 2, box.y + box.height / 2];
+  const seen = id => page.isVisible(id);
+  await page.reload(); await page.click('#last'); assert.ok(await seen('#home2')); if (process.argv[2]) await page.screenshot({ path: `${process.argv[2]}/trace-back.png` });
+  await page.click('#home2'); await page.waitForSelector('#home:not([hidden])'); assert.equal(await seen('#result'), false);
+  // The phone's own back: out of full screen first, then home.
+  await page.click('#last'); await page.click('#full'); await page.goBack(); await page.waitForFunction(() => !document.querySelector('#viewer.full')); assert.ok(await seen('#result')); await page.goBack(); await page.waitForSelector('#home:not([hidden])');
+  await page.click('#last'); const look2 = () => page.evaluate(() => window.finalNow.state), ink = () => page.evaluate(() => document.getElementById('final').toDataURL()), box = await page.locator('#final').boundingBox(), [mx, my] = [box.x + box.width / 2, box.y + box.height / 2];
   const first = await look2(), drawn = await ink(); await page.mouse.move(mx, my); await page.mouse.down(); await page.mouse.move(mx + 60, my + 40, { steps: 4 }); await page.mouse.up();
   const turned = await look2(); assert.ok(turned.heading > first.heading + 0.5 && turned.tilt > first.tilt); assert.notEqual(await ink(), drawn);
   const touch2 = (t, id, x, y) => page.evaluate(([t, id, x, y]) => document.getElementById('final').dispatchEvent(new PointerEvent(t, { pointerId: id, clientX: x, clientY: y, bubbles: true })), [t, id, x, y]);

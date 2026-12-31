@@ -10,7 +10,7 @@ let seed = 7; const rough = () => { seed = (seed * 16807) % 2147483647; return (
 async function run(trouble, drift = '') {
   const calls = [], failures = trouble ? [null, { status: 401, body: { type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } } }] : [], shot = n => process.argv[2] && page.screenshot({ path: `${process.argv[2]}/walk-${n}.png` });
   const page = await open(browser, url, { camera: 'upright' }, { query: '', first: 'Walk slowly|look along|walls', before: async page => {
-    await claude(page, HOUSE, FLOOR, { calls, failures, delay: n => n % 3 ? 100 : 900, noise: drift === 'noisy' ? rough : undefined });
+    await claude(page, drift === 'couch' ? { ...HOUSE, couches: true } : HOUSE, FLOOR, { calls, failures, delay: n => n % 3 ? 100 : 900, noise: drift === 'noisy' ? rough : undefined });
     await page.check('[name=kind][value=walk]'); await page.fill('#key', KEY); await page.click('#keyForm button');
     if (!trouble) await page.screenshot({ path: `${process.argv[2] || '/tmp'}/walk-home.png`, fullPage: true });
   } });
@@ -63,6 +63,28 @@ async function run(trouble, drift = '') {
     await page.click('#alts button:has-text("Place a corner myself")'); await settle(page); assert.match(await text('#title'), /Mark the corner yourself/); await page.click('#alts button:has-text("Go on without it")'); await settle(page); assert.match(await text('#title'), /^Walkthrough/);
     return `trouble, ${(await state()).sent} pictures`;
   }
+  if (drift === 'couch') {
+    // Furniture hides every floor corner, so only the ceiling shows where the walls are.
+    for (const [x, z] of [[1.9, 1.4], [1, 2.1], [2.9, 0.8]]) for (let i = 0; i < 9; i++) { const a = i * 2 * Math.PI / 9; await go(x, z, x + 2 * Math.sin(a), z - 2 * Math.cos(a), 0.45); }
+    await calm(); await settle(page); await shot('couch');
+    const { corners, height } = await page.evaluate(() => ({ corners: scanNow.survey.rooms[0].corners.map(c => [c.x, c.z]), height: scanNow.survey.rooms[0].height })); assert.equal(corners.length, 4, JSON.stringify(corners));
+    const off = Math.max(...corners.map(([x, z]) => Math.min(...HOUSE.rooms[0].poly.map(([a, b]) => Math.hypot(a - x, b - z))))); assert.ok(off < 0.1, `off by ${off}`); assert.ok(Math.abs(height - HOUSE.height) < 0.06, `height ${height}`);
+    assert.deepEqual(page.errors, []); return `couch: corners off by ${off.toFixed(3)} m, ceiling ${height.toFixed(2)} m`;
+  }
+  if (drift === 'spin') {
+    // Far off, and only the spin says so: nothing else is looked at in between.
+    await turn(1.9, 1.4); await calm(); await settle(page); await page.evaluate(() => fake.slip(24, 0.9, -0.6)); await settle(page); assert.equal(await page.getAttribute('#stepTag', 'data-state'), 'off');
+    await page.click('#alts button:has-text("Spin to resync")'); await settle(page); assert.match(await text('#title'), /^Spin to resync: \d of 9/); await shot('spin');
+    for (let i = 0; i < 24 && await page.evaluate(() => !!scanNow.walk.spin && !scanNow.walk.spin.last); i++) { const a = 0.3 + i * 2 * Math.PI / 9; await go(1.9, 1.5, 1.9 + 2 * Math.sin(a), 1.5 - 2 * Math.cos(a)); }
+    await calm(); await settle(page); assert.equal(await page.getAttribute('#stepTag', 'data-state'), 'ok', await text('#step'));
+    const { corners, fixes } = await page.evaluate(() => ({ corners: scanNow.survey.rooms.map(r => r.corners.length), fixes: scanNow.fixed })); assert.deepEqual(corners, [4]); assert.equal(fixes.length, 1); assert.ok(Math.abs(fixes[0].degrees - 24) < 2, JSON.stringify(fixes));
+    // Where each corner is drawn is where it really is.
+    const off = await page.evaluate(() => { const back = fake.drift.inverse(); return Math.max(...scanNow.survey.rooms[0].corners.map(c => { const p = back.transformPoint(new DOMPoint(c.x, 0, c.z)); return Math.min(...[[0, 0], [fake.W, 0], [fake.W, fake.D], [0, fake.D]].map(([x, z]) => Math.hypot(p.x - x, p.z - z))); })); });
+    assert.ok(off < 0.1, `off by ${off}`);
+    // Again when nothing is wrong, and called off halfway.
+    const n = (await state()).sent; await page.click('#alts button:has-text("Spin to resync")'); await go(1.9, 1.5, 3.8, 0); await page.click('#alts button:has-text("Cancel")'); await calm(); await settle(page); assert.equal(await page.evaluate(() => scanNow.held.length), 0); assert.ok((await state()).sent > n);
+    assert.deepEqual(page.errors, []); return `spin: ${JSON.stringify(fixes)}, corners off by ${off.toFixed(3)} m`;
+  }
   if (drift) return drifting();
   await turn(1.9, 1.4); await shot('one'); await go(1.9, 1.4, 3.8, 0, 0.9); await turn(1, 1.9, 6, 0.4); await calm(); await settle(page); await shot('room');
   assert.deepEqual((await state()).closed, [true], JSON.stringify(await state())); assert.match(await text('#title'), /living room \(\d+ pictures, about \$0\.\d\d\)/);
@@ -77,6 +99,8 @@ async function run(trouble, drift = '') {
   assert.deepEqual(page.errors, []); return `${s.sent} pictures, ${r.rooms.map(k => k.floorArea)} m2, $${r.ai.dollars}`;
 }
 process.on('unhandledRejection', () => {});
-try { for (const x of await Promise.all([run(false), run(true), run(false, 'slow'), run(false, 'jump'), run(false, 'known'), run(false, 'noisy')].map(p => p.catch(e => { process.exitCode = 1; return e; })))) console.log(x); if (!process.exitCode) console.log('walkthrough passed'); }
+// Too many phones at once make each one stutter, so there are two halves: 'one', 'two', or both in turn.
+const halves = { one: [[false], [true], [false, 'spin'], [false, 'noisy']], two: [[false, 'slow'], [false, 'jump'], [false, 'known'], [false, 'couch']] };
+try { for (const runs of process.argv[3] ? [halves[process.argv[3]]] : Object.values(halves)) for (const x of await Promise.all(runs.map(([a, b]) => run(a, b).catch(e => { process.exitCode = 1; return e; })))) console.log(x); if (!process.exitCode) console.log('walkthrough passed'); }
 catch (e) { console.error(e); process.exitCode = 1; }
 finally { await browser.close(); server.close(); }

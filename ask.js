@@ -81,7 +81,8 @@ Corners
 - right_side says what is to the right of the corner, seen from inside this room: wall, stairs, stairs down, wide opening or railing. A wall with a door, window or opening in the middle of it is still a wall. Use unclear when you cannot tell.
 - Door and window frames, cabinets, counters, furniture, curtains, beams and changes of paint color are not corners. Look past furniture to the real walls.
 - floor is where that line meets the floor itself, not the top of a baseboard. ceiling is where it meets the ceiling itself.
-- When furniture hides the floor point but the wall edges on both sides show where it must be, give that point. Otherwise use null. Use null when the point is outside the picture.
+- Always give ceiling when the place where the walls meet the ceiling is in the picture. It settles where the corner is, also when a couch, bed or cabinet hides the floor.
+- When furniture hides the floor point, use null for floor. Only when the ceiling is outside the picture too, and the wall edges on both sides show where the floor point must be, give that point. Use null when a point is outside the picture.
 - Leave out a corner when neither its floor nor its ceiling point can be placed.
 - wall_left and wall_right show which way each wall runs. Give a point where that wall meets the floor, as far from the corner as the wall runs straight and stays in the picture. If the floor edge cannot be seen on either side, use the ceiling edge for both and set edge to ceiling. Use null for a wall that faces away from the camera, is hidden or is outside the picture.
 - Report only this room. Leave out corners seen through a doorway.
@@ -138,7 +139,7 @@ export class Claude {
   /** Switches to another key. */
   use(key) { this.key = key; this.client = null; }
   /** The library is only downloaded when this mode is used. */
-  load() { return this.loading ||= import('./claude/anthropic.js?v=35').catch(e => { this.loading = null; throw e; }); }
+  load() { return this.loading ||= import('./claude/anthropic.js?v=36').catch(e => { this.loading = null; throw e; }); }
   async describe(picture, signal) {
     const sdk = await this.load().catch(() => { throw new AskError('Claude’s connection code did not load. Check the connection, then send the picture again.', 'resend'); });
     this.client ||= new sdk.default({ apiKey: this.key, dangerouslyAllowBrowser: true, timeout: 90000, maxRetries: 2 });

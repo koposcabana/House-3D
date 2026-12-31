@@ -36,7 +36,7 @@ const ways = (c, f, turn, most = 0.25) => ['leftWay', 'rightWay'].every(k => c[k
  * missing says whether a known corner should have been in the newest picture but was not. Returns { state, count, move }, where state is good when at least two are
  * where they should be, fair when one is, off when they only fit after a move that applies to all of them, hint when that rests on one corner and its walls, and unknown when nothing can be said.
  */
-export function compare(seen, known, eye, now = seen, missing = () => false) {
+export function compare(seen, known, eye, now = seen, missing = () => false, { most = MOST, widest = WIDEST } = {}) {
   const slack = f => 0.12 + 0.035 * far(f, f.eye || eye), fresh = new Set(now);
   const pairs = m => {
     const taken = new Set(), out = [];
@@ -46,16 +46,16 @@ export function compare(seen, known, eye, now = seen, missing = () => false) {
     }
     return out.some(([, f]) => fresh.has(f)) ? out : [];
   };
-  const none = { turn: 0, x: eye.x, z: eye.z, dx: 0, dz: 0 }, still = pairs(none).length, size = m => Math.hypot(m.dx, m.dz) / MOST + Math.abs(m.turn) / WIDEST;
+  const none = { turn: 0, x: eye.x, z: eye.z, dx: 0, dz: 0 }, still = pairs(none).length, size = m => Math.hypot(m.dx, m.dz) / most + Math.abs(m.turn) / widest;
   let best = null;
-  const weigh = (move, found) => { const count = found.length, score = count - 0.5 * size(move); if (count && Math.hypot(move.dx, move.dz) <= MOST && Math.abs(move.turn) <= WIDEST && (!best || score > best.score)) best = { move, count, score }; };
+  const weigh = (move, found) => { const count = found.length, score = count - 0.5 * size(move); if (count && Math.hypot(move.dx, move.dz) <= most && Math.abs(move.turn) <= widest && (!best || score > best.score)) best = { move, count, score }; };
   for (const f of now) for (const g of seen) {
     const l = far(f, g);
     if (f === g || l < 0.8) continue;
     for (const c of known) for (const d of known) {
       if (c === d || Math.abs(far(c, d) - l) > 0.1 + 0.05 * l) continue;
       const turn = wrap(bearing(f, g) - bearing(c, d));
-      if (Math.abs(turn) > WIDEST || !ways(c, f, turn) || !ways(d, g, turn)) continue;
+      if (Math.abs(turn) > widest || !ways(c, f, turn) || !ways(d, g, turn)) continue;
       const found = pairs(fit([[c, f], [d, g]], eye));
       if (found.length > 1) weigh(fit(found, eye), found);
     }

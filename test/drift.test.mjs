@@ -37,3 +37,10 @@ test('a stutter while turning is no jump, but a real one is', () => {
   assert.equal(leapt([at(0, 0, 0), at(300, 0, 0)], at(316, 0.6, 1.5)), false, 'the place comes a frame late');
   assert.equal(leapt([], at(0, 0, 0)), false);
 });
+
+test('a turn on the spot finds a room that is far off, and does not take part of one for sure', () => {
+  const s = Object.assign(new Survey(-1.4), { live: true }); s.rooms[0].corners = room.map((c, i) => ({ ...c, id: `C${i}`, next: null }));
+  const m = slip(40, 1.8, -1.2), seen = room.flatMap(p => [moveBy(m, p), { ...moveBy(m, p), x: moveBy(m, p).x + 0.05 }]), t = s.checkTurn(seen, moveBy(m, eye));
+  assert.equal(t.state, 'off'); assert.ok(t.sure); assert.equal(t.count, 4); for (const p of room) near(moveBy(t.move, p), moveBy(m, p), 0.06);
+  assert.equal(s.checkTurn(room, eye).state, 'good'); assert.equal(s.checkTurn([{ x: 2, z: 1.2 }, { x: 3, z: 2.8 }, { x: 1, z: 3 }], eye).sure, false);
+});

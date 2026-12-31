@@ -1,22 +1,22 @@
-import * as C from './core.js?v=35';
-import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=35';
-import { drawModel } from './model.js?v=35';
-import { Tilt } from './tilt.js?v=35';
-import { Painter, ring, nameWall } from './draw.js?v=35';
-import { PhotoScan } from './photo.js?v=35';
-import { View } from './view.js?v=35';
-import { drawPlan } from './plan.js?v=35';
-import { drawSolid } from './solid.js?v=35';
-import { asBuilt, parts, level } from './parts.js?v=35';
-import { SIDES, isStairs, typeName } from './extras.js?v=35';
-import { DragTrace } from './trace.js?v=35';
-import { Walk } from './walk.js?v=35';
-import { CornerShots } from './shots.js?v=35';
-import { Survey } from './survey.js?v=35';
-import { Claude, MODELS, saved } from './ask.js?v=35';
-import { Eye } from './eye.js?v=35';
-import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=35';
-import { Gesture, Arc } from './gesture.js?v=35';
+import * as C from './core.js?v=36';
+import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=36';
+import { drawModel } from './model.js?v=36';
+import { Tilt } from './tilt.js?v=36';
+import { Painter, ring, nameWall } from './draw.js?v=36';
+import { PhotoScan } from './photo.js?v=36';
+import { View } from './view.js?v=36';
+import { drawPlan } from './plan.js?v=36';
+import { drawSolid } from './solid.js?v=36';
+import { asBuilt, parts, level } from './parts.js?v=36';
+import { SIDES, isStairs, typeName } from './extras.js?v=36';
+import { DragTrace } from './trace.js?v=36';
+import { Walk } from './walk.js?v=36';
+import { CornerShots } from './shots.js?v=36';
+import { Survey } from './survey.js?v=36';
+import { Claude, MODELS, saved } from './ask.js?v=36';
+import { Eye } from './eye.js?v=36';
+import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=36';
+import { Gesture, Arc } from './gesture.js?v=36';
 
 const $ = id => document.getElementById(id);
 const GREEN = [0.25, 0.9, 0.45, 1], AMBER = [1, 0.75, 0.2, 1], WHITE = [1, 1, 1, 0.95], FAINT = [1, 1, 1, 0.45], BLUE = [0.35, 0.7, 1, 1];
@@ -27,7 +27,7 @@ const REACH = { auto: 7, assist: 12, manual: 0 };
 // Corners this close to the cross are offered as choices when there are several.
 const PICK = { auto: 10, assist: 14, manual: 0 };
 const HOLD = 1500; // Milliseconds the cross must rest on a found corner before it is marked.
-const VERSION = 'web-0.26';
+const VERSION = 'web-0.27';
 const LINE = 0.0035, SAVED = 'room-scan-last';
 
 const tilt = new Tilt();
@@ -759,7 +759,8 @@ addEventListener('keydown', e => { if (e.key === 'Escape' && $('viewer').classLi
 addEventListener('resize', () => { if (!$('result').hidden) drawFinal(); });
 function showResult(r) {
   result = r;
-  show('result');
+  show('result'); scrollTo(0, 0);
+  if (!history.state?.result) history.pushState({ result: true }, '');
   $('shared').textContent = '';
   $('share').disabled = !navigator.share;
   $('found').replaceChildren();
@@ -1024,7 +1025,14 @@ function ready() {
   $('start').disabled = !supported || photo && !key;
   $('start').textContent = supported === null ? 'Checking this phone' : !supported ? 'Not available here' : photo && !key ? 'Add your key below first' : 'Start scanning';
 }
-$('again').onclick = () => { show('home'); refreshLast(); };
+// Also the phone's own back button and swipe lead home, and out of the full screen model first.
+history.replaceState(null, '');
+$('again').onclick = $('home2').onclick = () => { if (history.state?.result) history.back(); else goHome(); };
+function goHome() { fill(false); show('home'); refreshLast(); scrollTo(0, 0); }
+addEventListener('popstate', () => {
+  if ($('result').hidden) return;
+  if ($('viewer').classList.contains('full')) { fill(false); history.pushState({ result: true }, ''); } else goHome();
+});
 $('last').onclick = () => showResult(load());
 $('copy').onclick = async () => {
   try { await navigator.clipboard.writeText(JSON.stringify(result, null, 1)); $('shared').textContent = 'Copied.'; } catch { $('shared').textContent = 'Copying was blocked. Use Share instead.'; }
