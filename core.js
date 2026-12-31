@@ -192,7 +192,7 @@ export class Room {
     if (this.closed) return 'The room is already closed. Undo to add more corners.';
     const n = this.corners.length, p = [x, z], last = this.corners[n - 1];
     if (last) {
-      if (Math.hypot(last[0] - x, last[1] - z) < 0.05) return 'That is too close to the last corner.';
+      if (Math.hypot(last[0] - x, last[1] - z) < 0.03) return 'That is too close to the last corner.';
       for (let i = 0; i + 2 < n; i++) {
         if (cross(this.corners[i], this.corners[i + 1], last, p)) return 'That wall would cross another wall. Mark corners in order around the room.';
       }

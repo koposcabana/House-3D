@@ -1,0 +1,108 @@
+// Asks Claude what is in one picture. Pictures go straight from the phone to Anthropic, with the person's own key.
+
+export const MODELS = {
+  'claude-opus-5-6': { name: 'Opus 5.6 (most careful)', input: 4, output: 20 },
+  'claude-haiku-5-5': { name: 'Haiku 5.5 (cheapest)', input: 0.1, output: 0.5 },
+};
+const KEY = 'room-scan-claude-key', MODEL = 'room-scan-claude-model';
+const read = k => { try { return localStorage.getItem(k); } catch { return null; } };
+const write = (k, v) => { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); return true; } catch { return false; } };
+export const saved = { get key() { return read(KEY) || ''; }, set key(v) { write(KEY, v.trim()); }, get model() { return MODELS[read(MODEL)] ? read(MODEL) : 'claude-opus-5-6'; }, set model(v) { write(MODEL, v); } };
+
+const object = properties => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false });
+const maybe = (schema, description) => ({ anyOf: [schema, { type: 'null' }], description });
+const point = object({ x: { type: 'integer' }, y: { type: 'integer' } });
+export const SCHEMA = object({
+  upside_down: { type: 'boolean', description: 'True when the floor is at the top of the picture.' },
+  room_name: { type: 'string', description: 'A plain name such as kitchen, or an empty string when unclear.' },
+  corners: { type: 'array', items: object({
+    id: maybe({ type: 'string' }, 'The id of the known corner this is, or null for a new one.'),
+    floor: maybe(point, 'Where the two walls meet the floor.'),
+    ceiling: maybe(point, 'Where the two walls meet the ceiling.'),
+    edge: { type: 'string', enum: ['floor', 'ceiling'], description: 'Which edge wall_left and wall_right are on.' },
+    wall_left: maybe(point, 'A second point on the edge of the wall to the left of this corner.'),
+    wall_right: maybe(point, 'A second point on the edge of the wall to the right of this corner.'),
+  }) },
+  openings: { type: 'array', items: object({
+    type: { type: 'string', enum: ['door', 'wide opening', 'window', 'stairs'] },
+    left: maybe(point, 'Left side, or null when cut off or hidden.'),
+    right: maybe(point, 'Right side, or null when cut off or hidden.'),
+    leads_to_room: { type: 'boolean' },
+  }) },
+  wall_color: maybe({ type: 'string' }, 'Hex color such as #e8e0d0.'),
+  floor_color: maybe({ type: 'string' }, 'Hex color such as #8a6040.'),
+});
+
+const SYSTEM = `You help build an empty 3D outline of a home from phone pictures. For each picture, report where the walls meet. The app knows exactly where the phone was, so each point you give is turned into a real position. A wrong point bends a wall, so leave out what you cannot place well.
+
+Coordinates are pixels from the top left of the picture.
+
+Corners
+- A corner is an upright line where two walls of this room meet. It can point inward or outward, as at the end of a wall or around a boxed-in pipe or chimney. When several small corners are close together, report each one.
+- Door and window frames, cabinets, counters, furniture, curtains, beams and changes of paint color are not corners. Look past furniture to the real walls.
+- floor is where that line meets the floor itself, not the top of a baseboard. ceiling is where it meets the ceiling itself.
+- When furniture hides the floor point but the wall edges on both sides show where it must be, give that point. Otherwise use null. Use null when the point is outside the picture.
+- Leave out a corner when neither its floor nor its ceiling point can be placed.
+- wall_left and wall_right show which way each wall runs. Give a point where that wall meets the floor, as far from the corner as the wall runs straight and stays in the picture. If the floor edge cannot be seen on either side, use the ceiling edge for both and set edge to ceiling. Use null for a wall that faces away from the camera, is hidden or is outside the picture.
+- Report only this room. Leave out corners seen through a doorway.
+
+Openings
+- Report doors, doorways, wide openings to other rooms, windows and stairs. Do not report cabinet doors, mirrors or pictures.
+- For a door or opening, left and right are where its two sides meet the floor. For a window, they are its lower corners.
+- leads_to_room is true for another room, a hallway or a walk-in closet. It is false for windows, stairs, shallow closets and doors that go outside. A closed inside door usually leads to a room.
+
+Colors are the main wall color and the main floor color as they would look in plain daylight, without shadows or tint from lamps.`;
+
+/** The request for one picture. known is from Survey.known, and width and height are the picture's size in pixels. */
+export function request({ model, image, width, height, known }) {
+  const list = known.corners.filter(c => c.floor || c.x > 0 && c.x < 1).map(c => c.floor ? `${c.id}: expected near x ${Math.round(c.floor.x * width)}, y ${Math.round(c.floor.y * height)}` : `${c.id}: its upright line is expected near x ${Math.round(c.x * width)}, with its floor point outside the picture`);
+  const text = [`This picture is ${width} by ${height} pixels.`, known.room ? `The room so far is called ${known.room}.` : '',
+    list.length ? `Corners already known, with where they should be. Expected places can be off by a few percent. Reuse the id when you see the same corner, and report where you actually see it:\n${list.join('\n')}` : 'No known corner is expected in this picture.'].filter(Boolean).join('\n');
+  const body = { model, max_tokens: 12000, system: SYSTEM, output_config: { effort: 'medium', format: { type: 'json_schema', schema: SCHEMA } },
+    messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: image } }, { type: 'text', text }] }] };
+  // If a safety filter stops the first model by mistake, another one answers instead.
+  return model.startsWith('claude-opus') ? { ...body, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } : body;
+}
+
+export class AskError extends Error { constructor(message, fix) { super(message); this.fix = fix; } }
+
+/** Claude's answer with every place from 0 to 1 instead of pixels. Throws AskError when it cannot be used. */
+export function answer(message, width, height) {
+  if (message.stop_reason === 'refusal') throw new AskError('Claude would not describe that picture. Take it again from a slightly different spot.', 'retake');
+  if (message.stop_reason !== 'end_turn') throw new AskError('Claude’s answer was cut short. Send the picture again.', 'resend');
+  let a;
+  try { a = JSON.parse(message.content.filter(b => b.type === 'text').map(b => b.text).join('')); } catch { throw new AskError('Claude’s answer could not be read. Send the picture again.', 'resend'); }
+  const at = p => p && p.x >= 0 && p.x <= width && p.y >= 0 && p.y <= height ? { x: p.x / width, y: p.y / height } : null;
+  return { ...a, corners: a.corners.map(c => ({ ...c, floor: at(c.floor), ceiling: at(c.ceiling), wall_left: at(c.wall_left), wall_right: at(c.wall_right) })).filter(c => c.floor || c.ceiling),
+    openings: a.openings.map(o => ({ ...o, left: at(o.left), right: at(o.right) })).filter(o => o.left || o.right) };
+}
+
+/** Says in plain words what went wrong and what to do. */
+export function explain(e, sdk) {
+  if (e instanceof AskError) return e;
+  if (e instanceof sdk.AuthenticationError) return new AskError('Anthropic did not accept the key. Finish, then check it on the first page.', 'key');
+  if (e instanceof sdk.PermissionDeniedError || e instanceof sdk.NotFoundError) return new AskError('This key is not allowed to use the chosen model. Finish, then try the other model.', 'key');
+  if (e instanceof sdk.BadRequestError && /credit|billing/i.test(e.message)) return new AskError('The Anthropic account is out of credit. Add some, then send the picture again.', 'resend');
+  if (e instanceof sdk.BadRequestError && /retention/i.test(e.message)) return new AskError('This account’s data settings do not allow the chosen model. Finish, then try the other model.', 'key');
+  if (e instanceof sdk.RateLimitError) return new AskError('Too many pictures in a short time. Wait a minute, then send it again.', 'resend');
+  if (e instanceof sdk.APIConnectionError) return new AskError('The picture did not get through. Check the connection, then send it again.', 'resend');
+  if (e instanceof sdk.APIError) return new AskError(`Anthropic had a problem (${e.status || 'unknown'}). Send the picture again.`, 'resend');
+  return new AskError(`Something went wrong: ${e.message}`, 'resend');
+}
+
+export class Claude {
+  constructor(key, model) { this.key = key; this.model = model; this.cost = 0; this.ms = []; }
+  /** The library is only downloaded when this mode is used. */
+  load() { return this.loading ||= import('./claude/anthropic.js?v=9').catch(e => { this.loading = null; throw e; }); }
+  async describe(picture, signal) {
+    const sdk = await this.load().catch(() => { throw new AskError('Claude’s connection code did not load. Check the connection, then send the picture again.', 'resend'); });
+    this.client ||= new sdk.default({ apiKey: this.key, dangerouslyAllowBrowser: true, timeout: 90000, maxRetries: 2 });
+    const started = performance.now();
+    try {
+      const m = await this.client.beta.messages.create(request({ ...picture, model: this.model }), { signal }), price = MODELS[this.model];
+      this.cost += (m.usage.input_tokens * price.input + m.usage.output_tokens * price.output) / 1e6;
+      this.ms.push(Math.round(performance.now() - started));
+      return answer(m, picture.width, picture.height);
+    } catch (e) { if (signal?.aborted) throw e; throw explain(e, sdk); }
+  }
+}

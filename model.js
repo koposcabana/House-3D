@@ -1,20 +1,37 @@
-/** Draws the room as a small 3D outline. heading turns it so that up is the way the user faces, and you marks where they stand. */
-export function drawModel(canvas, { corners, walls, height, heading = 0, you = null }) {
+/**
+ * Draws one or more rooms as a small 3D outline. A wall joins a corner to the next one unless it has ends. fills are
+ * floors to color, and light is where to stand next and what to point at. heading turns it so that up is the way the user faces, and you marks where they stand.
+ */
+export function drawModel(canvas, { corners, walls, height, heading = 0, you = null, fills = [], light = null }) {
   const ratio = devicePixelRatio || 1, W = canvas.clientWidth, H = canvas.clientHeight, g = canvas.getContext('2d');
   if (canvas.width !== Math.round(W * ratio)) { canvas.width = Math.round(W * ratio); canvas.height = Math.round(H * ratio); }
   g.setTransform(ratio, 0, 0, ratio, 0, 0);
   g.clearRect(0, 0, W, H);
-  if (!corners.length) return;
+  if (!corners.length && !light) return;
   const cos = Math.cos(-heading), sin = Math.sin(-heading);
   const flat = ([x, z]) => [x * cos - z * sin, (x * sin + z * cos) * 0.6], low = corners.map(flat), me = you && flat(you), high = low.map(([x, y]) => [x, y - height * 0.5]);
-  const shown = me ? [...low, me] : low, xs = shown.map(p => p[0]), ys = [...shown, ...high].map(p => p[1]);
+  const glow = light && [flat(light.at), flat(light.aim)], shown = [...low, ...(me ? [me] : []), ...(glow ? [glow[0]] : [])], xs = shown.map(p => p[0]), ys = [...shown, ...high].map(p => p[1]);
   const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
   const k = Math.min((W - 60) / Math.max(0.5, x1 - x0), (H - 40) / Math.max(0.5, y1 - y0));
   const at = ([x, y]) => [W / 2 + k * (x - (x0 + x1) / 2), H / 2 + k * (y - (y0 + y1) / 2)];
   const line = (a, b, w) => { g.lineWidth = w; g.beginPath(); g.moveTo(...at(a)); g.lineTo(...at(b)); g.stroke(); };
   g.lineCap = 'round'; g.textAlign = 'center'; g.font = '12px system-ui, sans-serif';
-  walls.forEach((w, i) => {
-    const j = (i + 1) % low.length;
+  for (const f of fills) {
+    g.fillStyle = f.color; g.globalAlpha = 0.6;
+    g.beginPath(); f.corners.forEach((c, i) => g[i ? 'lineTo' : 'moveTo'](...at(flat(c)))); g.fill();
+    g.globalAlpha = 1;
+  }
+  if (glow) {
+    // A lamp where to stand, shining toward the place to photograph.
+    const [x, y] = at(glow[0]), b = Math.atan2(glow[1][1] - glow[0][1], glow[1][0] - glow[0][0]), beam = g.createRadialGradient(x, y, 0, x, y, 60);
+    beam.addColorStop(0, 'rgba(255, 230, 115, .9)'); beam.addColorStop(1, 'rgba(255, 230, 115, 0)');
+    g.fillStyle = beam;
+    g.beginPath(); g.moveTo(x, y); g.arc(x, y, 60, b - 0.35, b + 0.35); g.fill();
+    g.fillStyle = '#ffe673'; g.beginPath(); g.arc(x, y, 6, 0, 7); g.fill();
+  }
+  const ends = (w, i) => w.ends || [i, (i + 1) % low.length];
+  walls.forEach((w, n) => {
+    const [i, j] = ends(w, n);
     g.strokeStyle = w.state === 2 ? '#40e673' : w.state === 1 ? '#fff' : '#ffbf33';
     line(low[i], low[j], 2.5); line(high[i], high[j], 1); line(low[i], high[i], 1); line(low[j], high[j], 1);
   });
@@ -28,8 +45,8 @@ export function drawModel(canvas, { corners, walls, height, heading = 0, you = n
     g.fillStyle = '#fff';
   }
   g.lineWidth = 5; g.strokeStyle = '#11161c';
-  walls.forEach((w, i) => {
-    const a = at(low[i]), b = at(low[(i + 1) % low.length]), x = (a[0] + b[0]) / 2, y = (a[1] + b[1]) / 2 - 4;
+  walls.forEach((w, n) => {
+    const [i, j] = ends(w, n), a = at(low[i]), b = at(low[j]), x = (a[0] + b[0]) / 2, y = (a[1] + b[1]) / 2 - 4;
     g.strokeText(w.label, x, y); g.fillText(w.label, x, y);
   });
 }

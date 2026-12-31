@@ -1,22 +1,26 @@
-import * as C from './core.js?v=8';
-import { prompt, currentWall, wallsToMeasure } from './guide.js?v=8';
-import { drawModel } from './model.js?v=8';
-import { Eye } from './eye.js?v=8';
-import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=8';
-import { Gesture } from './gesture.js?v=8';
+import * as C from './core.js?v=9';
+import { prompt, currentWall, wallsToMeasure } from './guide.js?v=9';
+import { drawModel } from './model.js?v=9';
+import { Painter, ring } from './draw.js?v=9';
+import { PhotoScan } from './photo.js?v=9';
+import { Claude, MODELS, saved } from './ask.js?v=9';
+import { Eye } from './eye.js?v=9';
+import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=9';
+import { Gesture } from './gesture.js?v=9';
 
 const $ = id => document.getElementById(id);
 const GREEN = [0.25, 0.9, 0.45, 1], AMBER = [1, 0.75, 0.2, 1], WHITE = [1, 1, 1, 0.95], FAINT = [1, 1, 1, 0.45], BLUE = [0.35, 0.7, 1, 1];
 const RED_FILL = [1, 0.3, 0.25, 0.22], AMBER_FILL = [1, 0.75, 0.2, 0.18], SHADOW = [0, 0, 0, 0.6];
-const MODES = { auto: 'Automatic', assist: 'Assisted', manual: 'Manual' };
+const MODES = { auto: 'Automatic', assist: 'Assisted', manual: 'Manual', photo: 'Photos' };
 // How close the cross must be to a found corner, in degrees. Assisted is looser because a tap confirms it.
 const REACH = { auto: 7, assist: 12, manual: 0 };
 // Corners this close to the cross are offered as choices when there are several.
 const PICK = { auto: 10, assist: 14, manual: 0 };
 const HOLD = 1500; // Milliseconds the cross must rest on a found corner before it is marked.
+const VERSION = 'web-0.5';
 const LINE = 0.0035, SAVED = 'room-scan-last';
 
-let scan = null, result = null, toastTimer, mode = 'auto';
+let supported = null, scan = null, result = null, toastTimer, mode = 'auto';
 
 const eye = new Eye((status, progress) => {
   $('ai').textContent = status === 'ready' ? 'Corner detection is ready.' : status === 'failed' ? 'Corner detection could not load. You can still scan by aiming and tapping.'
@@ -45,8 +49,10 @@ class Scan {
     this.choice = new Choices(); this.lockStep = ''; this.lockAngle = null; this.heldSince = 0; this.undone = null; this.lastLook = 0; this.marks = []; this.undos = 0;
     this.moves = []; this.moving = null; this.beforeMove = null; this.realigned = [];
     eye.attach(session, gl);
-    this.program = buildProgram(gl); this.buffer = gl.createBuffer();
+    this.painter = new Painter(gl);
   }
+
+  get hasResult() { return !!this.room.corners.length; }
 
   async begin() {
     const { session, gl } = this;
@@ -360,7 +366,7 @@ class Scan {
     this.spot = hit;
     // Corners can be close together, so while marking them only the exact spot counts as already marked. Corner 1
     // reaches further once the room can be closed.
-    const marking = !r.closed && !this.measuring, reach = i => !marking || i === 0 && r.corners.length > 2 ? 0.2 : 0.05;
+    const marking = !r.closed && !this.measuring, reach = i => !marking || i === 0 && r.corners.length > 2 ? 0.2 : 0.03;
     let best = Infinity;
     r.corners.forEach((c, i) => { const d = Math.hypot(c[0] - hit.x, c[1] - hit.z); if (i !== this.fixing[0] && d < reach(i) && d < best) { best = d; this.targetCorner = i; } });
     const seen = this.targetCorner < 0 && this.wanted() && (r.heightKnown || !r.corners.length) && this.lockedOn();
@@ -471,7 +477,7 @@ class Scan {
   }
 
   result() {
-    return this.room.toResult({ version: 'web-0.4.2', date: new Date().toISOString(), depth: this.depthReads ? this.session.depthType || 'unspecified' : 'none',
+    return this.room.toResult({ version: VERSION, date: new Date().toISOString(), depth: this.depthReads ? this.session.depthType || 'unspecified' : 'none',
       anchors: this.anchors.some(a => a.anchor), planes: this.features.has('plane-detection'),
       ai: { status: eye.blind ? 'no camera access' : eye.status, looks: eye.looks, ms: Math.round(eye.ms), flipped: eye.flip, backs: this.undos, marks: this.marks }, realigned: this.realigned });
   }
@@ -513,7 +519,8 @@ class Scan {
     this.tag(m, [...choices, ...faded]);
     const t = this.target, pointing = (!r.closed && (r.heightKnown || !r.corners.length)) || this.measuring || this.fixing.length;
     if (t && pointing) {
-      this.ring(t, this.snapped ? 0.1 : 0.04, this.snapped ? GREEN : BLUE);
+      // Green means a corner was found. On one that is already marked the ring is white, like the mark itself.
+      this.ring(t, this.snapped ? 0.1 : 0.04, this.targetCorner >= 0 ? WHITE : this.snapped ? GREEN : BLUE);
       const last = r.corners.at(-1);
       if (this.measuring && this.from) mesh.line(this.from, t, LINE, BLUE);
       else if (!r.closed && r.heightKnown && last) mesh.dashed({ x: last[0], y, z: last[1] }, { x: t.x, y, z: t.z }, LINE, BLUE);
@@ -521,15 +528,7 @@ class Scan {
     }
     // Drawn with the scene, so its center is exactly the point being measured.
     for (const [w, c] of [[0.0045, SHADOW], [0.002, WHITE]]) { mesh.screenLine(-0.035, 0, 0.035, 0, w, c); mesh.screenLine(0, -0.035, 0, 0.035, w, c); }
-    const gl = this.gl;
-    gl.useProgram(this.program);
-    gl.enable(gl.BLEND);
-    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
-    gl.bufferData(gl.ARRAY_BUFFER, mesh.data.subarray(0, mesh.size), gl.STREAM_DRAW);
-    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 32, 0);
-    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 32, 16);
-    gl.drawArrays(gl.TRIANGLES, 0, mesh.vertexCount);
+    this.painter.paint(mesh);
   }
 
   /** Puts each choice's number next to its ring, nudged apart where corners are close together. */
@@ -552,10 +551,7 @@ class Scan {
     });
   }
 
-  ring(c, radius, color) {
-    const at = i => ({ x: c.x + radius * Math.cos(i * Math.PI / 8), y: c.y, z: c.z + radius * Math.sin(i * Math.PI / 8) });
-    for (let i = 0; i < 16; i++) this.mesh.line(at(i), at(i + 1), LINE, color);
-  }
+  ring(c, radius, color) { ring(this.mesh, c, radius, LINE, color); }
 
   /** Puts the one current instruction and its buttons on screen. */
   publish(problem) {
@@ -563,17 +559,7 @@ class Scan {
       : prompt({ ...this, ceilingNow: r.corners.length && !r.heightKnown ? this.ceilingReading() : null, dir: this.ray.dir, slowFloor: performance.now() - this.started > 10000,
         choices: this.choices().map(c => c.number), best: this.choices().length || this.choice.chosen ? this.choice.next?.number : null, chosen: this.choice.chosen?.number ?? null, faded: this.fadedNear().map(c => c.number), moving: this.moving,
         found: this.lockAngle !== null && this.wanted() ? this.heldSince ? 'held' : this.lockAngle < REACH[mode] ? mode === 'assist' ? 'tap' : null : this.lockAngle < 25 ? 'near' : null : null });
-    $('title').textContent = p.title;
-    if ($('step').textContent !== p.text) $('step').textContent = p.text;
-    const set = (el, b) => { el.textContent = b.label; el.dataset.action = b.action; if (b.number) el.dataset.number = b.number; else delete el.dataset.number; el.disabled = !b.enabled; };
-    $('main').hidden = !p.main;
-    if (p.main) set($('main'), p.main);
-    // Rebuilt only when the choices change, so a button is never swapped out mid-tap.
-    const key = p.alts.map(b => b.action + b.label).join();
-    if ($('alts').dataset.key !== key) {
-      $('alts').dataset.key = key;
-      $('alts').replaceChildren(...p.alts.map(b => { const el = document.createElement('button'); set(el, b); return el; }));
-    }
+    showPrompt(p);
     // Next accepts the highlighted corner. The others, and any set aside earlier, are listed beside each other.
     const picks = [...(p.picks || []).filter(n => n !== p.best).map(n => [n, p.chosen ? 'faded' : '']), ...(p.faded || []).filter(n => n !== p.best).map(n => [n, 'faded'])], shown = picks.join(';');
     $('picks').hidden = !picks.length;
@@ -588,17 +574,19 @@ class Scan {
   }
 }
 
-function buildProgram(gl) {
-  const p = gl.createProgram();
-  for (const [type, source] of [
-    [gl.VERTEX_SHADER, '#version 300 es\nlayout(location=0) in vec4 p; layout(location=1) in vec4 c; out vec4 v; void main(){ v=vec4(c.rgb*c.a,c.a); gl_Position=vec4(p.xy,0.0,p.w); }'],
-    [gl.FRAGMENT_SHADER, '#version 300 es\nprecision mediump float; in vec4 v; out vec4 c; void main(){ c=v; }']]) {
-    const s = gl.createShader(type);
-    gl.shaderSource(s, source); gl.compileShader(s); gl.attachShader(p, s);
+/** Puts one instruction and its buttons on screen. */
+function showPrompt(p) {
+  $('title').textContent = p.title;
+  if ($('step').textContent !== p.text) $('step').textContent = p.text;
+  const set = (el, b) => { el.textContent = b.label; el.dataset.action = b.action; if (b.number) el.dataset.number = b.number; else delete el.dataset.number; el.disabled = !b.enabled; };
+  $('main').hidden = !p.main;
+  if (p.main) set($('main'), p.main);
+  // Rebuilt only when the choices change, so a button is never swapped out mid-tap.
+  const key = p.alts.map(b => b.action + b.label).join();
+  if ($('alts').dataset.key !== key) {
+    $('alts').dataset.key = key;
+    $('alts').replaceChildren(...p.alts.map(b => { const el = document.createElement('button'); set(el, b); return el; }));
   }
-  gl.linkProgram(p);
-  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error('The overlay could not start on this phone.');
-  return p;
 }
 
 let pendingRaw = 0;
@@ -619,7 +607,12 @@ function show(id) { for (const k of ['home', 'result', 'overlay']) $(k).hidden =
 function showResult(r) {
   result = r;
   show('result');
-  const cell = (tr, text) => { tr.insertCell().textContent = text; };
+  $('shared').textContent = '';
+  $('share').disabled = !navigator.share;
+  $('resultTitle').textContent = r.rooms ? 'Your house' : 'Your room';
+  $('columns').replaceChildren(...(r.rooms ? ['Room', 'Floor', 'Ceiling', 'Colors'] : ['Wall', 'Length', 'Confirmed', 'Covered']).map(t => { const th = document.createElement('th'); th.textContent = t; return th; }));
+  const cell = (tr, text) => { const td = tr.insertCell(); td.textContent = text; return td; };
+  if (r.rooms) return showHouse(r, cell);
   $('walls').replaceChildren(...r.walls.map(w => {
     const tr = document.createElement('tr');
     cell(tr, w.wall); cell(tr, C.feet(w.length)); cell(tr, w.confirmed ? 'Yes' : 'No');
@@ -632,10 +625,29 @@ function showResult(r) {
     r.scaleSet ? 'Scale set from your measurement.' : 'Scale not set, so sizes are the phone’s own estimate.',
     r.checkErrorPercent === null ? '' : `Second measurement: ${Math.abs(r.checkErrorPercent).toFixed(1)}% too ${r.checkErrorPercent >= 0 ? 'long' : 'short'}.`,
   ].filter(Boolean).join(' ');
-  $('shared').textContent = '';
-  $('share').disabled = !navigator.share;
   drawModel($('final'), { corners: r.corners, height: r.height ?? C.DEFAULT_HEIGHT,
     walls: r.walls.map(w => ({ state: w.confirmed ? 2 : 1, label: C.feet(w.length) })) });
+}
+
+function showHouse(r, cell) {
+  $('walls').replaceChildren(...r.rooms.map(k => {
+    const tr = document.createElement('tr');
+    cell(tr, k.name); cell(tr, k.closed ? `${Math.round(k.floorArea * 10.7639)} sq ft` : 'Not finished'); cell(tr, k.height ? C.feet(k.height) : 'Not seen');
+    const td = cell(tr, '');
+    for (const [what, color] of [['Walls', k.wallColor], ['Floor', k.floorColor]]) if (color) { const i = document.createElement('i'); i.className = 'swatch'; i.style.background = color; i.title = i.ariaLabel = `${what} ${color}`; i.role = 'img'; td.append(i); }
+    return tr;
+  }));
+  const doors = r.rooms.flatMap(k => k.openings), windows = doors.filter(o => o.type === 'window').length, area = r.rooms.reduce((s, k) => s + (k.floorArea || 0), 0);
+  $('summary').textContent = `${r.rooms.length} room${r.rooms.length === 1 ? '' : 's'} from ${r.photos} pictures, ${Math.round(area * 10.7639)} sq ft in all, ${windows} window${windows === 1 ? '' : 's'}. ${r.finished ? 'Every room it knew about is mapped. ' : 'Some parts are still missing. '}Sizes are the phone’s own estimate. Claude cost about $${r.ai.dollars.toFixed(2)}.`;
+  const corners = [], walls = [], fills = [];
+  for (const k of r.rooms) {
+    const first = corners.length, n = k.corners.length;
+    corners.push(...k.corners);
+    if (!k.closed) continue;
+    fills.push({ corners: k.corners, color: k.floorColor || '#56616c' });
+    k.corners.forEach((c, i) => { const d = k.corners[(i + 1) % n]; walls.push({ ends: [first + i, first + (i + 1) % n], state: 1, label: r.rooms.length < 4 ? C.feet(Math.hypot(c[0] - d[0], c[1] - d[1])) : '' }); });
+  }
+  drawModel($('final'), { corners, walls, fills, height: r.rooms[0]?.height ?? C.DEFAULT_HEIGHT });
 }
 
 async function start() {
@@ -653,18 +665,23 @@ async function start() {
     await gl.makeXRCompatible();
     show('overlay');
     closeDialog();
-    scan = new Scan(session, gl);
+    const photo = mode === 'photo';
+    $('mode').hidden = photo;
+    $('picks').hidden = true; $('tags').replaceChildren();
+    scan = photo ? new PhotoScan(session, gl, { eye, claude: new Claude(saved.key, saved.model), toast, save, version: VERSION, canvas: $('live'),
+      show: (p, canUndo = false) => { showPrompt(p); $('back').textContent = 'Back'; $('back').disabled = !canUndo; } }) : new Scan(session, gl);
     session.addEventListener('end', () => {
       const s = scan;
       scan = null;
-      $('start').disabled = false;
-      if (s?.room.corners.length) { const r = s.result(); save(r); showResult(r); } else show('home');
+      ready();
+      s?.waiting?.stop.abort();
+      if (s?.hasResult) { const r = s.result(); save(r); showResult(r); } else show('home');
     });
     await scan.begin();
   } catch (e) {
     if (session) await session.end().catch(() => {});
     show('home');
-    $('start').disabled = false;
+    ready();
     $('support').textContent = e.name === 'NotAllowedError' ? 'Chrome was not allowed to use AR. Allow the camera and AR for this site, then try again.'
       : `AR could not start: ${e.message}`;
   }
@@ -672,12 +689,13 @@ async function start() {
 
 // Tapping nudges the phone, so an action uses the aim from the moment the finger landed.
 let aimAtTouch = null;
-const aimNow = () => scan?.ray ? { ray: scan.ray, camera: scan.camera, seen: [FLOOR, CEILING].flatMap(kind => scan.sights[kind].points.map(p => ({ ...p, kind }))) } : null;
+const aimNow = () => scan?.ray && scan.sights ? { ray: scan.ray, camera: scan.camera, seen: [FLOOR, CEILING].flatMap(kind => scan.sights[kind].points.map(p => ({ ...p, kind }))) } : null;
 $('controls').addEventListener('pointerdown', () => { aimAtTouch = aimNow(); });
 $('controls').addEventListener('click', e => {
   const { action, number } = e.target.closest('button')?.dataset || {}, aim = aimAtTouch || aimNow();
   aimAtTouch = null;
-  if (action && aim) act(action, aim, number);
+  if (action && scan?.press) scan.press(action);
+  else if (action && aim) act(action, aim, number);
 });
 function act(action, aim, number) {
   scan?.actions.push({ aim, run: (s, f) => {
@@ -695,10 +713,10 @@ function act(action, aim, number) {
 }
 
 const gesture = new Gesture({
-  start: () => scan?.startMove(),
-  drag: (from, to) => scan?.moves.push({ from: place(from), to: place(to) }),
-  turn: angle => scan?.moves.push({ angle }),
-  end: () => scan?.moves.push({ end: true }),
+  start: () => scan?.startMove?.(),
+  drag: (from, to) => scan?.moves?.push({ from: place(from), to: place(to) }),
+  turn: angle => scan?.moves?.push({ angle }),
+  end: () => scan?.moves?.push({ end: true }),
   // Tapping a numbered corner in the view is the same as tapping its button.
   tap: ([x, y]) => {
     const near = (scan?.tags || []).map(t => ({ n: t.number, d: Math.min(Math.hypot(t.x - x, t.y - y), Math.hypot(t.x - x, t.ring - y)) })).sort((a, b) => a.d - b.d)[0], aim = aimNow();
@@ -710,18 +728,20 @@ $('pad').addEventListener('pointerdown', e => gesture.down(e.pointerId, e.client
 $('pad').addEventListener('pointermove', e => gesture.move(e.pointerId, e.clientX, e.clientY));
 $('pad').addEventListener('pointerup', e => gesture.up(e.pointerId));
 $('pad').addEventListener('pointercancel', e => gesture.up(e.pointerId, true));
-$('back').onclick = () => { if (scan?.ray) scan.actions.push({ aim: aimNow(), run: (s, f) => { s.back(f); s.updateTarget(); s.publish(null); } }); };
+$('back').onclick = () => { if (scan?.press) scan.press('back'); else if (scan?.ray) scan.actions.push({ aim: aimNow(), run: (s, f) => { s.back(f); s.updateTarget(); s.publish(null); } }); };
 function setMode(m) {
   mode = MODES[m] ? m : 'auto';
   try { localStorage.setItem('room-scan-mode', mode); } catch { /* Private browsing: the choice lasts until the page closes. */ }
   document.querySelector(`[name=mode][value=${mode}]`).checked = true;
   $('mode').textContent = MODES[mode];
   $('mode').setAttribute('aria-label', `Marking mode: ${MODES[mode]}. Tap to change.`);
-  scan?.setMode();
+  scan?.setMode?.();
+  $('claude').hidden = mode !== 'photo';
+  ready();
 }
 $('modes').onchange = e => setMode(e.target.value);
 $('mode').onclick = () => {
-  const all = Object.keys(MODES);
+  const all = Object.keys(REACH);
   setMode(all[(all.indexOf(mode) + 1) % all.length]);
   toast({ auto: 'Automatic: hold still on a corner and it is marked.', assist: 'Assisted: point near a corner, then tap when it locks on.', manual: 'Manual: put the cross exactly on the corner, then tap.' }[mode]);
 };
@@ -736,6 +756,28 @@ $('dialog').onsubmit = e => {
   closeDialog();
 };
 $('start').onclick = start;
+
+// Photo mode needs the person's own Anthropic key, which stays in this browser.
+$('model').replaceChildren(...Object.entries(MODELS).map(([id, m]) => new Option(m.name, id)));
+$('model').value = saved.model;
+$('model').onchange = () => { saved.model = $('model').value; };
+$('keyForm').onsubmit = e => {
+  e.preventDefault();
+  const key = $('key').value.trim();
+  if (!/^sk-ant-\S{20,}$/.test(key)) { $('keyState').textContent = 'That does not look like an Anthropic key. It starts with sk-ant-.'; return; }
+  saved.key = key;
+  $('key').value = '';
+  ready();
+  if (!saved.key) $('keyState').textContent = 'This browser would not save the key. Turn off private browsing and try again.';
+};
+$('forget').onclick = () => { saved.key = ''; ready(); };
+function ready() {
+  const key = saved.key, photo = mode === 'photo';
+  $('keyForm').hidden = !!key; $('forget').hidden = !key;
+  $('keyState').textContent = key ? `Key saved on this phone, ending in ${key.slice(-4)}.` : '';
+  $('start').disabled = !supported || photo && !key;
+  $('start').textContent = supported === null ? 'Checking this phone' : !supported ? 'Not available here' : photo && !key ? 'Add your key below first' : 'Start scanning';
+}
 $('again').onclick = () => { show('home'); refreshLast(); };
 $('last').onclick = () => showResult(load());
 $('copy').onclick = async () => {
@@ -745,7 +787,18 @@ $('share').onclick = () => navigator.share({ title: 'Room scan', text: JSON.stri
 
 function refreshLast() { $('last').hidden = !load(); }
 refreshLast();
+// Browsers can keep an old copy of this page for several minutes, so ask the site which version is current.
+$('version').textContent = `Version ${VERSION.replace('web-', '')}`;
+async function checkVersion() {
+  const mine = new URL(import.meta.url).searchParams.get('v');
+  const page = await fetch(`./?now=${Date.now()}`, { cache: 'no-store' }).then(r => r.ok ? r.text() : ''), latest = page.match(/app\.js\?v=(\d+)/)?.[1];
+  if (!latest || Number(latest) <= Number(mine)) return;
+  $('version').textContent += '. A newer one is out.';
+  $('update').hidden = false;
+  $('update').onclick = () => { location.href = `./?v=${latest}`; };
+}
+checkVersion().catch(() => { /* Offline: carry on with this copy. */ });
 const ok = await navigator.xr?.isSessionSupported('immersive-ar').catch(() => false);
-$('start').disabled = !ok;
-$('start').textContent = ok ? 'Start scanning' : 'Not available here';
+supported = !!ok;
+ready();
 if (!ok) $('support').textContent = 'Open this page in Chrome on an Android phone that supports AR.';

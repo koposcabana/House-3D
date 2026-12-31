@@ -16,7 +16,7 @@ h1 { font-size: 34px; line-height: 1.1; margin: 0 0 12px; }
 h2 { font-size: 20px; margin: 28px 0 8px; }
 p, li { color: var(--soft); }
 ol { padding-left: 22px; }
-button, input { font: inherit; border-radius: 12px; min-height: 50px; }
+button, input, select { font: inherit; border-radius: 12px; min-height: 50px; }
 button { border: 0; background: #303b46; color: var(--ink); padding: 0 10px; touch-action: manipulation; }
 button:disabled { opacity: .4; }
 button:focus-visible, input:focus-visible { outline: 3px solid #9cc4ff; outline-offset: 2px; }
@@ -49,8 +49,13 @@ label:has([name=mode]) { display: flex; gap: 12px; align-items: center; margin-t
 label:has(:checked) { border-color: var(--blue); }
 label b { display: block; color: var(--ink); }
 input[type=radio] { min-height: 0; width: 20px; height: 20px; flex: none; accent-color: var(--blue); }
+#update { width: 100%; margin-bottom: 8px; background: #40e673; color: #11161c; font-weight: 600; }
+#version { font-size: 14px; margin: 0 0 12px; }
 .small button { background: rgba(48, 59, 70, .7); min-height: 44px; }
 #toast { margin-top: 8px; background: #fff; color: #11161c; border-radius: 12px; padding: 10px 14px; }
+#claude input, #claude select { width: 100%; background: #0c1014; color: var(--ink); border: 1px solid var(--line); padding: 0 12px; }
+#claude button { width: 100%; margin: 8px 0; }
+.swatch { display: inline-block; width: 26px; height: 26px; margin-right: 6px; border-radius: 6px; border: 1px solid var(--line); vertical-align: middle; }
 #live { width: 150px; height: 150px; margin: 0 0 8px auto; }
 #dialog { position: absolute; left: 12px; right: 12px; top: 18%; background: #1a222b; border-radius: 16px; padding: 18px; }
 #dialog input { width: 100%; background: #0c1014; color: var(--ink); border: 1px solid var(--line); padding: 0 12px; }
@@ -61,7 +66,9 @@ input[type=radio] { min-height: 0; width: 20px; height: 20px; flex: none; accent
 <body>
 <main id="home">
   <h1>Room Scan</h1>
-  <p>Walk around one room and build an empty 3D outline of it, live. Nothing is recorded or uploaded.</p>
+  <p>Walk around and build an empty 3D outline of your home, live. Only Photos with Claude sends pictures anywhere.</p>
+  <p id="version" role="status"></p>
+  <button id="update" hidden>Get the new version</button>
   <button class="main" id="start" disabled>Checking this phone</button>
   <p id="support" role="status"></p>
   <p id="ai"></p>
@@ -70,16 +77,25 @@ input[type=radio] { min-height: 0; width: 20px; height: 20px; flex: none; accent
     <label><input type="radio" name="mode" value="auto"><span><b>Automatic</b>It finds the corner and marks it when you hold still.</span></label>
     <label><input type="radio" name="mode" value="assist"><span><b>Assisted</b>Point near a corner. It locks on, and you tap to mark it.</span></label>
     <label><input type="radio" name="mode" value="manual"><span><b>Manual</b>You put the cross exactly on the corner and tap.</span></label>
+    <label><input type="radio" name="mode" value="photo"><span><b>Photos with Claude</b>Take one picture at a time. A light shows where to stand next, room after room.</span></label>
   </fieldset>
+  <section id="claude" hidden>
+    <h2>Claude</h2>
+    <p>Each picture goes from this phone to Anthropic, which charges your account for it. Your key is kept in this browser and is sent only to Anthropic.</p>
+    <form id="keyForm"><label for="key">Anthropic API key</label><input id="key" type="password" autocomplete="off" placeholder="sk-ant-..."><button>Save on this phone</button></form>
+    <p id="keyState" role="status"></p>
+    <button id="forget" hidden>Forget the key</button>
+    <label for="model">Model</label><select id="model"></select>
+  </section>
   <button id="last" hidden>Open the last scan</button>
-  <p>It tells you what to do one step at a time. Have a tape measure ready for the last step.</p>
+  <p>It tells you what to do one step at a time. For a single room, have a tape measure ready for the last step.</p>
 </main>
 
 <main id="result" hidden>
-  <h1>Your room</h1>
+  <h1 id="resultTitle">Your room</h1>
   <canvas class="model" id="final"></canvas>
   <p id="summary"></p>
-  <table><thead><tr><th>Wall</th><th>Length</th><th>Confirmed</th><th>Covered</th></tr></thead><tbody id="walls"></tbody></table>
+  <table><thead><tr id="columns"></tr></thead><tbody id="walls"></tbody></table>
   <div class="row"><button id="share">Share</button><button id="copy">Copy</button><button id="again">New scan</button></div>
   <p id="shared" role="status"></p>
 </main>
@@ -106,6 +122,6 @@ input[type=radio] { min-height: 0; width: 20px; height: 20px; flex: none; accent
   </form>
 </div>
 <canvas id="gl"></canvas>
-<script type="module" src="app.js?v=8"></script>
+<script type="module" src="app.js?v=9"></script>
 </body>
 </html>

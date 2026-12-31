@@ -8,7 +8,7 @@ export class Eye {
   constructor(onStatus) {
     this.status = 'loading'; this.ms = 0; this.looks = 0; this.flip = false; this.votes = 0; this.id = 0; this.waiting = null;
     const set = (status, progress) => { this.status = status; onStatus(status, progress); };
-    try { this.worker = new Worker(new URL('worker.js?v=8', import.meta.url), { type: 'module' }); } catch { set('failed'); return; }
+    try { this.worker = new Worker(new URL('worker.js?v=9', import.meta.url), { type: 'module' }); } catch { set('failed'); return; }
     this.worker.onerror = () => { this.waiting = null; set('failed'); };
     this.worker.onmessage = ({ data }) => {
       if (data.failed) return set('failed');
@@ -22,7 +22,8 @@ export class Eye {
       // The camera picture may arrive upside down. Three votes for that, with none against, settle it.
       if (data.upright) this.votes = data.upright < 0 ? this.votes + 1 : 0;
       if (this.votes >= 3) { this.flip = !this.flip; this.votes = 0; }
-      w.done(data.upright < 0 ? [] : data.corners.map(c => ({ x: c.x, y: 0.5 + (c.y - 0.5) * w.crop })));
+      const place = c => ({ x: c.x, y: 0.5 + (c.y - 0.5) * w.crop }), many = Array.isArray(w.kind);
+      w.done(data.upright < 0 ? many ? w.kind.map(() => []) : [] : many ? data.corners.map(l => l.map(place)) : data.corners.map(place));
     };
     onStatus('loading', 0);
   }
@@ -59,16 +60,29 @@ export class Eye {
   get idle() { return this.status === 'ready' && !!this.binding && !this.waiting; }
 
   /**
-   * Starts one look. Call inside an AR frame. done gets each corner's place in the view, { x, y } from 0 to 1
-   * from the top left. The caller must bind its own framebuffer again afterwards.
+   * Copies the whole camera view, width pixels wide, with the top row first. Call inside an AR frame. Returns null
+   * when there is no picture. The caller must bind its own framebuffer again afterwards.
    */
-  look(view, aspect, kind, up, done) {
+  capture(view, aspect, width = 784) {
     let texture;
-    try { texture = view.camera && this.binding.getCameraImage(view.camera); } catch { this.binding = null; }
-    if (!texture) { this.missed++; return; }
-    const gl = this.gl, crop = cropHeight(aspect);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
-    gl.viewport(0, 0, N, N);
+    try { texture = view.camera && this.binding?.getCameraImage(view.camera); } catch { texture = null; }
+    if (!texture) return null;
+    // Claude reads pictures in squares of 28 pixels.
+    const gl = this.gl, height = Math.min(2548, Math.round(width / aspect / 28) * 28), big = gl.createTexture(), fbo = gl.createFramebuffer(), pixels = new Uint8Array(width * height * 4);
+    gl.bindTexture(gl.TEXTURE_2D, big);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, width, height);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, big, 0);
+    this.paint(texture, 1, width, height);
+    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+    gl.deleteFramebuffer(fbo); gl.deleteTexture(big);
+    return { pixels, width, height };
+  }
+
+  /** Draws the camera picture into the bound framebuffer. crop is how much of its height to use. */
+  paint(texture, crop, width, height) {
+    const gl = this.gl;
+    gl.viewport(0, 0, width, height);
     gl.disable(gl.BLEND);
     gl.useProgram(this.program);
     gl.activeTexture(gl.TEXTURE0);
@@ -78,6 +92,19 @@ export class Eye {
     gl.disableVertexAttribArray(0); gl.disableVertexAttribArray(1);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     gl.bindTexture(gl.TEXTURE_2D, null);
+  }
+
+  /**
+   * Starts one look. Call inside an AR frame. kind may be a list, and then done gets one list for each. done gets each corner's place in the view, { x, y } from 0 to 1
+   * from the top left. The caller must bind its own framebuffer again afterwards.
+   */
+  look(view, aspect, kind, up, done) {
+    let texture;
+    try { texture = view.camera && this.binding.getCameraImage(view.camera); } catch { this.binding = null; }
+    if (!texture) { this.missed++; return; }
+    const gl = this.gl, crop = cropHeight(aspect);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
+    this.paint(texture, crop, N, N);
     // Read without waiting for the graphics chip, which would make the camera view stutter.
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this.pack);
     gl.readPixels(0, 0, N, N, gl.RGBA, gl.UNSIGNED_BYTE, 0);

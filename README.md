@@ -6,13 +6,19 @@ The site is static, with no build step and no server code. Host `index.html`, th
 
 After changing a script, raise the `?v=` number on every import so phones do not mix old and new files.
 
+## Photos with Claude
+
+`photo.js` takes one picture at a time. `ask.js` sends it to Claude through Anthropic's own library in `claude/`, and gets back where the walls meet, doors, windows and colors. `survey.js` turns those places into walls using the phone's exact position, and picks where to stand next, room after room. A light shows the place.
+
+The person types their own Anthropic API key, which is kept in that browser's storage and sent only to Anthropic. Never put a key in these files. Other pages on the same web address can read that storage, so use a key with a low spending limit.
+
 ## Lining up
 
 Phone tracking drifts. Dragging slides the outline, and twisting two fingers turns it around the marked corner nearest the cross (`gesture.js`). Back undoes the last move.
 
 ## Corner detection
 
-`eye.js` takes a small picture from the AR camera about twice a second and passes it to `worker.js`. That runs a vision model on the phone, which labels wall, floor and ceiling, and `corner.js` finds where their edges meet. When several corners are close to the cross, the person picks one by number. Tapping a number highlights it and fades the others, and Next accepts the highlighted one. Pictures never leave the phone. The first visit downloads about 39 MB. If the model or the camera picture is not available, the scan still works by aiming and tapping. Sources and licenses are in `ai/README.md`.
+`eye.js` takes a small picture from the AR camera about twice a second and passes it to `worker.js`. That runs a vision model on the phone, which labels wall, floor and ceiling, and `corner.js` finds where their edges meet. When several corners are close to the cross, the person picks one by number. Tapping a number highlights it and fades the others, and Next accepts the highlighted one. These pictures never leave the phone. The first visit downloads about 39 MB. If the model or the camera picture is not available, the scan still works by aiming and tapping. Sources and licenses are in `ai/README.md`.
 
 Scans stay in the phone's browser unless the user shares them.
 

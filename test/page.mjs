@@ -16,7 +16,7 @@ export async function serve(swap = {}) {
 }
 export const launch = () => chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 
-export async function open(browser, url, options) {
+export async function open(browser, url, options, { before = async () => {}, first = 'corner where two walls' } = {}) {
   const context = await browser.newContext({ viewport: { width: 412, height: 915 } }), page = await context.newPage();
   page.setDefaultTimeout(5000);
   page.errors = [];
@@ -24,11 +24,12 @@ export async function open(browser, url, options) {
   page.on('console', m => m.type() === 'error' && page.errors.push(m.text()));
   await page.route('**/app.js*', async r => {
     const res = await r.fetch();
-    await r.fulfill({ response: res, body: `import { install } from './test/fake-xr.js'; install(${JSON.stringify(options)});\n${(await res.text()).replace('const ok = await', 'await 0; const ok = await')}` });
+    await r.fulfill({ response: res, body: `import { install } from './test/fake-xr.js'; install(${JSON.stringify(options)});\n${(await res.text()).replace('const ok = await', 'await 0; const ok = await').replace('scan = photo ?', 'window.scanNow = scan = photo ?')}` });
   });
   await page.goto(url);
+  await before(page);
   await page.click('#start:enabled', { timeout: 5000 });
-  await page.waitForFunction(() => /corner where two walls/.test(document.getElementById('step').textContent), null, { timeout: 8000 })
+  await page.waitForFunction(re => new RegExp(re).test(document.getElementById('step').textContent), first, { timeout: 8000 })
     .catch(async e => { throw new Error(`${await page.textContent('#step')} | ${await page.textContent('#support')} | ${page.errors} | ${e.message}`); });
   return page;
 }
