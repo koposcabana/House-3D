@@ -142,6 +142,10 @@ await page.click('#back'); await settle(page); assert.doesNotMatch(await step(pa
 await press('trace'); await press('group:opening'); await press('trace:stairs');
 await aim(page, V(0.3, FLOOR, 1)); await press('point'); await aim(page, V(0.3, FLOOR, 2)); await press('point');
 assert.match(await step(page), /stairs/);
+// Heights can be typed while pointing at the lower part of a wall. Taken back again.
+const start0 = async t => { await press('trace'); await press('group:shape'); await press(`trace:${t}`); };
+await start0('ceiling at a corner'); await aim(page, V(W, FLOOR, 0), eye); await press('typeTop'); await page.fill('#real', '2 m'); await page.click('#save'); await settle(page);
+near(await page.evaluate(() => Object.values(scanNow.survey.active.extras.at(-1).tops)[0]), 2 * S, 0.01); await page.click('#back'); await settle(page);
 // An attic: knee walls 1 and 3, a ridge between walls 2 and 4, one corner put back up, a half wall and two outlets.
 const start = async (g, t) => { await press('trace'); await press(`group:${g}`); await press(`trace:${t}`); }, mark = async (x, h, z) => { await aim(page, V(x, FLOOR + h, z)); await press('point'); };
 await start('shape', 'knee wall'); await mark(2, 1.2, 0); await start('shape', 'knee wall'); await mark(2, 1.2, D);
@@ -185,6 +189,13 @@ assert.deepEqual(page.errors, []);
 // A phone without anchors or depth still works.
 const bare = await open({ bare: true });
 await aim(bare, at(floor[0])); await bare.click('#main'); await settle(bare);
+// Losing the place on a plain ceiling: this phone has no tilt to go by, so the height can be typed.
+await bare.evaluate(() => { fake.lost = true; }); await settle(bare);
+assert.match(await bare.textContent('#step'), /cannot follow this plain ceiling/);
+await bare.click('#main'); await settle(bare); await bare.fill('#real', '3 in'); await bare.click('#save'); assert.match(await bare.textContent('#problem'), /does not look like/);
+await bare.fill('#real', '8 ft'); await bare.click('#save'); await bare.evaluate(() => { fake.lost = false; }); await settle(bare);
+assert.match(await bare.textContent('#title'), /Other corners/); near(await bare.evaluate(() => scanNow.room.height), 2.438, 0.01);
+await bare.click('#back'); await settle(bare); assert.match(await bare.textContent('#title'), /Ceiling height/);
 await aim(bare, at(floor[0], FLOOR + 1.2)); assert.ok(await bare.isDisabled('#main'));
 await bare.click('#alts button:has-text("low or slanted")'); await settle(bare);
 await bare.click('#main'); await settle(bare); assert.match(await bare.textContent('#title'), /Other corners/);

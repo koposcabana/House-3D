@@ -1,10 +1,10 @@
 // Photo mode: one picture at a time. Claude finds the corners, and a light shows where to take the next picture.
-import * as C from './core.js?v=17';
-import { Survey } from './survey.js?v=17';
-import { FIXTURES, topEdge, topAt, say, lookAt, halfWallEnd, counts, footprint, thickness, usualThickness } from './extras.js?v=17';
-import { Painter, ring, nameWall } from './draw.js?v=17';
-import { turnTo, lostText } from './guide.js?v=17';
-import { FLOOR, CEILING } from './corner.js?v=17';
+import * as C from './core.js?v=18';
+import { Survey } from './survey.js?v=18';
+import { FIXTURES, topEdge, topAt, say, lookAt, halfWallEnd, counts, footprint, thickness, usualThickness } from './extras.js?v=18';
+import { Painter, ring, nameWall } from './draw.js?v=18';
+import { turnTo, lostText } from './guide.js?v=18';
+import { FLOOR, CEILING } from './corner.js?v=18';
 
 const GREEN = [0.25, 0.9, 0.45, 1], AMBER = [1, 0.75, 0.2, 1], WHITE = [1, 1, 1, 0.95], FAINT = [1, 1, 1, 0.3], BLUE = [0.35, 0.7, 1, 1], LIGHT = [1, 0.9, 0.45, 1];
 const OPENING = { door: [1, 0.64, 0.3, 1], window: [0.56, 0.83, 1, 1], 'wide opening': [0.85, 0.76, 1, 1], stairs: [1, 0.54, 0.82, 1] }, TINT = [0.35, 0.7, 1, 0.16], PINK = [1, 0.54, 0.82, 1];
@@ -12,7 +12,7 @@ const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
 /** What can be marked by hand, by group. */
 const GROUPS = { opening: ['Door, window or stairs', Object.keys(OPENING)], shape: ['Ceiling or half wall', ['knee wall', 'ceiling at a corner', 'ceiling ridge or fold', 'half wall']], fixture: ['Outlet or switch', Object.keys(FIXTURES)] };
 const HOW = {
-  'knee wall': ['Put the cross on the top edge of the low wall, where it meets the slanted ceiling.'],
+  'knee wall': ['Put the cross on the top edge of the low wall, where it meets the slanted ceiling. To type the height, point anywhere on the wall.'],
   'ceiling at a corner': ['Put the cross where the walls meet the ceiling at any corner that is higher or lower.'],
   'ceiling ridge or fold': ['Put the cross where one end of the ridge or fold meets a wall.', 'Now put the cross where its other end meets a wall.'],
   'half wall': ['Put the cross where one end of the half wall meets the floor.', 'Now put the cross where its other end meets the floor.', 'Now put the cross on its top edge, straight above that end.', 'Now put the cross on the far edge of its top, to mark how thick it is.'],
@@ -30,7 +30,7 @@ export function photoPrompt(s) {
     if (!group) return { title: 'Mark one myself', text: 'What do you want to mark?', main: null, alts: [...Object.entries(GROUPS).map(([g, [label]]) => button(`group:${g}`, label)), ...cancel] };
     if (!type) return { title: GROUPS[group][0], text: 'Which one?', main: null, alts: [...GROUPS[group][1].map(t => button(`trace:${t}`, name(t))), ...cancel] };
     if (group === 'fixture') return { title: `Mark each ${type}`, text: `Put the cross on the middle of the ${type}.${s.tracing.done ? ` Marked: ${s.tracing.done}. Go on to the next one, or finish.` : ''}`, main: button('point', `Next: mark this ${type}`, s.aimed), alts: cancel };
-    if (HOW[type]) return { title: name(type), text: HOW[type][n], main: button('point', n + 1 < HOW[type].length ? 'Next' : 'Next: finish it', s.aimed), alts: [...(n === 3 ? [button('usualThick', 'Use the standard 4.5 inches')] : []), ...cancel] };
+    if (HOW[type]) return { title: name(type), text: HOW[type][n], main: button('point', n + 1 < HOW[type].length ? 'Next' : 'Next: finish it', s.aimed), alts: [...(n < 3 && !(type === 'half wall' && n < 2) ? [button('typeTop', 'Type its height instead', s.aimed)] : []), ...(n === 3 ? [button('usualThick', 'Use the standard 4.5 inches')] : []), ...cancel] };
     return { title: `Mark the ${type}`, text: type === 'stairs' ? `Put the cross on the ${end} end of the lowest step, at the floor.` : n ? `Now put the cross on its top right corner.` : `Put the cross on the bottom left corner of the ${type}.`, main: button('point', n ? 'Next: finish it' : 'Next', s.aimed), alts: cancel };
   }
   if (s.moving) return { title: 'Turning the room', text: `Slide up or down until the lines sit on the real walls.${s.moving.corner ? ' It turns around the ringed corner.' : ''}`, main: null, alts: [] };
@@ -245,8 +245,8 @@ export class PhotoScan {
     return p && { ...p, h: p.y - s.floorY, corner: p.from.id };
   }
   /** Marks one point of what is being marked by hand, and adds it once it is complete. Returns what is wrong, or null. */
-  point() {
-    const s = this.survey, r = s.active, t = this.tracing, p = this.spot(this.touch || this), { type, group, points: [first, second, top] } = t;
+  point(p = this.spot(this.touch || this)) {
+    const s = this.survey, r = s.active, t = this.tracing, { type, group, points: [first, second, top] } = t;
     if (!p) return type === 'stairs' ? 'Point at the floor, at the lowest step.' : type === 'ceiling at a corner' ? 'Point straight above one of the corners you traced.' : type === 'half wall' ? top ? 'The top is out of view from here. Hold the phone higher, or use the standard thickness.' : second ? 'Point straight above the end you just marked.' : 'Point at the floor, at the end of the half wall.' : 'Point at one of the walls.';
     const place = q => ({ x: q.x, z: q.z, h: q.h, corner: q.corner }), more = () => { t.points.push(p); return null; };
     if (group === 'fixture') {
@@ -326,6 +326,11 @@ export class PhotoScan {
         this.replan(); this.save(this.result());
       }
       else if (action === 'newKey') { this.problem = null; this.askKey(); }
+      else if (action === 'typeTop') {
+        // The cross picks the corner, wall or end. Only the height is typed, so there is no need to point at the ceiling.
+        const p = this.spot(this.touch || this);
+        if (p) this.askLength('Height from the floor', real => this.point({ ...p, h: real / this.trace.result().scaleFactor }));
+      }
       else if (action === 'usualThick') { const [a, b] = this.tracing.points; this.addHalfWall(usualThickness({ a, b }, this.camera), false); }
       else if (action === 'untrace') this.tracing = null;
       else if (action.startsWith('trace:')) this.tracing.type = action.slice(6);

@@ -60,6 +60,7 @@ export function install(options = {}) {
   function frame() {
     state.frames++;
     const { pose, projection } = look(state.eye, state.at, true), o = state.eye;
+    if (options.tilt) dispatchEvent(new DeviceOrientationEvent('deviceorientation', { alpha: 0, gamma: 0, beta: Math.acos(pose[9]) * 180 / Math.PI + 2 })); // The sensor is 2 degrees off.
     const dir = (x, y) => { const c = { x: (2 * x - 1 + projection[8]) / projection[0], y: (1 - 2 * y + projection[9]) / projection[5] };
       return { x: pose[0] * c.x + pose[4] * c.y - pose[8], y: pose[1] * c.x + pose[5] * c.y - pose[9], z: pose[2] * c.x + pose[6] * c.y - pose[10] }; };
     const f = {

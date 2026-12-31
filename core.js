@@ -270,13 +270,14 @@ export class Room {
     const c = Math.cos(angle), s = Math.sin(angle);
     this.corners = this.corners.map(([px, pz]) => [x + dx + c * (px - x) - s * (pz - z), z + dz + s * (px - x) + c * (pz - z)]);
   }
-  setHeight(h) { this.height = h; this.walls = this.walls.map((_, i) => this.newWall(i)); }
+  /** real is the height in real meters when the person measured it. Correcting the scale leaves that alone. */
+  setHeight(h, real = null) { this.height = h; this.realHeight = real; this.walls = this.walls.map((_, i) => this.newWall(i)); }
 
   setScale(raw, real) {
     if (raw < 0.3) return 'Those points are too close together. Pick a longer distance.';
     const s = real / raw;
     if (!(s > 0.5 && s < 2)) return 'That does not match the scan. Check the points and the units.';
-    this.scale = s; this.scaleSet = true; this.checkError = NaN;
+    this.scale = s; this.scaleSet = true; if (this.realHeight) this.height = this.realHeight / s; this.checkError = NaN;
     return null;
   }
   recordCheck(raw, real) { return this.checkError = (raw * this.scale / real - 1) * 100; }

@@ -1,13 +1,14 @@
-import * as C from './core.js?v=17';
-import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=17';
-import { drawModel } from './model.js?v=17';
-import { Painter, ring, nameWall } from './draw.js?v=17';
-import { PhotoScan } from './photo.js?v=17';
-import { Survey } from './survey.js?v=17';
-import { Claude, MODELS, saved } from './ask.js?v=17';
-import { Eye } from './eye.js?v=17';
-import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=17';
-import { Gesture, Arc } from './gesture.js?v=17';
+import * as C from './core.js?v=18';
+import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=18';
+import { drawModel } from './model.js?v=18';
+import { Tilt } from './tilt.js?v=18';
+import { Painter, ring, nameWall } from './draw.js?v=18';
+import { PhotoScan } from './photo.js?v=18';
+import { Survey } from './survey.js?v=18';
+import { Claude, MODELS, saved } from './ask.js?v=18';
+import { Eye } from './eye.js?v=18';
+import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=18';
+import { Gesture, Arc } from './gesture.js?v=18';
 
 const $ = id => document.getElementById(id);
 const GREEN = [0.25, 0.9, 0.45, 1], AMBER = [1, 0.75, 0.2, 1], WHITE = [1, 1, 1, 0.95], FAINT = [1, 1, 1, 0.45], BLUE = [0.35, 0.7, 1, 1];
@@ -18,9 +19,11 @@ const REACH = { auto: 7, assist: 12, manual: 0 };
 // Corners this close to the cross are offered as choices when there are several.
 const PICK = { auto: 10, assist: 14, manual: 0 };
 const HOLD = 1500; // Milliseconds the cross must rest on a found corner before it is marked.
-const VERSION = 'web-0.9.2';
+const VERSION = 'web-0.9.3';
 const LINE = 0.0035, SAVED = 'room-scan-last';
 
+const tilt = new Tilt();
+addEventListener('deviceorientation', e => tilt.read(e, performance.now()));
 let supported = null, scan = null, result = null, toastTimer, kind = 'trace', mode = 'manual';
 
 const eye = new Eye((status, progress) => {
@@ -80,15 +83,17 @@ class Scan {
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
     if (!pose || pose.emulatedPosition) {
+      if (this.room.corners.length === 1 && !this.room.heightKnown) return this.withoutPosition(pose, time, f);
       this.ray = this.target = null;
       this.heldSince = 0;
       this.actions.length = 0;
       // Without a position the numbers cannot follow the room, so take them down rather than leave them stuck.
       this.tag(null, []); $('wallTag').hidden = true;
       this.lostAt ??= time;
-      if (this.frames % 6 === 0) this.publish(lostText(time - this.lostAt));
+      if (this.frames % 6 === 0) this.publish(lostText(time - this.lostAt), currentWall(this.room) >= 0 ? [{ action: 'enough', label: 'Skip this part', enabled: true }] : []);
       return;
     }
+    this.blind = null;
     if (this.lostAt != null) {
       // Corners that were only spotted, not marked, may have shifted while the phone was lost. Look for them afresh.
       if (time - this.lostAt > 700) { this.setMode(); this.lastLook = time; }
@@ -97,6 +102,8 @@ class Scan {
     const view = pose.views[0], cam = view.transform.matrix, port = this.layer.getViewport(view);
     this.camera = { x: cam[12], y: cam[13], z: cam[14] };
     this.ray = C.centerRay(view.projectionMatrix, cam);
+    this.port = port;
+    tilt.learn(Math.asin(this.ray.dir.y), performance.now());
     const m = C.multiply(view.projectionMatrix, view.transform.inverse.matrix);
     this.followAnchors(f);
     this.applyMoves(f, view);
@@ -120,6 +127,27 @@ class Scan {
     this.draw(m, port.width / port.height);
     if (this.frames % 6 === 0) this.publish(null);
     if (time - this.lastSave > 2000 && this.room.corners.length) { this.lastSave = time; save(this.result()); }
+  }
+
+  /**
+   * The ceiling step while AR has lost its place, which happens a lot on plain ceilings. The person only tilts the
+   * phone here, so where they stood last and the angle of the phone are enough to measure the height.
+   */
+  withoutPosition(pose, time, f) {
+    const [x, z] = this.room.corners[0], view = pose?.views[0];
+    if (this.lostAt == null) { this.lostAt = time; this.setMode(); this.tag(null, []); $('wallTag').hidden = true; }
+    const ray = view ? { origin: { ...this.camera }, dir: C.centerRay(view.projectionMatrix, view.transform.matrix).dir } : tilt.ray(this.camera, x, z, performance.now());
+    this.blind = ray ? 'tilt' : 'none';
+    this.ray = ray || { origin: { ...this.camera }, dir: { x: x - this.camera.x, y: 0, z: z - this.camera.z } };
+    for (const { run } of this.actions.splice(0)) run(this, f);
+    if (this.room.heightKnown || !this.room.corners.length) { this.blind = null; return; }
+    // The outline cannot be drawn without a position, but the cross still shows what is being pointed at.
+    const { gl, mesh, port } = this;
+    gl.viewport(port.x, port.y, port.width, port.height);
+    mesh.begin([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], port.width / port.height);
+    if (ray) for (const [w, c] of [[0.0045, SHADOW], [0.002, WHITE]]) { mesh.screenLine(-0.035, 0, 0.035, 0, w, c); mesh.screenLine(0, -0.035, 0, 0.035, w, c); }
+    this.painter.paint(mesh);
+    if (this.frames % 6 === 0) this.publish(null);
   }
 
   followAnchors(f) {
@@ -438,8 +466,14 @@ class Scan {
   }
   setHeight() {
     const h = this.ceilingReading(), problem = C.ceilingProblem(h, this.lowCeiling);
-    if (!problem) this.room.setHeight(h.height);
+    if (!problem) { this.room.setHeight(h.height); this.heightFrom = this.blind ? 'tilt' : 'aim'; }
     return problem;
+  }
+  typeHeight() {
+    askLength('Ceiling height at corner 1, from floor to ceiling', real => {
+      if (!(real > 0.4 && real < 8)) return 'That does not look like a ceiling height.';
+      this.room.setHeight(real / this.room.scale, real); this.heightFrom = 'typed';
+    });
   }
 
   close() { const e = this.room.close(); if (!e) this.ceiling = false; return e; }
@@ -464,7 +498,8 @@ class Scan {
 
   typeWall() {
     const i = wallsToMeasure(this.room)[this.room.scaleSet ? 1 : 0];
-    askLength(this.room.rawLength(i), `Real length of wall ${i + 1}, corner to corner`);
+    const raw = this.room.rawLength(i);
+    askLength(`Real length of wall ${i + 1}, corner to corner`, real => { this.finishMeasure(raw, real); });
   }
   measureOther() { this.measuring = true; this.from = null; }
   skipScale() { this.scaleSkipped = true; }
@@ -474,7 +509,7 @@ class Scan {
     if (!this.from) { this.from = this.target; return null; }
     const raw = C.distance(this.from, this.target);
     this.measuring = false; this.from = null;
-    askLength(raw, 'Real distance between the two points');
+    askLength('Real distance between the two points', real => { this.finishMeasure(raw, real); });
     return null;
   }
 
@@ -503,13 +538,13 @@ class Scan {
     if (this.measuring) { this.measuring = false; this.from = null; return; }
     if (this.fixing.length) { this.fixing = []; return; }
     if (this.checkSkipped || !Number.isNaN(r.checkError)) { this.checkSkipped = false; r.checkError = NaN; return; }
-    if (r.scaleSet || this.scaleSkipped) { r.scaleSet = false; r.scale = 1; this.scaleSkipped = false; return; }
+    if (r.scaleSet || this.scaleSkipped) { r.scaleSet = false; r.scale = 1; if (r.realHeight) r.height = r.realHeight; this.scaleSkipped = false; return; }
     if (r.closed) {
       const now = currentWall(r), i = now < 0 ? r.walls.length - 1 : r.walls[now].enough ? now : now - 1;
       if (i >= 0) { r.walls[i].confirmed = false; r.walls[i].enough = false; } else r.undo();
       return;
     }
-    if (r.corners.length === 1 && r.heightKnown) { r.height = NaN; this.ceiling = false; return; }
+    if (r.corners.length === 1 && r.heightKnown) { r.height = NaN; r.realHeight = null; this.ceiling = false; return; }
     r.undo();
     this.drop(this.anchors.pop());
     if (!r.corners.length) { this.drop(this.floorAnchor); this.floorAnchor = null; }
@@ -524,7 +559,7 @@ class Scan {
   result() {
     return this.room.toResult({ version: VERSION, date: new Date().toISOString(), depth: this.depthReads ? this.session.depthType || 'unspecified' : 'none',
       anchors: this.anchors.some(a => a.anchor), planes: this.features.has('plane-detection'),
-      ai: { status: eye.blind ? 'no camera access' : eye.status, looks: eye.looks, ms: Math.round(eye.ms), flipped: eye.flip, backs: this.undos, marks: this.marks }, realigned: this.realigned, rightAngles: this.square });
+      ai: { status: eye.blind ? 'no camera access' : eye.status, looks: eye.looks, ms: Math.round(eye.ms), flipped: eye.flip, backs: this.undos, marks: this.marks }, realigned: this.realigned, rightAngles: this.square, heightFrom: this.heightFrom ?? null });
   }
 
   draw(m, aspect) {
@@ -602,9 +637,9 @@ class Scan {
   ring(c, radius, color) { ring(this.mesh, c, radius, LINE, color); }
 
   /** Puts the one current instruction and its buttons on screen. */
-  publish(problem) {
+  publish(problem, alts = []) {
     if (this.over) return;
-    const r = this.room, p = this.now = problem ? { title: '', text: problem, main: null, alts: [] }
+    const r = this.room, p = this.now = problem ? { title: '', text: problem, main: null, alts }
       : prompt({ ...this, ceilingNow: r.corners.length && !r.heightKnown ? this.ceilingReading() : null, dir: this.ray.dir, slowFloor: performance.now() - this.started > 10000,
         choices: this.choices().map(c => c.number), best: this.choices().length || this.choice.chosen ? this.choice.next?.number : null, chosen: this.choice.chosen?.number ?? null, faded: this.fadedNear().map(c => c.number), moving: this.moving,
         found: this.lockAngle !== null && this.wanted() ? this.heldSince ? 'held' : this.lockAngle < REACH[mode] ? mode === 'assist' ? 'tap' : null : this.lockAngle < 25 ? 'near' : null : null });
@@ -638,6 +673,7 @@ function showPrompt(p) {
     $('alts').dataset.key = key;
     $('alts').replaceChildren(...p.alts.map(b => { const el = document.createElement('button'); set(el, b); return el; }));
   }
+  p.alts.forEach((b, i) => { $('alts').children[i].disabled = !b.enabled; });
 }
 
 // The small wireframe opens to the full screen when tapped. There it can be turned with a finger.
@@ -668,9 +704,10 @@ $('mapCanvas').addEventListener('pointermove', e => {
 });
 for (const k of ['pointerup', 'pointercancel']) $('mapCanvas').addEventListener(k, () => { if (mapView) mapView.finger = null; });
 
-let pendingRaw = 0;
-function askLength(raw, label) {
-  pendingRaw = raw;
+let useLength = null;
+/** Asks for a length. use gets it in meters, and returns what is wrong with it, if anything. */
+function askLength(label, use) {
+  useLength = use;
   $('realLabel').textContent = label;
   $('real').value = ''; $('problem').textContent = '';
   $('dialog').hidden = false; $('controls').hidden = true;
@@ -747,7 +784,7 @@ function showHouse(r, cell) {
 
 /** Takes down everything that is placed over the camera view, and closes the full-screen wireframe. */
 function clearMarks() { $('picks').hidden = true; $('tags').replaceChildren(); $('wallTag').hidden = true; $('turn').hidden = $('square').hidden = true; closeMap(); }
-const photoTools = () => ({ eye, claude: new Claude(saved.key, saved.model), toast, save, version: VERSION, map: showMap, wallTag: $('wallTag'), askKey,
+const photoTools = () => ({ eye, claude: new Claude(saved.key, saved.model), toast, save, version: VERSION, map: showMap, wallTag: $('wallTag'), askKey, askLength,
   show: (p, canUndo = false, { turn = false, moved = false } = {}) => { showPrompt(p); $('back').textContent = moved ? 'Undo move' : 'Back'; $('back').disabled = !canUndo; $('turn').hidden = !turn; } });
 
 /** Carries a finished trace over to Photo mode in the same AR session, so both share one set of positions. */
@@ -805,6 +842,7 @@ $('controls').addEventListener('click', e => {
   const { action, number } = e.target.closest('button')?.dataset || {}, aim = aimAtTouch || aimNow();
   aimAtTouch = null;
   if (action && scan?.press) scan.press(action);
+  else if (action === 'enough' && scan?.lostAt != null) scan.enough(); // Needs no aim, so it works while the phone is lost.
   else if (action && aim) act(action, aim, number);
 });
 function act(action, aim, number) {
@@ -886,7 +924,8 @@ $('dialog').onsubmit = e => {
   e.preventDefault();
   const real = C.parseLength($('real').value);
   if (!(real > 0)) { $('problem').textContent = 'Include a unit, such as 80 in or 3.2 m.'; return; }
-  scan?.finishMeasure(pendingRaw, real);
+  const problem = scan && useLength(real);
+  if (problem) { $('problem').textContent = problem; return; }
   closeDialog();
 };
 $('start').onclick = start;

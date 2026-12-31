@@ -1,6 +1,6 @@
 // What a traced room has besides its walls: ceiling heights that differ, ridges and folds, half walls, and small
 // things such as outlets. No browser dependencies.
-import { direction, heightAtVertical, hitHorizontal, feet, wallTop } from './core.js?v=17';
+import { direction, heightAtVertical, hitHorizontal, feet, wallTop } from './core.js?v=18';
 
 export const FIXTURES = { outlet: '#ffe673', 'light switch': '#7ef0c0', thermostat: '#ff9d9d', vent: '#b9c7d4', 'network jack': '#c9a3ff' };
 const far = (a, b) => Math.hypot(a.x - b.x, a.z - b.z), middle = (a, b) => ({ x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 });

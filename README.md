@@ -6,6 +6,10 @@ The site is static, with no build step and no server code. Host `index.html`, th
 
 After changing a script, raise the `?v=` number on every import so phones do not mix old and new files.
 
+## Plain ceilings
+
+AR often loses its place on a plain ceiling. In the ceiling step the scan then goes on with the phone's motion sensors (`tilt.js`), because the person only tilts the phone from one spot. The height can also be typed.
+
 ## Turning and squaring up
 
 Hold the round arrow button to open an arc, then slide up to turn the room counterclockwise or down for clockwise. In Trace, 90° makes nearly square walls exactly square (`squareUp` in `core.js`). The original marks are kept, so tapping it again restores them.

@@ -1,4 +1,4 @@
-import { feet, ceilingProblem } from './core.js?v=17';
+import { feet, ceilingProblem } from './core.js?v=18';
 
 const STEPS = ['Find the floor', 'First corner', 'Ceiling height', 'Other corners', 'Check the walls', 'Real size'];
 const at = (step, text, main, alts = []) => ({ step, title: `Step ${step} of ${STEPS.length}: ${STEPS[step - 1]}`, text, main, alts });
@@ -58,12 +58,14 @@ function current(s) {
     : many > 1 ? `I see ${many} corners. Number ${s.best} looks best. Tap Next to accept it, or tap another number.` : 'There is another corner right here. Tap Next to mark it too.';
   const pick = (step, alts = [], text = which) => ({ ...at(step, text, { ...button('accept', `Next: accept number ${s.best}`), number: s.best }, [button('ignore', 'None of these'), ...alts]), picks: s.choices || [], best: s.best, chosen: s.chosen });
   if (!n && many) return pick(2);
-  if (!n) return at(2, spotted || 'Stand in the middle of the room. Put the cross on any corner where two walls meet the floor.', button('addCorner', 'Next: accept corner 1', aimed));
+  if (!n) return at(2, spotted || 'Stand well back, facing a corner where two walls meet the floor. Put the cross on it.', button('addCorner', 'Next: accept corner 1', aimed));
   if (!r.heightKnown) {
-    const problem = ceilingProblem(s.ceilingNow, s.lowCeiling);
+    const problem = ceilingProblem(s.ceilingNow, s.lowCeiling), type = button('typeHeight', 'Type the ceiling height');
+    if (s.blind === 'none') return at(3, 'The phone cannot follow this plain ceiling. Type the height, or point back down at the corner, step back, and try again.', type);
+    if (s.blind) return at(3, `The camera lost its place, so I am using the phone’s tilt. Stay on the spot. ${problem || 'Put the cross where the walls meet the ceiling.'}`, button('setHeight', problem ? 'Set ceiling height' : `Set ceiling at ${feet(s.ceilingNow.height)}`, !problem), [type]);
     if (many) return pick(3);
-    return at(3, s.found === 'held' && !problem ? 'Ceiling corner found. Hold still.' : s.found === 'tap' && !problem ? 'Locked onto the ceiling corner. Tap to set it.' : s.found === 'near' ? 'I see the ceiling corner. Move the cross onto the green ring.' : problem || 'Follow the blue line up. Stop where the walls meet the ceiling.', button('setHeight', problem ? 'Set ceiling height' : `Set ceiling at ${feet(s.ceilingNow.height)}`, !problem),
-      s.lowCeiling ? [] : [button('lowHere', 'The ceiling is low or slanted here')]);
+    return at(3, s.found === 'held' && !problem ? 'Ceiling corner found. Hold still.' : s.found === 'tap' && !problem ? 'Locked onto the ceiling corner. Tap to set it.' : s.found === 'near' ? 'I see the ceiling corner. Move the cross onto the green ring.' : problem && s.ceilingNow?.distance < 1.8 ? `${problem} It is easier from farther back, so take a step or two away from the corner.` : problem || 'Follow the blue line up. Stop where the walls meet the ceiling.', button('setHeight', problem ? 'Set ceiling height' : `Set ceiling at ${feet(s.ceilingNow.height)}`, !problem),
+      [type, ...(s.lowCeiling ? [] : [button('lowHere', 'The ceiling is low or slanted here')])]);
   }
   if (!r.closed) {
     const alts = [button('toggleCeiling', s.ceiling ? 'Aim at the floor instead' : 'Corner hidden? Use the ceiling')], next = n + 1;

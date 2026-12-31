@@ -217,5 +217,19 @@ async function square() {
   assert.deepEqual(page.errors, []);
   return ['square', on];
 }
-try { for (const x of await Promise.all([square(), jog(), close(), align(), modes(), scan('upright', browser), scan('upside down', browser)])) console.log(JSON.stringify(x)); console.log('aim-only scan passed'); }
+// A plain ceiling makes AR lose its place. The phone's own tilt then finishes the ceiling step.
+async function plain() {
+  const page = await open(browser, url, { tilt: true }, { mode: 'manual' });
+  const { FLOOR, CEIL } = await page.evaluate(() => { fake.sofa = false; return fake; });
+  await aim(page, { x: 0, y: FLOOR, z: 0 }); await page.click('#main'); await settle(page, 30);
+  await page.evaluate(() => { fake.lost = true; }); await aim(page, { x: 0, y: CEIL - 1, z: 0 });
+  assert.match(await text(page, '#step'), /using the phone’s tilt.*only 4/); assert.ok(await page.isDisabled('#main'));
+  await aim(page, { x: 0, y: CEIL, z: 0 }); if (process.argv[2]) await page.screenshot({ path: `${process.argv[2]}/ai-tilt.png` });
+  await page.click('#main'); await settle(page); await page.evaluate(() => { fake.lost = false; }); await settle(page);
+  const height = await page.evaluate(() => scanNow.room.height);
+  assert.ok(Math.abs(height - (CEIL - FLOOR)) < 0.03, `height ${height}`);
+  assert.deepEqual(page.errors, []);
+  return ['plain', height];
+}
+try { for (const x of await Promise.all([plain(), square(), jog(), close(), align(), modes(), scan('upright', browser), scan('upside down', browser)])) console.log(JSON.stringify(x)); console.log('aim-only scan passed'); }
 finally { await browser.close(); server.close(); }
