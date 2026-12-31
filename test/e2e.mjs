@@ -96,29 +96,28 @@ const traced = await page.evaluate(() => JSON.parse(localStorage.getItem('room-s
 const calls = [];
 await claude(page, { height: CEIL - FLOOR, rooms: [{ name: 'office', poly: floor }], openings: [{ type: 'door', rooms: [0], at: [[[W, 1], [W, 1.8]]] }, { type: 'window', rooms: [0], at: [[[1, 0], [2, 0]]] }], fixtures: [{ type: 'outlet', at: [3, 0.4, 0] }, { type: 'light switch', at: [W, 1.2, 2] }] }, FLOOR, { calls });
 await page.click('#main'); await settle(page);
-assert.match(await page.textContent('#title'), /^Details: picture 1/); assert.ok(await page.isHidden('#mode')); assert.ok(await page.isHidden('#square'));
-const plan = () => page.evaluate(() => { const { plan: p, survey: s } = scanNow; return { kind: p.kind, wall: p.wall, stand: p.stand, aim: p.aim, photos: s.photos.length }; });
-let p = await plan(), asked = 0;
-// Each thing Claude suggests is lit up and waits for a yes or no.
-const answerAll = async () => { while (await page.evaluate(() => scanNow.survey.waiting.length)) { const { type, at: q } = await page.evaluate(() => scanNow.survey.waiting[0].item); await aim(page, { x: q.x, y: FLOOR + q.h, z: q.z }); assert.match(await step(page), new RegExp(`${type} on wall [12]\\. Is it in the right place`)); if (!asked++) await shot(page, '7-check'); await press('hintYes'); } };
-await aim(page, p.aim, { x: p.stand.x, y: 0, z: p.stand.z });
-assert.equal(await page.textContent('#wallTag:not([hidden])'), `Wall ${p.wall + 1}`);
+assert.match(await page.textContent('#title'), /^Add features/); assert.ok(await page.isHidden('#mode')); assert.ok(await page.isHidden('#square'));
+assert.match(await step(page), /from anywhere/); assert.ok(await page.isHidden('#wallTag'));
 await press('take'); assert.ok(await page.isVisible('#keyDialog')); await shot(page, '6-key');
 await page.fill('#keyLater', 'x'); await page.click('#keyDialog button:has-text("Save")'); assert.match(await page.textContent('#keyProblem'), /does not look/);
 await page.fill('#keyLater', `sk-ant-${'x'.repeat(30)}`); await page.click('#keyDialog button:has-text("Save")'); assert.ok(await page.isHidden('#keyDialog'));
-for (let i = 1; (p = await plan()).kind !== 'done'; i++) {
-  await answerAll();
-  if ((p = await plan()).kind === 'done') break;
-  assert.ok(i < 16, `never finished: ${await step(page)}`);
-  await aim(page, p.aim, { x: p.stand.x, y: 0, z: p.stand.z });
-  if (i === 2) await shot(page, '6-doors');
+// Pictures from anywhere, one after the other, without waiting for Claude in between.
+const views = [[W, D / 2], [W, 0.6], [W / 2, 0], [0.8, 0], [W - 0.6, 0], [W, D - 0.7]];
+for (const [i, [x, z]] of views.entries()) {
+  await aim(page, { x, y: FLOOR + 1, z }, { x: 1, y: 0, z: D - 0.6 });
   await page.click('#controls button[data-action=take]');
-  await page.waitForFunction(n => scanNow.survey.photos.length === n && !scanNow.waiting, i, { timeout: 8000 }).catch(async e => { throw new Error(`${i} ${await step(page)} ${page.errors} ${await page.evaluate(() => JSON.stringify([scanNow.problem, scanNow.waiting, scanNow.steady, scanNow.eye.status, scanNow.survey.photos.length]))} ${e.message}`); }); await settle(page);
+  for (let k = 0; calls.length <= i && k < 200; k++) await new Promise(r => setTimeout(r, 20));
+  assert.equal(calls.length, i + 1, `picture ${i + 1}: ${await step(page)}`); await settle(page);
+  if (i === 2) { await shot(page, '6-doors'); assert.equal(await page.textContent('#main'), 'Take picture'); }
 }
-await answerAll();
+await page.waitForFunction(n => !scanNow.reading.length && scanNow.survey.photos.length === n, views.length, { timeout: 8000 }); await settle(page);
+// Undo takes the last picture out, and Redo brings it back.
+await page.click('#back'); await settle(page); assert.equal(await page.evaluate(() => scanNow.survey.photos.length), views.length - 1); await page.click('#redo'); await settle(page); assert.equal(await page.evaluate(() => scanNow.survey.photos.length), views.length);
+// What Claude suggests waits until the person wants to check it, at the latest when they are done.
+let asked = 0; await press('finish'); assert.match(await page.textContent('#toast'), /Check these first/); await press('later'); await press('check');
+while (await page.evaluate(() => scanNow.survey.waiting.length)) { const { type, at: q } = await page.evaluate(() => scanNow.survey.waiting[0].item); await aim(page, { x: q.x, y: FLOOR + q.h, z: q.z }); assert.match(await step(page), new RegExp(`${type} on wall [12]\\. Is it in the right place`)); if (!asked++) await shot(page, '7-check'); await press('hintYes'); }
 assert.match(await step(page), /1 outlet/); assert.match(await step(page), /1 light switch/);
 assert.ok(calls.length && calls.every(c => c.q.output_config.format.schema.properties.fixtures));
-console.log('pictures after the trace:', (await plan()).photos);
 assert.match(await step(page), /1 door/); assert.match(await step(page), /1 window/);
 // Turning here keeps the traced walls and turns the view of them, around the corner in the cross.
 const V0 = { x: W, y: FLOOR, z: D }, sees = () => page.evaluate(() => ({ c: scanNow.camera, d: scanNow.ray.dir, corners: JSON.stringify(scanNow.survey.active.corners) }));
@@ -158,7 +157,7 @@ await start('fixture', 'outlet'); await mark(1, 0.3, D); await mark(2.5, 0.3, D)
 assert.match(await step(page), /Marked: 2/); await press('untrace');
 assert.match(await step(page), /3 outlets/); assert.match(await step(page), /1 half wall/);
 await page.click('#live'); await settle(page); await shot(page, '6-map'); await page.click('#closeMap');
-await page.click('#main');
+await page.click('#controls button[data-action=finish]');
 await page.waitForSelector('#result:not([hidden])');
 await page.evaluate(() => { document.getElementById('gl').style.display = 'none'; });
 if (shots) await page.screenshot({ path: `${shots}/5-result.png`, fullPage: true });

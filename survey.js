@@ -1,7 +1,7 @@
 // Builds a house from pictures. Each picture comes with the phone's exact position and a list of what Claude saw in
 // it. This file turns those into rooms and picks the next place to stand. No browser dependencies.
-import { direction, hitHorizontal, heightAtVertical, transform, squareUp } from './core.js?v=29';
-import { SIDES, isStairs, isOpen, suggestions, topAt, moved, footprint } from './extras.js?v=29';
+import { direction, hitHorizontal, heightAtVertical, transform, squareUp } from './core.js?v=30';
+import { SIDES, isStairs, isOpen, suggestions, topAt, moved, footprint } from './extras.js?v=30';
 
 /** What to do when the person points out the next corner, after a side of this kind. */
 export const markNext = side => `Where does ${SIDES[side].the} to the right of the yellow line end?`;
@@ -525,6 +525,8 @@ export class Survey {
    */
   plan(camera, lens) {
     if (this.hand) return this.handPlan(camera);
+    // Adding features to a traced room is free: the person decides what to picture.
+    if (this.trace) return { kind: 'free', room: this.active.id, stand: null, aim: null, text: '' };
     const r = this.active, eye = this.floorY + 1.4, half = lens ? halfWidth(lens) : 0.32, name = r.name ? `the ${r.name}` : 'this room';
     // How far to tilt down, so that the floor at this distance is well inside the picture.
     const tall = lens ? Math.atan(1 / lens.projection[5]) : 0.6, low = d => Math.tan(Math.min(1.2, Math.max(0.2, Math.atan(1.4 / Math.max(d, 0.1)) - tall * 0.65)));
@@ -539,7 +541,7 @@ export class Survey {
     const outline = r.outline(), shots = this.photos.filter(p => p.room === r.id), spots = shots.map(p => p.camera);
     const middle = { x: r.corners.reduce((s, c) => s + c.x, 0) / r.corners.length, z: r.corners.reduce((s, c) => s + c.z, 0) / r.corners.length };
     /** A place already known to be open floor, about 3 meters from the target and not far to walk. */
-    const standFor = (t, from = [...spots, ...(this.trace ? this.trace.eyes.filter(e => inside(e, outline)) : []), ...(outline && inside(middle, outline) ? [middle] : [])]) => from.map(p => ({ p, cost: Math.abs(Math.min(far(p, t), 4) - 3) + 0.3 * far(p, camera) })).sort((a, b) => a.cost - b.cost)[0].p;
+    const standFor = (t, from = [...spots, ...(outline && inside(middle, outline) ? [middle] : [])]) => from.map(p => ({ p, cost: Math.abs(Math.min(far(p, t), 4) - 3) + 0.3 * far(p, camera) })).sort((a, b) => a.cost - b.cost)[0].p;
     if (!outline) {
       const loose = r.corners.filter(c => !c.next), facing = lens ? Math.atan2(-lens.matrix[8], lens.matrix[10]) : 0;
       const end = loose.sort((a, b) => Math.abs(wrap(bearing(camera, a) - facing)) - Math.abs(wrap(bearing(camera, b) - facing)))[0];
@@ -583,7 +585,7 @@ export class Survey {
       if (a.side && a.side !== 'wall' || c.share > 0.8 || this.tries.get(`wall${a.id}`) > 1 + far(a, b) / 1.5 || r.skipped.has(a.id)) continue;
       // With the first unseen part near the left edge, the picture also covers what comes after it.
       const stand = standFor(c.gap);
-      return { kind: 'wall', room: r.id, corner: a.id, wall: a.wall, stand, aim: { ...toward(stand, bearing(stand, c.gap) + half * 0.75, far(stand, c.gap)), y: eye - 0.2 }, text: this.trace ? `Next is wall ${a.wall + 1}, the blue one.` : 'I have not seen all of this wall yet. It may have a door or window.' };
+      return { kind: 'wall', room: r.id, corner: a.id, wall: a.wall, stand, aim: { ...toward(stand, bearing(stand, c.gap) + half * 0.75, far(stand, c.gap)), y: eye - 0.2 }, text: 'I have not seen all of this wall yet. It may have a door or window.' };
     }
     const cut = r.openings.find(o => !o.mid && !o.to && (this.tries.get(`opening${o.id}`) || 0) < 2);
     if (cut) {
@@ -598,7 +600,7 @@ export class Survey {
       if (inside(toward(o.mid, out, 0.3), poly)) out += Math.PI;
       return { kind: 'door', room: k.id, door: o.id, stand: toward(o.mid, out, 1.2), aim: { ...toward(o.mid, out, 4), y: eye - 0.5 }, text: `${name[0].toUpperCase()}${name.slice(1)} is done. Go through this ${o.type === 'wide opening' ? 'opening' : 'door'} and take a picture of a corner in the next room.` };
     }
-    return { kind: 'done', room: r.id, stand: null, aim: null, text: this.trace ? 'Every wall is covered. If there are stairs, take a picture of the step at this floor.' : 'Every room I know about is mapped.' };
+    return { kind: 'done', room: r.id, stand: null, aim: null, text: 'Every room I know about is mapped.' };
   }
   facing(p) { return Math.atan2(-p.matrix[8], p.matrix[10]); }
 

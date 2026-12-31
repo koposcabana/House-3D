@@ -1,10 +1,10 @@
 // Photo mode: one picture at a time. Claude finds the corners, and a light shows where to take the next picture.
-import * as C from './core.js?v=29';
-import { Survey, markNext } from './survey.js?v=29';
-import { FIXTURES, SIDES, isStairs, isOpen, typeName, steps, topEdge, topAt, say, lookAt, halfWallEnd, counts, footprint, thickness, usualThickness } from './extras.js?v=29';
-import { Painter, ring, dot, nameWall } from './draw.js?v=29';
-import { turnTo, lostText } from './guide.js?v=29';
-import { FLOOR, CEILING } from './corner.js?v=29';
+import * as C from './core.js?v=30';
+import { Survey, markNext } from './survey.js?v=30';
+import { FIXTURES, SIDES, isStairs, isOpen, typeName, steps, topEdge, topAt, say, lookAt, halfWallEnd, counts, footprint, thickness, usualThickness } from './extras.js?v=30';
+import { Painter, ring, dot, nameWall } from './draw.js?v=30';
+import { turnTo, lostText } from './guide.js?v=30';
+import { FLOOR, CEILING } from './corner.js?v=30';
 
 const GREEN = [0.25, 0.9, 0.45, 1], AMBER = [1, 0.75, 0.2, 1], WHITE = [1, 1, 1, 0.95], FAINT = [1, 1, 1, 0.3], BLUE = [0.35, 0.7, 1, 1], LIGHT = [1, 0.9, 0.45, 1];
 const OPENING = { door: [1, 0.64, 0.3, 1], window: [0.56, 0.83, 1, 1], 'wide opening': [0.85, 0.76, 1, 1], stairs: [1, 0.54, 0.82, 1], 'stairs down': [1, 0.54, 0.82, 1], railing: [0.5, 0.88, 0.82, 1] }, TINT = [0.35, 0.7, 1, 0.16], PINK = [1, 0.54, 0.82, 1];
@@ -49,12 +49,14 @@ export function photoPrompt(s) {
   if (s.hint) {
     const { x, z } = lookAt(s.survey.active, s.hint.item), turn = turnTo(s.camera, s.dir, x, z), left = s.survey.waiting.length;
     return { title: `Check what Claude found: ${left} left`, text: `Claude sees ${say(s.survey.active, s.hint.item)}.${Math.abs(turn) > 25 ? ` Turn ${turn > 0 ? 'right' : 'left'} to see it.` : ' Is it in the right place?'}`,
-      main: button('hintYes', 'Yes, add it'), alts: [button('hintNo', 'No, leave it out'), ...(left > 1 ? [button('hintAll', `Yes to all ${left}`)] : [])] };
+      main: button('hintYes', 'Yes, add it'), alts: [button('hintNo', 'No, leave it out'), ...(left > 1 ? [button('hintAll', `Yes to all ${left}`)] : []), button('later', 'Take more pictures first')] };
   }
   if (s.details) {
-    const mine = button('trace', 'Mark one myself');
-    if (p.kind === 'done') return { title: 'Details', text: `${p.text} Marked so far: ${s.found}.`, main: button('finish', 'See my room'), alts: [mine, button('take', 'Take another picture')] };
-    return { title: `Details: picture ${n}`, text: [p.text, where(s, p)].filter(Boolean).join(' '), main: take, alts: [mine, button(p.kind === 'wall' ? 'skipWall' : 'skipDoor', p.kind === 'wall' ? 'Nothing more on this wall' : 'Skip this')] };
+    const left = s.survey.waiting.length, part = {};
+    for (const o of s.survey.active.openings) if (!o.mid) part[o.type] = (part[o.type] || 0) + 1;
+    const cut = Object.entries(part).map(([t, k]) => `${k} ${typeName(t)}`).join(', ');
+    return { title: 'Add features', text: [!s.shots && !s.reading ? 'Take pictures of anything you want to add, from anywhere: doors, windows, stairs, outlets.' : `Added so far: ${s.found}.`, cut && `Only partly in view: ${cut}.`, s.reading && `Claude is looking at ${s.reading} picture${s.reading > 1 ? 's' : ''}. You can keep going.`].filter(Boolean).join(' '),
+      main: take, alts: [...(left ? [button('check', `Check what Claude found: ${left}`)] : []), button('trace', 'Mark one myself'), button('finish', 'Done: see my room')] };
   }
   if (s.hand && p.kind === 'done') return { title: 'Outline done', text: `${s.hand} Drag a dot or a line to move it, or pinch to resize the room. Tap a side to say what it is or to type its real length.`, main: button('finish', 'See my room'), alts: [button('details', 'Add doors, windows and more'), button('realSide', 'Type the real length of a side')] };
   if (p.kind === 'done') return { title: 'All done', text: p.text, main: button('finish', 'See my house'), alts: [button('take', 'Take another picture')] };
@@ -107,7 +109,7 @@ export class PhotoScan {
   constructor(session, gl, tools) {
     Object.assign(this, tools, { session, gl });
     this.floor = new C.FloorFinder(); this.mesh = new C.LineMesh(); this.painter = new Painter(gl);
-    this.survey ||= null; this.plan = null; this.tracing = null; this.moves = []; this.moving = null; this.history = []; this.redone = []; this.sizing = null; this.marker = null; this.grab = null; this.side = 'wall'; this.sidePicked = null; this.choosing = null; this.lining = null; this.picked = null; this.tall = C.DEFAULT_HEIGHT; this.tallSet = true; this.actions = []; this.frames = 0; this.lastLook = 0; this.started = performance.now();
+    this.survey ||= null; this.plan = null; this.tracing = null; this.moves = []; this.moving = null; this.history = []; this.redone = []; this.sizing = null; this.reading = []; this.answers = []; this.unsent = []; this.checking = false; this.leaving = false; this.marker = null; this.grab = null; this.side = 'wall'; this.sidePicked = null; this.choosing = null; this.lining = null; this.picked = null; this.tall = C.DEFAULT_HEIGHT; this.tallSet = true; this.actions = []; this.frames = 0; this.lastLook = 0; this.started = performance.now();
     this.camera = { x: 0, y: 0, z: 0 }; this.ray = null; this.lens = null; this.sent = 0; this.waiting = null; this.problem = null; this.last = null; this.steady = null;
     this.eye.attach(session, gl);
   }
@@ -156,6 +158,7 @@ export class PhotoScan {
     this.readFloor(f);
     for (const run of this.actions.splice(0)) run();
     if (this.over) return;
+    this.takeAnswers();
     if (this.survey) this.guess(view, aspect, time);
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.layer.framebuffer);
     if (this.steady) this.settle(time, view, aspect, before);
@@ -256,8 +259,10 @@ export class PhotoScan {
   /** The placed corner nearest a place on the screen, with how many pixels away it is. */
   dotAt(at) { return this.survey.active.corners.map(c => ({ c, q: this.project(c) })).filter(k => k.q).map(k => ({ c: k.c, d: Math.hypot((k.q[0] - at[0]) * innerWidth, (k.q[1] - at[1]) * innerHeight) })).sort((a, b) => a.d - b.d)[0]; }
 
+  /** A picture that is still being looked at belongs to the place the room had when it was taken. */
+  busyReading() { if (this.reading.length) this.toast('Wait until Claude is done with your pictures, then move the room.'); return this.reading.length > 0; }
   startTurn() {
-    if (!this.ray || !this.survey) return;
+    if (!this.ray || !this.survey || this.busyReading()) return;
     let pivot = this.camera, least = 25;
     for (const c of this.survey.active.corners) { const a = C.angleTo(this.ray, { x: c.x, y: this.survey.floorY, z: c.z }); if (a < least) { least = a; pivot = c; } }
     if (this.lining?.pivot) pivot = this.survey.active.corner(this.lining.pivot);
@@ -567,7 +572,7 @@ export class PhotoScan {
   }
   stepped(h) { if (h.log) this.replan(); else this.replanAfterMove(); if (this.survey) this.save(this.result()); }
   /** Whether something is open that Undo would close first. */
-  get unfinished() { return !!(this.lining || this.picked || this.choosing || this.tracing || this.waiting || this.problem || this.steady || this.moving || this.sizing); }
+  get unfinished() { return !!(this.lining || this.picked || this.choosing || this.tracing || this.waiting || this.problem || this.steady || this.moving || this.sizing || this.reading.length); }
   replan() { this.plan = this.survey.plan(this.camera, this.lens); }
   /** Remembers the aim from when a finger landed, because tapping nudges the phone. */
   touched() { this.touch = this.ray && { ray: this.ray, camera: { ...this.camera }, marker: this.marker && { ...this.marker }, tall: this.tall }; }
@@ -604,8 +609,8 @@ export class PhotoScan {
       setTimeout(() => done({}), 5000);
     });
     navigator.vibrate?.(40);
-    this.last = { ...shot, photo, spots };
-    this.send();
+    this.last = { ...shot, photo, spots, flip: this.eye.flip };
+    if (this.trace) this.sendAlong(this.last); else this.send();
   }
 
   /** Asks Claude about a picture, and once more when it turns out to be upside down. */
@@ -614,25 +619,50 @@ export class PhotoScan {
     let seen = await ask();
     if (seen.upside_down && !stop.signal.aborted) {
       // The camera picture arrived the wrong way up. Turn this one over, and all later ones.
-      this.eye.flip = !this.eye.flip; shot.spots = {};
+      this.eye.flip = !shot.flip; shot.spots = {};
       turnOver(shot);
       seen = await ask();
     }
     return { seen, spots: await shot.spots };
   }
+  /** Sends a picture of a traced room and carries on, so the next one can be taken right away. */
+  async sendAlong(shot) {
+    const item = { shot, stop: new AbortController() };
+    this.last = null; this.problem = null; this.leaving = false; this.sent++; this.reading.push(item);
+    try {
+      const answer = await this.ask(shot, { known: this.survey.known(shot.photo), details: true }, item.stop);
+      if (!item.stop.signal.aborted) this.answers.push({ item, ...answer });
+    } catch (e) {
+      if (item.stop.signal.aborted) return;
+      this.reading = this.reading.filter(k => k !== item);
+      this.unsent.push(shot); this.problem = { message: e.message, fix: e.fix || 'resend' };
+    }
+  }
+  /** Adds what came back to the room, but not in the middle of marking or moving something. */
+  takeAnswers() {
+    if (this.tracing || this.moving) return;
+    for (const { item, seen, spots } of this.answers.splice(0)) {
+      if (item.stop.signal.aborted) continue;
+      this.reading = this.reading.filter(k => k !== item);
+      const s = this.survey, whole = () => s.active.openings.filter(o => o.mid), before = whole().map(o => o.id), asked = s.waiting.length;
+      s.addPhoto(item.shot.photo, seen, spots);
+      const fresh = s.waiting.length - asked, more = whole().filter(o => !before.includes(o.id)).map(o => typeName(o.type));
+      this.toast([more.length && `Added: ${more.join(', ')}.`, fresh > 0 && `${fresh} more to check.`].filter(Boolean).join(' ') || 'Nothing new in that picture.');
+      navigator.vibrate?.([40, 60, 40]);
+      this.replan(); this.save(this.result());
+    }
+  }
   async send() {
     const shot = this.last, stop = new AbortController();
     this.waiting = { since: performance.now(), stop }; this.problem = null; this.sent++;
     try {
-      const { seen, spots } = await this.ask(shot, { known: this.survey.known(shot.photo), details: !!this.trace }, stop);
+      const { seen, spots } = await this.ask(shot, { known: this.survey.known(shot.photo) }, stop);
       if (stop.signal.aborted) return;
-      const corners = count(this.survey), before = this.survey.active.openings.length, asked = this.survey.waiting.length;
+      const corners = count(this.survey);
       this.survey.addPhoto(shot.photo, seen, spots);
       this.last = null;
       const more = count(this.survey) - corners;
-      const openings = this.survey.active.openings.length - before;
-      const fresh = this.survey.waiting.length - asked;
-      this.toast(this.trace ? fresh > 0 && openings <= 0 ? `Claude found ${fresh} thing${fresh > 1 ? 's' : ''} for you to check.` : openings > 0 ? `Found ${openings} more: ${this.survey.active.openings.slice(-openings).map(o => typeName(o.type)).join(', ')}.` : 'Nothing new in that picture.' : more > 0 ? `Added ${more} corner${more > 1 ? 's' : ''}.` : seen.corners.length ? 'No new corner in that one. It still helps.' : 'Claude saw no corner in that picture.');
+      this.toast(more > 0 ? `Added ${more} corner${more > 1 ? 's' : ''}.` : seen.corners.length ? 'No new corner in that one. It still helps.' : 'Claude saw no corner in that picture.');
       navigator.vibrate?.([40, 60, 40]);
       this.replan();
       this.save(this.result());
@@ -720,8 +750,14 @@ export class PhotoScan {
       if (!['back', 'redo', 'lineUp', 'square'].includes(action) && ![now?.main, ...(now?.alts || [])].some(b => b?.action === action)) return;
       const p = this.plan;
       if ((action === 'take' || action === 'resend') && !this.claude.key) this.askKey();
-      else if (action === 'take') { this.problem = this.last = null; this.steady = { still: 0, since: 0 }; }
-      else if (action === 'resend') this.send();
+      else if (action === 'take') { this.problem = this.last = null; this.unsent = []; this.checking = false; this.steady = { still: 0, since: 0 }; }
+      else if (action === 'resend') { if (this.trace) for (const shot of this.unsent.splice(0)) this.sendAlong(shot); else this.send(); }
+      else if (action === 'check') this.checking = true;
+      else if (action === 'later') this.checking = false;
+      else if (action === 'finish' && this.trace && !this.leaving && !this.problem && (this.reading.length || this.survey.waiting.length)) {
+        if (this.reading.length) { this.leaving = true; this.toast('Claude is still looking at your last pictures. Wait a moment, or tap Done again to leave without them.'); }
+        else { this.checking = true; this.toast('Check these first. Finish early leaves them out.'); }
+      }
       else if (action === 'stop') { this.waiting?.stop.abort(); this.waiting = null; this.last = null; }
       else if (action === 'finish') this.session.end();
       else if (action === 'useFloor') { if (this.hit === null) this.toast('Nothing found there yet. Move slowly and try again.'); else this.begun(this.hit); }
@@ -733,7 +769,7 @@ export class PhotoScan {
       else if (action === 'chooseSide') this.choosing = { corner: null };
       else if (action === 'keepSide') this.choosing = null;
       else if (action.startsWith('side:')) this.chooseSide(action.slice(5));
-      else if (action === 'lineUp') { if (this.lining) this.back(); else if (this.ray && !this.blind && this.survey?.active.corners.length && !this.waiting && !this.steady) this.startLining(); }
+      else if (action === 'lineUp') { if (this.lining) this.back(); else if (this.ray && !this.blind && this.survey?.active.corners.length && !this.waiting && !this.steady && !this.busyReading()) this.startLining(); }
       else if (action === 'square') this.toggleSquare?.();
       else if (action === 'pickDone') this.commitPick();
       else if (action === 'pickBack') this.back();
@@ -754,6 +790,7 @@ export class PhotoScan {
       else if (action === 'hintYes' || action === 'hintNo' || action === 'hintAll') {
         const ids = this.survey.waiting.map(h => h.id);
         this.survey.decide({ hints: action === 'hintAll' ? ids : ids.slice(0, 1), yes: action !== 'hintNo' });
+        if (!this.survey.waiting.length) this.checking = false;
         this.replan(); this.save(this.result());
       }
       else if (action === 'newKey') { this.problem = null; this.askKey(); }
@@ -789,7 +826,8 @@ export class PhotoScan {
     }
     if (this.choosing) { this.choosing = null; return; }
     if (this.tracing) { const t = this.tracing; if (t.points.length) t.points.pop(); else if (t.done) { t.done--; this.undoStep(); } else if (t.type) t.type = null; else if (t.group) t.group = null; else this.tracing = null; return; }
-    if (this.waiting || this.problem) { this.waiting?.stop.abort(); this.waiting = this.problem = this.last = null; return; }
+    if (this.waiting || this.problem) { this.waiting?.stop.abort(); this.waiting = this.problem = this.last = null; this.unsent = []; return; }
+    if (this.reading.length) { this.reading.pop().stop.abort(); this.toast('Left that picture out.'); return; }
     if (this.plan?.mark && !this.survey.plan(this.camera, this.lens).mark) { this.replan(); return; } // Only leaves marking by hand.
     this.undoStep();
   }
@@ -809,10 +847,10 @@ export class PhotoScan {
     if (!this.ray) return;
     const s = this.survey, now = this.now = photoPrompt({ survey: s, plan: this.plan, camera: this.camera, dir: this.ray.dir, shots: s?.photos.length || 0, steadying: !!this.steady,
       busy: this.waiting ? Math.floor((performance.now() - this.waiting.since) / 1000) : null, problem: this.problem, tracing: this.tracing, moving: this.moving, sizing: this.sizing, lining: this.lining, picked: this.picked && { square: s.isSquare(s.active, s.active.corner(this.picked.id)) }, blind: this.blind, hand: this.hand ? this.about() : null, views: this.views, free: !this.tallSet, onFloor: !!(s && C.hitHorizontal(this.ray, s.floorY, 9)), choosing: this.choosing, side: this.side, markerAt: this.markerAt, ceilingShows: this.ceilingShows, details: !!this.trace, found: summary(s),
-      hint: s?.waiting[0], marker: this.marking ? this.marker : null, dragging: !!this.grab, aimed: this.marking && this.marker ? true : this.tracing ? !this.tracing.type || !!this.spot() : this.plan?.mark === 'height' || !!(s && C.hitHorizontal(this.ray, s.floorY, 12)), slowFloor: performance.now() - this.started > 10000 });
+      hint: this.checking && s?.waiting[0], reading: this.reading.length, marker: this.marking ? this.marker : null, dragging: !!this.grab, aimed: this.marking && this.marker ? true : this.tracing ? !this.tracing.type || !!this.spot() : this.plan?.mark === 'height' || !!(s && C.hitHorizontal(this.ray, s.floorY, 12)), slowFloor: performance.now() - this.started > 10000 });
     this.sync();
     this.show(now, this.unfinished || this.history.length > 0, { redo: !this.unfinished && this.redone.length > 0, turn: s?.active.corners.length > 1, lineUp: s?.active.corners.length > 0 && !this.blind, square: this.trace ? null : this.square, arrows: this.arrows });
-    const p = !this.waiting && !this.tracing && !s?.waiting.length && this.plan?.stand ? this.plan : null;
+    const p = !this.waiting && !this.tracing && this.plan?.stand ? this.plan : null;
     const model = houseModel(s, this.scaleFactor), wall = p?.kind === 'wall' && p.wall !== undefined ? `Wall ${p.wall + 1}` : null;
     this.map({ ...model, active: wall ? model.walls.findIndex(w => w.name === wall) : -1, heading: Math.atan2(this.ray.dir.x, -this.ray.dir.z), you: [this.camera.x, this.camera.z], spots: this.pointed().map(k => ({ at: [k.x, k.z], color: k.color })), clear: this.markerAt, light: p && { at: [p.stand.x, p.stand.z], aim: [p.aim.x, p.aim.z] } });
   }
@@ -827,7 +865,7 @@ export class PhotoScan {
 
   draw(m, aspect) {
     this.seen = m;
-    const { mesh, survey: s } = this, p = s?.waiting.length ? null : this.plan;
+    const { mesh, survey: s } = this, p = this.plan;
     mesh.begin(m, aspect);
     if (s) {
       const y = s.floorY;
@@ -877,7 +915,7 @@ export class PhotoScan {
       for (const k of this.lining ? this.pointed().slice(1) : []) { const at = { x: k.x, y, z: k.z }; dot(mesh, at, C.distance(this.camera, at) * 1.4, BLUE); mesh.line(at, { ...at, y: y + 2.4 }, LINE * 2, BLUE); }
       if (this.sizing) { const { x, z } = this.sizing; ring(mesh, { x, y, z }, 0.12, LINE * 1.5, BLUE); }
       if (this.moving?.corner) ring(mesh, { x: this.moving.x, y, z: this.moving.z }, 0.12, LINE, AMBER);
-      const t = this.tracing, hint = !t && !this.waiting && s.waiting[0];
+      const t = this.tracing, hint = !t && !this.waiting && this.checking && s.waiting[0];
       if (hint) {
         this.item(s.active, hint.item, y, LINE * 2.5);
         const { x, z, h } = lookAt(s.active, hint.item);

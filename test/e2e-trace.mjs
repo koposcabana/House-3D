@@ -110,7 +110,7 @@ async function run(options) {
   const side = await page.evaluate(() => { const s = scanNow, a = s.survey.active.corner(s.choosing.corner), b = s.survey.active.corner(a.next); return Math.hypot(a.x - b.x, a.z - b.z) / 0.96; });
   await page.fill('#real', `${side} m`); await page.click('#save'); await settle(page);
   assert.match(await step(), /4 sides, 129 sq ft/); await shot('done');
-  await alt('Add doors, windows and more'); assert.match(await page.textContent('#title'), /^Details/); await shot('details');
+  await alt('Add doors, windows and more'); assert.match(await page.textContent('#title'), /^Add features/); await shot('details');
   await page.click('#finish'); await page.waitForSelector('#result:not([hidden])'); await shot('result');
   const r = await page.evaluate(() => JSON.parse(localStorage.getItem('room-scan-last')));
   assert.ok(Math.abs(r.floorArea - 12) < 0.1, `area ${r.floorArea}`); assert.deepEqual(r.sides, ['wall', 'stairs', 'wall', 'wall']); assert.deepEqual(r.openings.map(o => [o.type, o.wall]), [['stairs', 2]]);

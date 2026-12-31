@@ -49,13 +49,9 @@ test('adds doors, windows and stairs to a traced room, whichever way around it w
     const corners = [[0, 0], [5, 0], [5, 4], [0, 4]];
     if (turn) corners.reverse();
     const s = Survey.fromTrace({ floorY: FLOOR, height: 2.5, corners, eyes: [{ x: 2.5, y: 0, z: 2 }] });
-    let camera = { x: 2.5, y: 0, z: 2 }, p = s.plan(camera), n = 0;
-    assert.equal(p.kind, 'wall');
-    for (; p.kind !== 'done'; n++) {
-      assert.ok(n < 25, JSON.stringify(p)); assert.ok(p.wall === undefined || Math.hypot(...[0, 1].map(k => (corners[p.wall][k] + corners[(p.wall + 1) % 4][k]) / 2 - [p.aim.x, p.aim.z][k])) < 2.6);
-      const photo = shoot(p.stand, p.aim); camera = photo.camera;
-      s.addPhoto(photo, describe(photo, home, FLOOR)); p = s.plan(camera, photo);
-    }
+    assert.equal(s.plan({ x: 2.5, y: 0, z: 2 }).kind, 'free');
+    // Pictures from the middle in every direction.
+    for (let k = 0; k < 12; k++) { const a = k * Math.PI / 6, photo = shoot({ x: 2.5, z: 2 }, { x: 2.5 + 2 * Math.sin(a), y: FLOOR + 1.2, z: 2 - 2 * Math.cos(a) }); s.addPhoto(photo, describe(photo, home, FLOOR)); }
     const low = shoot({ x: 2.5, z: 1 }, { x: 2.5, y: FLOOR, z: 3.6 });
     s.addPhoto(low, describe(low, home, FLOOR)); // The lowest step is on the floor, so it needs its own picture.
     s.decide({ opening: { type: 'window', a: { x: 0, z: 1 }, b: { x: 0, z: 2 }, low: 1, high: 2 } });

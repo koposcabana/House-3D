@@ -1,17 +1,17 @@
-import * as C from './core.js?v=29';
-import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=29';
-import { drawModel } from './model.js?v=29';
-import { Tilt } from './tilt.js?v=29';
-import { Painter, ring, nameWall } from './draw.js?v=29';
-import { PhotoScan } from './photo.js?v=29';
-import { SIDES, isStairs, typeName } from './extras.js?v=29';
-import { DragTrace } from './trace.js?v=29';
-import { CornerShots } from './shots.js?v=29';
-import { Survey } from './survey.js?v=29';
-import { Claude, MODELS, saved } from './ask.js?v=29';
-import { Eye } from './eye.js?v=29';
-import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=29';
-import { Gesture, Arc } from './gesture.js?v=29';
+import * as C from './core.js?v=30';
+import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=30';
+import { drawModel } from './model.js?v=30';
+import { Tilt } from './tilt.js?v=30';
+import { Painter, ring, nameWall } from './draw.js?v=30';
+import { PhotoScan } from './photo.js?v=30';
+import { SIDES, isStairs, typeName } from './extras.js?v=30';
+import { DragTrace } from './trace.js?v=30';
+import { CornerShots } from './shots.js?v=30';
+import { Survey } from './survey.js?v=30';
+import { Claude, MODELS, saved } from './ask.js?v=30';
+import { Eye } from './eye.js?v=30';
+import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=30';
+import { Gesture, Arc } from './gesture.js?v=30';
 
 const $ = id => document.getElementById(id);
 const GREEN = [0.25, 0.9, 0.45, 1], AMBER = [1, 0.75, 0.2, 1], WHITE = [1, 1, 1, 0.95], FAINT = [1, 1, 1, 0.45], BLUE = [0.35, 0.7, 1, 1];
@@ -22,7 +22,7 @@ const REACH = { auto: 7, assist: 12, manual: 0 };
 // Corners this close to the cross are offered as choices when there are several.
 const PICK = { auto: 10, assist: 14, manual: 0 };
 const HOLD = 1500; // Milliseconds the cross must rest on a found corner before it is marked.
-const VERSION = 'web-0.20';
+const VERSION = 'web-0.21';
 const LINE = 0.0035, SAVED = 'room-scan-last';
 
 const tilt = new Tilt();
@@ -833,7 +833,7 @@ async function start() {
       const s = scan;
       scan = null;
       ready();
-      s?.waiting?.stop.abort();
+      s?.waiting?.stop.abort(); s?.reading?.forEach(k => k.stop.abort());
       if (s?.hasResult) { const r = s.result(); save(r); showResult(r); } else show('home');
     });
     await scan.begin();
