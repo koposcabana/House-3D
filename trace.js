@@ -1,7 +1,7 @@
 // Trace: the person drags a green circle from corner to corner around one room and confirms each one. No pictures.
-import * as C from './core.js?v=22';
-import { Survey, bearing } from './survey.js?v=22';
-import { PhotoScan } from './photo.js?v=22';
+import * as C from './core.js?v=23';
+import { Survey, bearing } from './survey.js?v=23';
+import { PhotoScan } from './photo.js?v=23';
 
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z), toward = (p, angle, d) => ({ x: p.x + Math.sin(angle) * d, z: p.z - Math.cos(angle) * d });
 const quarter = Math.PI / 2;
@@ -14,7 +14,9 @@ export class DragTrace extends PhotoScan {
   get start() { const p = this.plan; return p?.mark === 'next' && p.join ? this.survey.active.corner(p.join[1]) : null; }
 
   /** Puts the circle down. It snaps to the first corner, and to right angles when those are on. */
-  setMarker(at) {
+  setMarker(at, exact = false) {
+    // Small steps go exactly where they are sent.
+    if (exact) { this.marker = { x: at.x, z: at.z, touched: true }; return; }
     const start = this.start, r = this.survey.active, c = this.plan.mark === 'next' && r.corner(this.plan.corner), [side] = r.walls();
     let p = { x: at.x, z: at.z };
     if (this.square && c && side) {
@@ -28,20 +30,18 @@ export class DragTrace extends PhotoScan {
     }
     this.marker = start && flat(at, start) < 0.15 ? { x: start.x, z: start.z, touched: true, closes: true } : { ...p, touched: true };
   }
-  guess(view, aspect, time) {
-    super.guess(view, aspect, time);
-    if (!this.marking || this.grab || this.marker?.touched) return;
-    const p = this.plan, m = this.marker, start = this.start;
-    if (p.mark === 'first') {
-      // Until it is dragged, or a corner is recognized, the circle follows the cross.
-      if (m?.seen && C.angleTo(this.ray, { x: m.x, y: this.survey.floorY, z: m.z }) < 25) return;
-      const q = C.hitHorizontal(this.ray, this.survey.floorY, 9);
-      this.marker = q && { x: q.x, z: q.z };
-    } else if (!m) {
-      // Seen from inside a room, the wall to the right of a corner comes back toward the person.
-      const c = this.survey.active.corner(p.corner);
-      this.marker = toward(c, bearing(this.camera, c) + 0.75 * Math.PI, 1.5);
-    } else if (start && !m.closes && flat(m, start) < 0.6) this.marker = { x: start.x, z: start.z, closes: true, sure: true };
+  /** Nothing is guessed. The circle stays in the middle of the screen until it is moved another way. */
+  guess() {
+    const p = this.plan;
+    if (this.guessed !== p) {
+      this.guessed = p; this.marker = null; this.tallSet = p.mark !== 'height' || this.survey.active.measured.length > 0;
+      if (p.corner) this.side = this.survey.sideOf(p.corner);
+    }
+    if (p.mark === 'height' && !this.tallSet) { const h = this.heightAt(this.ray.dir); if (h > 1.2 && h < 7) this.tall = h; }
+    if (!this.marking) { if (!this.grab && !this.steady) this.marker = null; return; }
+    if (this.grab || this.lining || this.marker?.touched) return;
+    const q = C.hitHorizontal(this.ray, this.survey.floorY, 9);
+    if (q) { this.setMarker(q); this.marker.touched = false; this.marker.free = true; } else this.marker = null;
   }
   toggleSquare() {
     this.square = this.saved.square = !this.square;
@@ -58,7 +58,8 @@ export class DragTrace extends PhotoScan {
   /** Buttons that only Trace has. Returns whether it was one of them. */
   more(action) {
     const r = this.survey?.active;
-    if (action === 'details') this.details(this);
+    if (action === 'aim') { this.marker = null; this.tallSet = this.plan.mark !== 'height'; }
+    else if (action === 'details') this.details(this);
     else if (action === 'realSide') {
       const hit = this.survey.onWall(r, this.camera, this.ray.dir)?.from || r.walls().sort((a, b) => flat(...b) - flat(...a))[0][0];
       this.choosing = { corner: hit.id };

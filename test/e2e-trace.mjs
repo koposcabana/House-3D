@@ -15,27 +15,30 @@ async function run(options) {
   const inward = (p, k = 0.35) => ({ x: p.x + (W / 2 - p.x) * k, y: FLOOR, z: p.z + (D / 2 - p.z) * k });
   assert.ok(await page.isHidden('#mode')); assert.ok(await page.isHidden('#lineUp'));
   assert.doesNotMatch(await page.textContent('#alts'), /picture/i);
-  await aim(page, inward(P[0])); await pull(await real(await circle()), await real(P[0])); near(await circle(), P[0]); await next();
+  const by = async (from, to) => { const [a, b] = [await real(from), await real(to)]; await pull([90, 330], [90 + b[0] - a[0], 330 + b[1] - a[1]]); }; // The finger stays well away from the circle.
+  const press = async (n, times = 1) => { for (let i = 0; i < times; i++) await page.click(`#arrows button[aria-label="Move ${n}"]`); await settle(page); };
+  const place = async i => { await aim(page, inward(P[i], 0.2)); near(await circle(), inward(P[i], 0.2)); assert.match(await step(), /Point the phone/); await by(await circle(), P[i]); near(await circle(), P[i]); };
+  await place(0); await shot('first');
+  // Once it is moved it stays put, small steps go where the arrow points, and the phone can take over again.
+  await aim(page, inward(P[0], 0.3)); near(await circle(), P[0]);
+  const was = await circle(); await press('right', 3); const now = await circle(); assert.ok(Math.abs(Math.hypot(now.x - was.x, now.z - was.z) - 0.03) < 0.002, 'three steps are 3 cm'); assert.ok((await real(now))[0] > (await real(was))[0]);
+  await press('up'); await press('down'); await press('left', 3); near(await circle(), was, 0.002);
+  await alt('Aim with the phone'); await aim(page, { ...P[0], y: FLOOR }); near(await circle(), P[0], 0.005); await next();
   for (const i of [1, 2, 3]) {
-    await aim(page, inward(P[i]));
-    assert.match(await step(), /to the right of the yellow line end/);
-    if (i === 2) { await alt('This side is not a wall'); await alt('Stairs'); }
-    // The guess is only a start. It is dragged onto the corner, from wherever it is.
-    const at = await circle(), from = await real(at);
-    if (Math.hypot(at.x - P[i].x, at.z - P[i].z) > 0.03) if (from.every((v, k) => v > 20 && v < [390, 500][k])) await pull(from, await real(P[i])); else { await page.mouse.click(...await real(P[i])); await settle(page); }
-    near(await circle(), P[i]); if (i === 2) await shot('next'); await next();
+    await place(i); assert.match(await step(), /Drag anywhere/);
+    if (i === 2) { await alt('This side is not a wall'); await alt('Stairs'); assert.match(await step(), /bottom step to the right of the yellow line end/); near(await circle(), P[i]); await shot('next'); }
+    await next();
   }
-  // After three sides of a rectangle, the circle is already back at the start.
-  await aim(page, inward(P[0])); near(await circle(), P[0]); assert.equal(await main(), 'Next: close the room'); await shot('close'); await next();
-  assert.match(await step(), /Drag the green circle up or down/);
+  await aim(page, inward(P[0], 0.03)); near(await circle(), P[0], 0.001); assert.equal(await main(), 'Next: close the room'); await shot('close'); await next();
+  assert.match(await step(), /until the green circle sits where the walls meet the ceiling/);
   const plan = await page.evaluate(() => { const c = scanNow.survey.active.corner(scanNow.plan.corner); return { x: c.x, z: c.z }; }), y = () => page.evaluate(() => scanNow.tall);
   if (options.tilt) {
     await aim(page, { ...plan, y: 0.6 }); await settle(page, 40);
     await page.evaluate(() => { fake.lost = true; }); await aim(page, { ...plan, y: CEIL }); await settle(page, 20);
-    assert.match(await step(), /can still measure/); await next();
+    assert.match(await step(), /can still measure/); assert.ok(await page.isHidden('#arrows')); await next();
     await page.evaluate(() => { fake.lost = false; }); await settle(page);
   } else {
-    await aim(page, { ...plan, y: 0.7 }); await pull(await real(plan, FLOOR + await y()), await real(plan, CEIL)); await shot('ceiling'); await next();
+    await aim(page, { ...plan, y: 0.7 }); const [p, q] = [await real(plan, FLOOR + await y()), await real(plan, CEIL)]; await pull([90, 330], [90, 330 + q[1] - p[1]]); const h = await y(); await press('up'); assert.ok(await page.isHidden('#arrows .side')); assert.ok(Math.abs(await y() - h - 0.01) < 1e-6); await press('down'); await shot('ceiling'); await next();
   }
   assert.equal(await page.textContent('#title'), 'Outline done');
   const height = await page.evaluate(() => scanNow.survey.active.height); assert.ok(Math.abs(height - (CEIL - FLOOR)) < (options.tilt ? 0.08 : 0.02), `height ${height}`);
@@ -49,8 +52,8 @@ async function run(options) {
   const off = async i => { const [a, b] = [await shown(i), await real(P[i])]; return Math.hypot(a[0] - b[0], a[1] - b[1]); }, look = async i => aim(page, inward(P[i], 0.25));
   await look(0); assert.ok(await off(0) > 25, `starts off by ${await off(0)}`);
   await page.click('#lineUp'); await settle(page); assert.match(await step(), /The whole room moves/); await shot('line-1');
-  await pull(await shown(0), await real(P[0])); assert.ok(await off(0) < 4, `off by ${await off(0)}`);
-  assert.match(await step(), /turns around the yellow corner/);
+  { const [a, b] = [await shown(0), await real(P[0])]; await pull([90, 330], [90 + b[0] - a[0], 330 + b[1] - a[1]]); } assert.ok(await off(0) < 4, `off by ${await off(0)}`);
+  assert.match(await step(), /turn the room around the yellow one/);
   await look(1); await pull(await shown(1), await real(P[1])); await shot('line-2'); assert.ok(await off(1) < 6, `off by ${await off(1)}`);
   await next();
   for (const i of [0, 2]) { await look(i); assert.ok(await off(i) < 9, `corner ${i} off by ${await off(i)}`); }

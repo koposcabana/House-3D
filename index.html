@@ -71,7 +71,14 @@ input[type=radio] { min-height: 0; width: 20px; height: 20px; flex: none; accent
 .swatch { display: inline-block; width: 26px; height: 26px; margin-right: 6px; border-radius: 6px; border: 1px solid var(--line); vertical-align: middle; }
 summary { padding: 14px 0; font-weight: 600; }
 #live { width: 150px; height: 150px; margin: 0 0 8px auto; }
-#live.left { margin: 0 auto 8px 0; }
+#dock { display: flex; align-items: flex-end; }
+#dock.left { flex-direction: row-reverse; }
+#dock.left #live { margin: 0 auto 8px 0; }
+#arrows { display: grid; grid-template: repeat(3, 50px) / repeat(3, 50px); margin-bottom: 8px; pointer-events: none; }
+#arrows[hidden] { display: none; }
+#arrows button { width: 50px; height: 50px; min-height: 0; padding: 13px; border-radius: 50%; background: var(--panel); pointer-events: auto; touch-action: none; user-select: none; -webkit-touch-callout: none; }
+#arrows svg { display: block; pointer-events: none; }
+#arrows[data-show=up] .side { visibility: hidden; }
 #live { pointer-events: auto; background: var(--panel) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2'%3E%3Cpath d='M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7'/%3E%3C/svg%3E") no-repeat right 8px top 8px / 20px; }
 #wallTag { position: absolute; left: 0; top: 0; padding: 4px 14px; border-radius: 20px; background: #59b3ff; color: #11161c; font-size: 20px; font-weight: 700; }
 #map { position: absolute; inset: 0; z-index: 2; pointer-events: auto; display: flex; flex-direction: column; gap: 8px; background: var(--bg); padding: max(44px, env(safe-area-inset-top)) 12px max(10px, env(safe-area-inset-bottom)); }
@@ -143,7 +150,7 @@ summary { padding: 14px 0; font-weight: 600; }
     <g id="knob" transform="translate(-150 0)"><circle r="17" fill="#2f7df6" stroke="#fff" stroke-width="3"/><text id="degrees" x="-50" y="8" font-size="24">0°</text></g>
   </svg>
   <div id="controls">
-    <canvas class="model" id="live" role="button" tabindex="0" aria-label="Open the wireframe full screen"></canvas>
+    <div id="dock"><div id="arrows" hidden><button type="button" class="" data-step="0,1" aria-label="Move up" style="grid-area: 1 / 2"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 15l7-7 7 7"/></svg></button><button type="button" class="side" data-step="-1,0" aria-label="Move left" style="grid-area: 2 / 1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button><button type="button" class="side" data-step="1,0" aria-label="Move right" style="grid-area: 2 / 3"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></button><button type="button" class="" data-step="0,-1" aria-label="Move down" style="grid-area: 3 / 2"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9l7 7 7-7"/></svg></button></div><canvas class="model" id="live" role="button" tabindex="0" aria-label="Open the wireframe full screen"></canvas></div>
     <div id="picks" hidden></div>
     <button class="main" id="main" hidden></button>
     <div id="alts"></div>
@@ -168,6 +175,6 @@ summary { padding: 14px 0; font-weight: 600; }
   </form>
 </div>
 <canvas id="gl"></canvas>
-<script type="module" src="app.js?v=22"></script>
+<script type="module" src="app.js?v=23"></script>
 </body>
 </html>

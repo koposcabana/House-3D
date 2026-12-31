@@ -1,17 +1,17 @@
-import * as C from './core.js?v=22';
-import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=22';
-import { drawModel } from './model.js?v=22';
-import { Tilt } from './tilt.js?v=22';
-import { Painter, ring, nameWall } from './draw.js?v=22';
-import { PhotoScan } from './photo.js?v=22';
-import { SIDES } from './extras.js?v=22';
-import { DragTrace } from './trace.js?v=22';
-import { CornerShots } from './shots.js?v=22';
-import { Survey } from './survey.js?v=22';
-import { Claude, MODELS, saved } from './ask.js?v=22';
-import { Eye } from './eye.js?v=22';
-import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=22';
-import { Gesture, Arc } from './gesture.js?v=22';
+import * as C from './core.js?v=23';
+import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=23';
+import { drawModel } from './model.js?v=23';
+import { Tilt } from './tilt.js?v=23';
+import { Painter, ring, nameWall } from './draw.js?v=23';
+import { PhotoScan } from './photo.js?v=23';
+import { SIDES } from './extras.js?v=23';
+import { DragTrace } from './trace.js?v=23';
+import { CornerShots } from './shots.js?v=23';
+import { Survey } from './survey.js?v=23';
+import { Claude, MODELS, saved } from './ask.js?v=23';
+import { Eye } from './eye.js?v=23';
+import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=23';
+import { Gesture, Arc } from './gesture.js?v=23';
 
 const $ = id => document.getElementById(id);
 const GREEN = [0.25, 0.9, 0.45, 1], AMBER = [1, 0.75, 0.2, 1], WHITE = [1, 1, 1, 0.95], FAINT = [1, 1, 1, 0.45], BLUE = [0.35, 0.7, 1, 1];
@@ -22,7 +22,7 @@ const REACH = { auto: 7, assist: 12, manual: 0 };
 // Corners this close to the cross are offered as choices when there are several.
 const PICK = { auto: 10, assist: 14, manual: 0 };
 const HOLD = 1500; // Milliseconds the cross must rest on a found corner before it is marked.
-const VERSION = 'web-0.13';
+const VERSION = 'web-0.14';
 const LINE = 0.0035, SAVED = 'room-scan-last';
 
 const tilt = new Tilt();
@@ -685,7 +685,7 @@ let map = null, mapView = null;
 /** Draws the model small, and also large while the full view is open. */
 function showMap(model) {
   // It moves out of the way of something to drag.
-  if (model.clear) { const l = $('live'), { top, bottom } = l.getBoundingClientRect(), [x, y] = model.clear; l.classList.toggle('left', x > 0.5 && y * innerHeight > top - 60 && y * innerHeight < bottom + 60); } else $('live').classList.remove('left');
+  if (model.clear) { const l = $('live'), { top, bottom } = l.getBoundingClientRect(), [x, y] = model.clear; $('dock').classList.toggle('left', x > 0.5 && y * innerHeight > top - 60 && y * innerHeight < bottom + 60); } else $('dock').classList.remove('left');
   map = model;
   drawModel($('live'), { ...model, walls: model.walls.map((w, i) => i === model.active && w.name ? { ...w, label: w.name } : w) });
   if (!mapView) return;
@@ -792,9 +792,9 @@ function showHouse(r, cell) {
 }
 
 /** Takes down everything that is placed over the camera view, and closes the full-screen wireframe. */
-function clearMarks() { $('picks').hidden = true; $('tags').replaceChildren(); $('wallTag').hidden = true; $('turn').hidden = $('square').hidden = $('lineUp').hidden = true; closeMap(); }
+function clearMarks() { $('picks').hidden = true; $('tags').replaceChildren(); $('wallTag').hidden = true; $('turn').hidden = $('square').hidden = $('lineUp').hidden = $('arrows').hidden = true; closeMap(); }
 const photoTools = () => ({ eye, claude: new Claude(saved.key, saved.model), toast, save, version: VERSION, map: showMap, wallTag: $('wallTag'), askKey, askLength, tilt, saved, details: addDetails,
-  show: (p, canUndo = false, { turn = false, moved = false, lineUp = false, square = null } = {}) => { showPrompt(p); $('back').textContent = moved ? 'Undo move' : 'Back'; $('back').disabled = !canUndo; $('turn').hidden = !turn; $('lineUp').hidden = !lineUp; $('square').hidden = square === null; $('square').setAttribute('aria-pressed', !!square); } });
+  show: (p, canUndo = false, { turn = false, moved = false, lineUp = false, square = null, arrows = null } = {}) => { showPrompt(p); $('back').textContent = moved ? 'Undo move' : 'Back'; $('back').disabled = !canUndo; $('turn').hidden = !turn; $('lineUp').hidden = !lineUp; $('arrows').hidden = !arrows; $('arrows').dataset.show = arrows; $('square').hidden = square === null; $('square').setAttribute('aria-pressed', !!square); } });
 
 /** Carries a finished trace over to Photo mode in the same AR session, so both share one set of positions. */
 function addDetails(from) {
@@ -905,6 +905,20 @@ const arc = new Arc({
 $('turn').addEventListener('pointerdown', e => { try { $('turn').setPointerCapture(e.pointerId); } catch { /* The finger already left. */ } arc.down(e.pointerId, e.clientY); });
 $('turn').addEventListener('pointermove', e => arc.move(e.pointerId, e.clientY));
 for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) $('turn').addEventListener(t, e => arc.up(e.pointerId));
+// Each tap on an arrow is a step of 1 cm. Holding it keeps going, faster after a second.
+let nudging = null;
+const stopNudge = () => { clearTimeout(nudging); nudging = null; };
+for (const b of $('arrows').children) {
+  const [x, y] = b.dataset.step.split(',').map(Number);
+  b.addEventListener('pointerdown', () => {
+    stopNudge();
+    let n = 0;
+    const step = () => { const by = n > 20 ? 3 : 1; scan?.actions.push(() => { for (let i = 0; i < by; i++) scan?.nudge?.(x, y); }); nudging = setTimeout(step, n++ ? 60 : 350); };
+    step();
+  });
+  for (const t of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(t, stopNudge);
+  b.addEventListener('contextmenu', e => e.preventDefault());
+}
 $('lineUp').onclick = () => scan?.press?.('lineUp');
 $('square').onclick = () => scan?.press ? scan.press('square') : scan?.actions.push({ aim: aimNow(), run: s => { saved.square = !s.square; toast(s.toggleSquare(!s.square)); navigator.vibrate?.(30); s.publish(null); } });
 $('turn').addEventListener('contextmenu', e => e.preventDefault());

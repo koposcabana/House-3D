@@ -1,7 +1,7 @@
 // Corners: the person goes around one room clockwise and pictures each corner from wherever it is seen best. Several
 // angles of the same corner are combined into one place.
-import * as C from './core.js?v=22';
-import { DragTrace } from './trace.js?v=22';
+import * as C from './core.js?v=23';
+import { DragTrace } from './trace.js?v=23';
 
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
@@ -55,8 +55,9 @@ export class CornerShots extends DragTrace {
   }
   get place() { const looks = this.here.flatMap(k => k.look || []); return looks.length ? fuse(looks, this.survey.floorY) : null; }
 
-  guess(view, aspect, time) {
-    if (this.byCircle === this.key) { super.guess(view, aspect, time); return; }
+  guess() {
+    if (this.byCircle === this.key) { super.guess(); return; }
+    if (this.plan.mark === 'height') { super.guess(); return; }
     if (!this.marking) { if (!this.grab && !this.steady) this.marker = null; return; }
     if (this.guessed !== this.plan) { this.guessed = this.plan; this.marker = null; this.side = this.survey.sideOf(this.plan.corner); this.update(); }
   }
@@ -66,7 +67,7 @@ export class CornerShots extends DragTrace {
     if (left && this.sidePicked !== this.plan) this.side = left;
     this.marker = !at ? null : start && flat(at, start) < 0.3 ? { x: start.x, z: start.z, closes: true } : { x: at.x, z: at.z };
   }
-  setMarker(at) { if (this.views && !this.marker) return; super.setMarker(at); }
+  setMarker(at, exact) { if (this.views && !this.marker) return; super.setMarker(at, exact); }
 
   /** Sends the picture and carries on, so another angle can be taken meanwhile. */
   async send() {
