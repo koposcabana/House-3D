@@ -1,7 +1,7 @@
 // Builds a house from pictures. Each picture comes with the phone's exact position and a list of what Claude saw in
 // it. This file turns those into rooms and picks the next place to stand. No browser dependencies.
-import { direction, hitHorizontal, heightAtVertical, transform } from './core.js?v=20';
-import { SIDES, suggestions, topAt, moved, footprint } from './extras.js?v=20';
+import { direction, hitHorizontal, heightAtVertical, transform, squareUp } from './core.js?v=21';
+import { SIDES, suggestions, topAt, moved, footprint } from './extras.js?v=21';
 
 /** What to do when the person points out the next corner, after a side of this kind. */
 export const markNext = side => `Where does ${SIDES[side].the} to the right of the yellow line end?`;
@@ -60,6 +60,8 @@ export class Survey {
     r.heights = [height]; this.count = n;
     // Each corner also remembers which traced wall starts there.
     r.corners = corners.map(([x, z], i) => ({ id: `C${i + 1}`, x, z, weight: 9, next: `C${(i + way) % n + 1}`, wall: way === 1 ? i : (i + n - 1) % n, left: true, right: true, leftWay: null, rightWay: null, leftEye: null, rightEye: null, eyes: [...eyes] }));
+    if (this.trace.sides) for (const c of r.corners) Object.assign(c, { side: this.trace.sides[c.wall], sideSet: true });
+    this.placeOpenings(r);
   }
   start() { this.rooms = [new Space(1)]; this.active = this.rooms[0]; this.photos = []; this.count = 0; this.shifted = 0; this.tries = new Map(); }
 
@@ -68,7 +70,7 @@ export class Survey {
    * answer with places from 0 to 1 from the top left. spots is where the on-phone model found { floor, ceiling } corners.
    */
   addPhoto(photo, seen, spots = {}) { const p = this.plan(photo.camera, photo); this.apply({ photo, seen, spots, through: p.kind === 'door', wanted: p.kind + (p.door || p.corner || '') }); }
-  /** The person's own decisions: { mark: { x, z, eye }, from: id or null, side }, where eye is where the phone was and side is what lies between, { kind: { id, type } } for what the side after a corner is, { markHeight: meters },
+  /** The person's own decisions: { mark: { x, z, eye }, from: id or null, side }, where eye is where the phone was and side is what lies between, { kind: { id, type } } for what the side after a corner is, { markHeight: meters, real: the typed height or nothing }, { square: true },
    * { move: { id, x, z } }, { add: an item for extras.js }, { hints: [ids], yes }, { opening: { type, a, b, low, high } }, { join: [from, to] }, { skipWall: id }, { skipDoor: id }, { skipHeight: true }. */
   decide(what) { this.apply({ room: this.active.id, ...what }); }
   apply(entry) { this.log.push(entry); this.run(entry); }
@@ -80,7 +82,8 @@ export class Survey {
       const r = this.rooms.find(k => k.id === e.room) || this.active;
       if (e.mark) this.mark(r, e.mark, r.corner(e.from), e.side);
       if (e.kind) Object.assign(r.corner(e.kind.id) || {}, { side: e.kind.type, sideSet: true });
-      if (e.markHeight) r.heights = [e.markHeight];
+      if (e.markHeight) { r.heights = [e.markHeight]; r.realHeight = e.real ?? null; }
+      if (e.square) { const o = r.outline(); squareUp(o.map(c => [c.x, c.z]), true).corners.forEach(([x, z], i) => Object.assign(o[i], { x, z })); }
       if (e.opening) r.fixed.push({ ...structuredClone(e.opening), id: `D${++this.count}` });
       if (e.add) r.extras.push(structuredClone(e.add));
       for (const h of r.hints) if (e.hints?.includes(h.id)) { h.answer = e.yes; if (e.yes) r.extras.push(structuredClone(h.item)); }
@@ -89,6 +92,7 @@ export class Survey {
       if (e.skipWall) r.skipped.add(e.skipWall);
       if (e.skipHeight) r.heights.push(2.44);
       if (e.skipDoor) for (const k of this.rooms) if (k.openings.some(o => o.id === e.skipDoor)) k.leadsTo.set(e.skipDoor, 'skipped');
+      if (this.hand) this.clockwise(r);
       for (const k of this.rooms) this.placeOpenings(k);
       return;
     }
@@ -113,7 +117,7 @@ export class Survey {
 
   /** Moves a corner to where the person dragged it. Dropped onto another corner, the two become one. */
   shift(room, { id, x, z }) {
-    const c = room.corner(id), onto = room.corners.find(k => k !== c && far(k, { x, z }) < 0.12);
+    const c = room.corner(id), onto = room.corners.find(k => k !== c && far(k, { x, z }) < (this.hand ? 0.04 : 0.12));
     if (!c) return;
     const before = room.prev(c), next = room.corner(c.next);
     if (onto) {
@@ -144,9 +148,36 @@ export class Survey {
   /** What the side to the right of a corner is, as far as is known. */
   sideOf(id) { const r = this.active, c = r.corner(id); return c?.side || c && !c.next && this.opened(r, c)?.type || 'wall'; }
 
+  /** A room can be traced either way around. Everything else expects each corner's next to be on its right. */
+  clockwise(room) {
+    const o = room.outline();
+    if (!o || area(o) > 0) return;
+    const sides = o.map(c => [c.side, c.sideSet]), before = i => (i + o.length - 1) % o.length;
+    o.forEach((c, i) => { c.next = o[before(i)].id; [c.side, c.sideSet] = sides[before(i)]; });
+  }
+  /** The corners from the first to the last, in the order they are joined. */
+  chain(room = this.active) {
+    const out = room.outline();
+    if (out) return out;
+    const list = [];
+    for (let c = room.corners.find(k => !room.prev(k)); c && !list.includes(c); c = room.corner(c.next)) list.push(c);
+    return list;
+  }
+  /** The next step when the person places every corner: all corners in order, then the ceiling. */
+  handPlan(camera) {
+    const r = this.active, out = r.outline(), step = { room: r.id, stand: null, aim: null };
+    if (!r.corners.length) return { ...step, kind: 'corner', mark: 'first', text: 'Start at any corner of the room, where the walls meet the floor.' };
+    if (!out) {
+      const end = [...r.corners].reverse().find(c => !c.next), start = this.chain()[0];
+      return { ...step, kind: 'corner', mark: 'next', corner: end.id, join: r.corners.length > 2 && start && start !== end ? [end.id, start.id] : null, text: markNext(this.sideOf(end.id)) };
+    }
+    if (Number.isNaN(r.height)) return { ...step, kind: 'ceiling', mark: 'height', corner: [...out].sort((a, b) => Math.abs(far(a, camera) - 2.5) - Math.abs(far(b, camera) - 2.5))[0].id, text: '' };
+    return { ...step, kind: 'done', text: '' };
+  }
+
   /** Places a corner the person pointed at. It is the right end of the wall that starts at from. */
   mark(room, p, from, side = null) {
-    const near = room.corners.filter(c => c !== from && c.next !== from?.id && far(c, p) < 0.35).sort((a, b) => far(a, p) - far(b, p))[0];
+    const near = room.corners.filter(c => c !== from && c.next !== from?.id && far(c, p) < (this.hand ? 0.03 : 0.35)).sort((a, b) => far(a, p) - far(b, p))[0];
     const c = near || { id: `C${++this.count}`, next: null, left: false, right: false, leftWay: null, rightWay: null, leftEye: null, rightEye: null, eyes: [] };
     if (!near) room.corners.push(c);
     // The person's aim counts for more than a few pictures.
@@ -366,6 +397,7 @@ export class Survey {
    * kind is start, corner, ceiling, wall, opening, door or done. stand is on the floor, aim is the point to center.
    */
   plan(camera, lens) {
+    if (this.hand) return this.handPlan(camera);
     const r = this.active, eye = this.floorY + 1.4, half = lens ? halfWidth(lens) : 0.32, name = r.name ? `the ${r.name}` : 'this room';
     // How far to tilt down, so that the floor at this distance is well inside the picture.
     const tall = lens ? Math.atan(1 / lens.projection[5]) : 0.6, low = d => Math.tan(Math.min(1.2, Math.max(0.2, Math.atan(1.4 / Math.max(d, 0.1)) - tall * 0.65)));
@@ -415,7 +447,7 @@ export class Survey {
     }
     if (Number.isNaN(r.height)) {
       const c = [...outline].sort((a, b) => Math.abs(far(a, camera) - 3) - Math.abs(far(b, camera) - 3))[0];
-      if (this.tries.get(`ceiling${c.id}`) > 1) return { kind: 'ceiling', mark: 'height', room: r.id, corner: c.id, stand: null, aim: null, text: `I cannot see the ceiling clearly. Follow the yellow line up. Put the cross where it meets the ceiling, and mark it.` };
+      if (this.tries.get(`ceiling${c.id}`) > 1) return { kind: 'ceiling', mark: 'height', room: r.id, corner: c.id, stand: null, aim: null, text: `I cannot see the ceiling clearly. ` };
       const stand = standFor(c), d = far(stand, c), all = Math.tan(tall) * d > 1.45;
       return { kind: 'ceiling', room: r.id, corner: c.id, stand, aim: { x: c.x, y: this.floorY + (all ? 1.3 : 1.4 + Math.min(1, d)), z: c.z }, text: all ? 'I need the corner at the yellow line from floor to ceiling, to get the ceiling height.' : 'I need the ceiling above the yellow line, to get its height.' };
     }
@@ -455,12 +487,13 @@ export class Survey {
   /** Everything that went in, as one line of text without the pictures, so that a scan can be worked out again later. */
   record() {
     const n = x => typeof x === 'number' ? Math.round(x * 1e4) / 1e4 : x, list = m => [...m].map(n);
-    return JSON.stringify({ floorY: this.floorY, trace: this.trace, projection: this.photos.length ? list(this.photos[0].projection) : null,
+    return JSON.stringify({ floorY: this.floorY, hand: this.hand, trace: this.trace, projection: this.photos.length ? list(this.photos[0].projection) : null,
       steps: this.log.map(e => e.photo ? { matrix: list(e.photo.matrix), seen: e.seen, spots: e.spots, through: e.through, wanted: e.wanted } : e) }, (k, v) => n(v));
   }
   /** Works a recorded scan out again. */
   static replay(text) {
     const r = JSON.parse(text), s = r.trace ? Survey.fromTrace(r.trace) : new Survey(r.floorY);
+    s.hand = r.hand;
     for (const e of r.steps) {
       const m = e.matrix;
       // The view is the inverse of the pose: the rotation turned over, and the position taken through it.

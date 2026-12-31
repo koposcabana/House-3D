@@ -18,7 +18,7 @@ export async function serve(swap = {}) {
 }
 export const launch = () => chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 
-export async function open(browser, url, options, { before = async () => {}, first = 'corner where two walls', mode = 'auto' } = {}) {
+export async function open(browser, url, options, { before = async () => {}, first = 'corner where two walls', mode = 'auto', query = '?trace=old' } = {}) {
   const context = await browser.newContext({ viewport: { width: 412, height: 915 } }), page = await context.newPage();
   page.setDefaultTimeout(5000);
   page.errors = [];
@@ -29,7 +29,7 @@ export async function open(browser, url, options, { before = async () => {}, fir
     await r.fulfill({ response: res, body: `import { install } from './test/fake-xr.js'; install(${JSON.stringify(options)});\n${(await res.text()).replace('const ok = await', 'await 0; const ok = await').replaceAll(/\bscan = (?=new PhotoScan|kind ===)/g, 'window.scanNow = scan = ')}` });
   });
   if (mode) await page.addInitScript(m => { if (!localStorage.getItem('room-scan-mode')) localStorage.setItem('room-scan-mode', m); }, mode);
-  await page.goto(url);
+  await page.goto(url + query);
   await before(page);
   await page.click('#start:enabled', { timeout: 5000 });
   await page.waitForFunction(re => new RegExp(re).test(document.getElementById('step').textContent), first, { timeout: 8000 })

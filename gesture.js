@@ -55,8 +55,10 @@ export class Gesture {
     this.fingers.set(id, [x, y]);
     if (this.fingers.size === 1 && !this.many) {
       if (!this.active && Math.hypot(x - this.began[0], y - this.began[1]) < SLOP) return;
+      // The small movement that started it counts too, so what is dragged stays under the finger.
+      const first = this.active ? from : this.began;
       this.begin();
-      this.on.drag(from, [x, y]);
+      this.on.drag(first, [x, y]);
     } else if (this.fingers.size === 2) {
       const now = this.measure(), turned = Math.atan2(Math.sin(now - this.pair), Math.cos(now - this.pair));
       // Starting to turn uses up the movement so far, so the outline does not jump.

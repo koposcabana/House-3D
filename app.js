@@ -1,14 +1,16 @@
-import * as C from './core.js?v=20';
-import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=20';
-import { drawModel } from './model.js?v=20';
-import { Tilt } from './tilt.js?v=20';
-import { Painter, ring, nameWall } from './draw.js?v=20';
-import { PhotoScan } from './photo.js?v=20';
-import { Survey } from './survey.js?v=20';
-import { Claude, MODELS, saved } from './ask.js?v=20';
-import { Eye } from './eye.js?v=20';
-import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=20';
-import { Gesture, Arc } from './gesture.js?v=20';
+import * as C from './core.js?v=21';
+import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=21';
+import { drawModel } from './model.js?v=21';
+import { Tilt } from './tilt.js?v=21';
+import { Painter, ring, nameWall } from './draw.js?v=21';
+import { PhotoScan } from './photo.js?v=21';
+import { SIDES } from './extras.js?v=21';
+import { DragTrace } from './trace.js?v=21';
+import { Survey } from './survey.js?v=21';
+import { Claude, MODELS, saved } from './ask.js?v=21';
+import { Eye } from './eye.js?v=21';
+import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=21';
+import { Gesture, Arc } from './gesture.js?v=21';
 
 const $ = id => document.getElementById(id);
 const GREEN = [0.25, 0.9, 0.45, 1], AMBER = [1, 0.75, 0.2, 1], WHITE = [1, 1, 1, 0.95], FAINT = [1, 1, 1, 0.45], BLUE = [0.35, 0.7, 1, 1];
@@ -19,7 +21,7 @@ const REACH = { auto: 7, assist: 12, manual: 0 };
 // Corners this close to the cross are offered as choices when there are several.
 const PICK = { auto: 10, assist: 14, manual: 0 };
 const HOLD = 1500; // Milliseconds the cross must rest on a found corner before it is marked.
-const VERSION = 'web-0.11';
+const VERSION = 'web-0.12';
 const LINE = 0.0035, SAVED = 'room-scan-last';
 
 const tilt = new Tilt();
@@ -730,12 +732,14 @@ function showResult(r) {
   $('share').disabled = !navigator.share;
   $('found').replaceChildren();
   $('resultTitle').textContent = r.rooms ? 'Your house' : 'Your room';
-  $('columns').replaceChildren(...(r.rooms ? ['Room', 'Floor', 'Ceiling', 'Colors'] : ['Wall', 'Length', 'Confirmed', 'Covered']).map(t => { const th = document.createElement('th'); th.textContent = t; return th; }));
+  $('columns').replaceChildren(...(r.rooms ? ['Room', 'Floor', 'Ceiling', 'Colors'] : r.sides ? ['Side', 'Length', 'What it is'] : ['Wall', 'Length', 'Confirmed', 'Covered']).map(t => { const th = document.createElement('th'); th.textContent = t; return th; }));
   const cell = (tr, text) => { const td = tr.insertCell(); td.textContent = text; return td; };
   if (r.rooms) return showHouse(r, cell);
   $('walls').replaceChildren(...r.walls.map(w => {
     const tr = document.createElement('tr');
-    cell(tr, w.wall); cell(tr, C.feet(w.length)); cell(tr, w.confirmed ? 'Yes' : 'No');
+    cell(tr, w.wall); cell(tr, C.feet(w.length));
+    if (r.sides) { cell(tr, SIDES[r.sides[w.wall - 1]].label); return tr; }
+    cell(tr, w.confirmed ? 'Yes' : 'No');
     cell(tr, `${Math.round((w.measured + w.seenOnly + w.blocked + w.beyond) * 100)}%`);
     return tr;
   }));
@@ -761,7 +765,7 @@ function showResult(r) {
   for (const [what, color] of [['Walls', r.wallColor], ['Floor', r.floorColor]]) if (color) $('found').append(Object.assign(document.createElement('li'), { textContent: `${what}: ` }));
   [...$('found').children].filter(li => /: $/.test(li.textContent)).forEach(li => { const i = document.createElement('i'); i.className = 'swatch'; i.style.background = li.textContent.startsWith('Walls') ? r.wallColor : r.floorColor; li.append(i); });
   drawModel($('final'), { corners: r.corners, height: r.height ?? C.DEFAULT_HEIGHT, tops: r.ceiling?.corners, folds: r.ceiling?.folds, marks: r.fixtures, halfWalls: r.halfWalls, openings: r.openings || [], fills: r.closed && r.floorColor ? [{ corners: r.corners, color: r.floorColor }] : [],
-    walls: r.walls.map(w => ({ state: w.confirmed ? 2 : 1, label: C.feet(w.length) })) });
+    walls: r.walls.map((w, i) => ({ side: r.sides?.[i], state: w.confirmed ? 2 : 1, label: C.feet(w.length) })) });
 }
 
 function showHouse(r, cell) {
@@ -786,22 +790,24 @@ function showHouse(r, cell) {
 }
 
 /** Takes down everything that is placed over the camera view, and closes the full-screen wireframe. */
-function clearMarks() { $('picks').hidden = true; $('tags').replaceChildren(); $('wallTag').hidden = true; $('turn').hidden = $('square').hidden = true; closeMap(); }
-const photoTools = () => ({ eye, claude: new Claude(saved.key, saved.model), toast, save, version: VERSION, map: showMap, wallTag: $('wallTag'), askKey, askLength,
-  show: (p, canUndo = false, { turn = false, moved = false } = {}) => { showPrompt(p); $('back').textContent = moved ? 'Undo move' : 'Back'; $('back').disabled = !canUndo; $('turn').hidden = !turn; } });
+function clearMarks() { $('picks').hidden = true; $('tags').replaceChildren(); $('wallTag').hidden = true; $('turn').hidden = $('square').hidden = $('lineUp').hidden = true; closeMap(); }
+const photoTools = () => ({ eye, claude: new Claude(saved.key, saved.model), toast, save, version: VERSION, map: showMap, wallTag: $('wallTag'), askKey, askLength, tilt, saved, details: addDetails,
+  show: (p, canUndo = false, { turn = false, moved = false, lineUp = false, square = null } = {}) => { showPrompt(p); $('back').textContent = moved ? 'Undo move' : 'Back'; $('back').disabled = !canUndo; $('turn').hidden = !turn; $('lineUp').hidden = !lineUp; $('square').hidden = square === null; $('square').setAttribute('aria-pressed', !!square); } });
 
 /** Carries a finished trace over to Photo mode in the same AR session, so both share one set of positions. */
 function addDetails(from) {
-  const r = from.room, survey = Survey.fromTrace({ floorY: r.floorY, height: r.height, corners: r.corners.map(c => [...c]), eyes: [{ ...from.camera }, ...(from.eyes || [])] });
+  const r = from.room, done = from.result(), survey = Survey.fromTrace({ sides: done.sides, floorY: r.floorY, height: r.height, corners: r.corners.map(c => [...c]), eyes: [{ ...from.camera }, ...(from.eyes || [])] });
   from.over = true;
   $('mode').hidden = true;
   clearMarks();
-  scan = new PhotoScan(from.session, from.gl, { ...photoTools(), survey, trace: from });
+  scan = new PhotoScan(from.session, from.gl, { ...photoTools(), survey, trace: { result: () => done } });
   scan.resume(from);
 }
 function askKey() { $('keyDialog').hidden = false; $('controls').hidden = true; $('keyLater').value = ''; $('keyProblem').textContent = ''; $('keyLater').focus(); }
 function closeKey() { $('keyLater').blur(); $('keyDialog').hidden = true; $('controls').hidden = false; }
 
+// The first version of Trace, which aims with the cross, is still there for comparing: add ?trace=old to the address.
+const oldTrace = new URL(location.href).searchParams.get('trace') === 'old';
 async function start() {
   $('start').disabled = true;
   $('support').textContent = '';
@@ -817,9 +823,9 @@ async function start() {
     await gl.makeXRCompatible();
     show('overlay');
     closeDialog(); closeKey();
-    $('mode').hidden = kind === 'photo';
+    $('mode').hidden = !oldTrace || kind === 'photo';
     clearMarks();
-    scan = kind === 'photo' ? new PhotoScan(session, gl, photoTools()) : new Scan(session, gl);
+    scan = kind === 'photo' ? new PhotoScan(session, gl, photoTools()) : oldTrace ? new Scan(session, gl) : new DragTrace(session, gl, photoTools());
     session.addEventListener('end', () => {
       const s = scan;
       scan = null;
@@ -896,7 +902,8 @@ const arc = new Arc({
 $('turn').addEventListener('pointerdown', e => { try { $('turn').setPointerCapture(e.pointerId); } catch { /* The finger already left. */ } arc.down(e.pointerId, e.clientY); });
 $('turn').addEventListener('pointermove', e => arc.move(e.pointerId, e.clientY));
 for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) $('turn').addEventListener(t, e => arc.up(e.pointerId));
-$('square').onclick = () => scan?.actions.push({ aim: aimNow(), run: s => { saved.square = !s.square; toast(s.toggleSquare(!s.square)); navigator.vibrate?.(30); s.publish(null); } });
+$('lineUp').onclick = () => scan?.press?.('lineUp');
+$('square').onclick = () => scan?.press ? scan.press('square') : scan?.actions.push({ aim: aimNow(), run: s => { saved.square = !s.square; toast(s.toggleSquare(!s.square)); navigator.vibrate?.(30); s.publish(null); } });
 $('turn').addEventListener('contextmenu', e => e.preventDefault());
 $('back').onclick = () => { if (scan?.press) scan.press('back'); else if (scan?.ray) scan.actions.push({ aim: aimNow(), run: (s, f) => { s.back(f); s.updateTarget(); s.publish(null); } }); };
 function setMode(m) {
@@ -911,7 +918,7 @@ $('mode').onclick = () => {
   setMode(all[(all.indexOf(mode) + 1) % all.length]);
   toast({ auto: 'Automatic: hold still on a corner and it is marked.', assist: 'Assisted: point near a corner, then tap when it locks on.', manual: 'Manual: put the cross exactly on the corner, then tap.' }[mode]);
 };
-/** Trace marks corners by aiming. Photos sends pictures to Claude. */
+/** Trace drags a circle from corner to corner. Photos sends pictures to Claude. */
 function setKind(k) {
   kind = k === 'photo' ? k : 'trace';
   try { localStorage.setItem('room-scan-kind', kind); } catch { /* Private browsing: the choice lasts until the page closes. */ }

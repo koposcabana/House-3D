@@ -1,10 +1,10 @@
 // Photo mode: one picture at a time. Claude finds the corners, and a light shows where to take the next picture.
-import * as C from './core.js?v=20';
-import { Survey, markNext } from './survey.js?v=20';
-import { FIXTURES, SIDES, steps, topEdge, topAt, say, lookAt, halfWallEnd, counts, footprint, thickness, usualThickness } from './extras.js?v=20';
-import { Painter, ring, nameWall } from './draw.js?v=20';
-import { turnTo, lostText } from './guide.js?v=20';
-import { FLOOR, CEILING } from './corner.js?v=20';
+import * as C from './core.js?v=21';
+import { Survey, markNext } from './survey.js?v=21';
+import { FIXTURES, SIDES, steps, topEdge, topAt, say, lookAt, halfWallEnd, counts, footprint, thickness, usualThickness } from './extras.js?v=21';
+import { Painter, ring, nameWall } from './draw.js?v=21';
+import { turnTo, lostText } from './guide.js?v=21';
+import { FLOOR, CEILING } from './corner.js?v=21';
 
 const GREEN = [0.25, 0.9, 0.45, 1], AMBER = [1, 0.75, 0.2, 1], WHITE = [1, 1, 1, 0.95], FAINT = [1, 1, 1, 0.3], BLUE = [0.35, 0.7, 1, 1], LIGHT = [1, 0.9, 0.45, 1];
 const OPENING = { door: [1, 0.64, 0.3, 1], window: [0.56, 0.83, 1, 1], 'wide opening': [0.85, 0.76, 1, 1], stairs: [1, 0.54, 0.82, 1], railing: [0.5, 0.88, 0.82, 1] }, TINT = [0.35, 0.7, 1, 0.16], PINK = [1, 0.54, 0.82, 1];
@@ -34,7 +34,10 @@ export function photoPrompt(s) {
     return { title: `Mark the ${type}`, text: type === 'stairs' ? `Put the cross on the ${end} end of the lowest step, at the floor.` : n ? `Now put the cross on its top right corner.` : `Put the cross on the bottom left corner of the ${type}.`, main: button('point', n ? 'Next: finish it' : 'Next', s.aimed), alts: cancel };
   }
   if (s.moving) return { title: 'Turning the room', text: `Slide up or down until the lines sit on the real walls.${s.moving.corner ? ' It turns around the ringed corner.' : ''}`, main: null, alts: [] };
-  if (s.choosing) return { title: 'What is this side?', text: `What runs along the ${s.choosing.corner ? 'blue' : 'green'} line on the floor?`, main: null, alts: [...Object.entries(SIDES).map(([k, v]) => button(`side:${k}`, v.label)), button('keepSide', 'Cancel')] };
+  if (s.lining) return s.lining.pivot
+    ? { title: 'Line up the room', text: 'Now drag another corner onto where it really is. The room turns around the yellow corner.', main: button('lineDone', 'Done: the room lines up'), alts: [button('lineCancel', 'Put it back')] }
+    : { title: 'Line up the room', text: 'Drag any corner onto where it really is. The whole room moves with it.', main: null, alts: [button('lineCross', 'Bring the yellow corner to the cross', !!s.onFloor), button('lineCancel', 'Cancel')] };
+  if (s.choosing) return { title: 'What is this side?', text: `What runs along the ${s.choosing.corner ? 'blue' : 'green'} line on the floor?`, main: null, alts: [...Object.entries(SIDES).map(([k, v]) => button(`side:${k}`, v.label)), ...(s.hand && s.choosing.corner ? [button('typeSide', 'Type its real length')] : []), button('keepSide', 'Cancel')] };
   if (s.steadying) return { title, text: 'Hold still.', main: null, alts: [] };
   if (s.busy !== null) return { title, text: `Claude is looking at the picture. ${s.busy} s`, main: null, alts: [button('stop', 'Cancel this picture')] };
   if (s.problem) return { title, text: s.problem.message, main: s.problem.fix === 'resend' ? button('resend', 'Send it again') : ['key', 'camera'].includes(s.problem.fix) ? button('finish', 'Finish') : button('take', 'Take picture'), alts: [...(s.problem.fix === 'retake' ? [] : [button('take', 'Take a new picture')]), ...(s.details ? [button('trace', 'Mark one myself')] : []), ...(s.details && s.problem.fix === 'key' ? [button('newKey', 'Enter another key')] : [])] };
@@ -49,11 +52,17 @@ export function photoPrompt(s) {
     if (p.kind === 'done') return { title: 'Details', text: `${p.text} Marked so far: ${s.found}.`, main: button('finish', 'See my room'), alts: [mine, button('take', 'Take another picture')] };
     return { title: `Details: picture ${n}`, text: [p.text, where(s, p)].filter(Boolean).join(' '), main: take, alts: [mine, button(p.kind === 'wall' ? 'skipWall' : 'skipDoor', p.kind === 'wall' ? 'Nothing more on this wall' : 'Skip this')] };
   }
+  if (s.hand && p.kind === 'done') return { title: 'Outline done', text: `${s.hand} Tap any side to say what it is or to type its real length.`, main: button('finish', 'See my room'), alts: [button('details', 'Add doors, windows and more'), button('realSide', 'Type the real length of a side')] };
   if (p.kind === 'done') return { title: 'All done', text: p.text, main: button('finish', 'See my house'), alts: [button('take', 'Take another picture')] };
+  if (p.mark === 'height') {
+    const title = s.hand ? 'Trace: the ceiling' : 'Mark the ceiling', type = button('typeHeight', 'Type the ceiling height'), alts = [type, button('skipHeight', 'Skip the ceiling height'), ...(s.hand ? [] : [button('take', 'Take a picture instead')])];
+    if (s.blind) return { title, text: s.blind === 'tilt' ? 'The phone lost its place, but it can still measure. Stay where you are, and put the cross where the walls meet the ceiling.' : 'The phone lost its place. Type the height, or point at the floor for a moment.', main: button('mark', 'Next: the cross is on the ceiling', s.blind === 'tilt'), alts };
+    return { title, text: `${p.text} Follow the yellow line up. Drag the green circle up or down until it sits where the walls meet the ceiling.${s.markerAt ? '' : ' Tilt up to see it.'}`.trim(), main: button('mark', 'Next: the green circle is right'), alts: [button('toCross', 'Move the circle to the cross'), ...alts] };
+  }
   if (p.mark) {
-    const height = p.mark === 'height', back = button('take', 'Take a picture instead');
-    return { title: height ? 'Mark the ceiling' : 'Mark the corner yourself', text: height ? p.text : [p.mark === 'next' ? markNext(s.side) : p.text, s.marker ? s.dragging ? 'Let go when the circle is on the corner.' : s.marker.touched ? `Drag the green circle until it sits ${s.side === 'stairs' ? 'on the end of that step, at the floor' : 'where the two sides meet at the floor'}.` : 'The green circle is my guess. Drag it onto the corner if it is off.' : 'Put the cross there, right at the floor, or tap the spot.', s.marker ? markerTurn(s) : ''].filter(Boolean).join(' '), main: button('mark', height ? 'Next: this is the ceiling' : s.marker ? 'Next: the green circle is right' : 'Next: the corner is at the cross', s.aimed),
-      alts: [...(p.mark === 'next' ? [button('chooseSide', s.side === 'wall' ? 'This side is not a wall' : `This side is not ${{ stairs: 'stairs', railing: 'a railing' }[s.side] || 'an opening'}`)] : []), ...(p.join ? [button('join', 'It is one I already have: close the room')] : []), ...(!height && s.marker ? [button('toCross', 'Move the circle to the cross')] : []), ...(height ? [button('skipHeight', 'Skip the ceiling height')] : []), back] };
+    const back = s.hand ? [] : [button('take', 'Take a picture instead')];
+    return { title: s.hand ? p.mark === 'first' ? 'Trace: first corner' : 'Trace: next corner' : 'Mark the corner yourself', text: [p.mark === 'next' ? markNext(s.side) : p.text, s.marker ? s.marker.closes ? 'The green circle is back where you started.' : s.dragging ? 'Let go when the circle is on the corner.' : s.marker.touched ? `Drag the green circle until it sits ${s.side === 'stairs' ? 'on the end of that step, at the floor' : 'where the two sides meet at the floor'}.` : 'The green circle is my guess. Drag it onto the corner if it is off.' : 'Put the cross there, right at the floor, or tap the spot.', s.marker ? markerTurn(s) : ''].filter(Boolean).join(' '), main: button('mark', s.marker?.closes ? 'Next: close the room' : s.marker ? 'Next: the green circle is right' : 'Next: the corner is at the cross', s.aimed),
+      alts: [...(p.mark === 'next' ? [button('chooseSide', s.side === 'wall' ? 'This side is not a wall' : `This side is not ${{ stairs: 'stairs', railing: 'a railing' }[s.side] || 'an opening'}`)] : []), ...(p.join && !s.marker?.closes ? [button('join', s.hand ? 'Close the room from here' : 'It is one I already have: close the room')] : []), ...(s.marker ? [button('toCross', 'Move the circle to the cross')] : []), ...back] };
   }
   const alts = [];
   if (p.kind === 'corner' || p.kind === 'start') alts.push(button('byHand', p.corner ? 'Mark the next corner myself' : 'Mark a corner myself'));
@@ -85,7 +94,7 @@ export class PhotoScan {
   constructor(session, gl, tools) {
     Object.assign(this, tools, { session, gl });
     this.floor = new C.FloorFinder(); this.mesh = new C.LineMesh(); this.painter = new Painter(gl);
-    this.survey ||= null; this.plan = null; this.tracing = null; this.moves = []; this.moving = null; this.undoTurn = null; this.marker = null; this.grab = null; this.side = 'wall'; this.sidePicked = null; this.choosing = null; this.actions = []; this.frames = 0; this.lastLook = 0; this.started = performance.now();
+    this.survey ||= null; this.plan = null; this.tracing = null; this.moves = []; this.moving = null; this.undoTurn = null; this.marker = null; this.grab = null; this.side = 'wall'; this.sidePicked = null; this.choosing = null; this.lining = null; this.tall = C.DEFAULT_HEIGHT; this.actions = []; this.frames = 0; this.lastLook = 0; this.started = performance.now();
     this.camera = { x: 0, y: 0, z: 0 }; this.ray = null; this.lens = null; this.sent = 0; this.waiting = null; this.problem = null; this.last = null; this.steady = null;
     this.eye.attach(session, gl);
   }
@@ -105,10 +114,11 @@ export class PhotoScan {
     this.space.addEventListener?.('reset', () => { if (this.hasResult) this.toast('The phone lost its place, so the outline may have shifted. The next pictures should line it up again.'); });
     this.hits = await this.session.requestHitTestSource({ space: await this.session.requestReferenceSpace('viewer') });
     this.session.requestAnimationFrame((t, f) => this.frame(t, f));
-    this.claude.load().catch(() => {});
+    if (!this.hand) this.claude.load().catch(() => {});
   }
 
   frame(time, f) {
+    if (this.over) return; // Adding details has taken over.
     this.session.requestAnimationFrame((t, g) => this.frame(t, g));
     this.frames++;
     this.applyTurn();
@@ -118,18 +128,21 @@ export class PhotoScan {
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
     if (!pose || pose.emulatedPosition) {
+      if (this.plan?.mark === 'height' && this.lens && !this.lining) return this.withoutPosition(pose, time);
       this.ray = null; this.actions.length = 0; this.steady = null;
       this.lostAt ??= time; this.wallTag.hidden = true;
       if (this.frames % 6 === 0) this.show({ title: '', text: lostText(time - this.lostAt), main: null, alts: [] });
       return;
     }
-    this.lostAt = null;
+    this.lostAt = this.blind = null;
     const view = pose.views[0], cam = view.transform.matrix, port = this.layer.getViewport(view), aspect = port.width / port.height, before = this.ray;
     this.camera = { x: cam[12], y: cam[13], z: cam[14] };
     this.ray = C.centerRay(view.projectionMatrix, cam);
+    this.port = port; this.tilt?.learn(Math.asin(this.ray.dir.y), performance.now());
     this.lens = { matrix: cam, projection: view.projectionMatrix };
     this.readFloor(f);
     for (const run of this.actions.splice(0)) run();
+    if (this.over) return;
     if (this.survey) this.guess(view, aspect, time);
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.layer.framebuffer);
     if (this.steady) this.settle(time, view, aspect, before);
@@ -141,17 +154,77 @@ export class PhotoScan {
     if (this.frames % 6 === 0) this.publish();
   }
 
+  /**
+   * The ceiling step while AR has lost its place, which happens a lot on plain ceilings. The person only tilts the
+   * phone here, so where they stood last and the angle of the phone are enough to measure the height.
+   */
+  withoutPosition(pose, time) {
+    const c = this.survey.active.corner(this.plan.corner), view = pose?.views[0], { gl, mesh, port } = this;
+    this.lostAt ??= time; this.wallTag.hidden = true; this.steady = this.grab = null; this.moves.length = 0;
+    const ray = view ? { origin: { ...this.camera }, dir: C.centerRay(view.projectionMatrix, view.transform.matrix).dir } : this.tilt?.ray(this.camera, c.x, c.z, performance.now());
+    this.blind = ray ? 'tilt' : 'none';
+    this.ray = ray || { origin: { ...this.camera }, dir: { x: c.x - this.camera.x, y: 0, z: c.z - this.camera.z } };
+    for (const run of this.actions.splice(0)) run();
+    if (this.plan.mark !== 'height') { this.blind = this.ray = null; return; }
+    gl.viewport(port.x, port.y, port.width, port.height);
+    mesh.begin([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], port.width / port.height);
+    if (ray) this.cross();
+    this.painter.paint(mesh);
+    if (this.frames % 6 === 0) this.publish();
+  }
+  cross() { for (const [w, c] of [[0.0045, [0, 0, 0, 0.6]], [0.002, WHITE]]) { this.mesh.screenLine(-0.035, 0, 0.035, 0, w, c); this.mesh.screenLine(0, -0.035, 0, 0.035, w, c); } }
+
+  /**
+   * Lining up moves the whole room over the real one. The first corner that is dragged carries the room with it. After
+   * that, dragging another corner turns the room around the first. Corners keep their positions, and the space they are
+   * measured in moves, so nothing about the room changes.
+   */
+  startLining() {
+    const near = this.nearest(this.ray);
+    if (!near) return;
+    this.choosing = this.tracing = this.grab = null;
+    this.lining = { pivot: null, lit: (this.survey.active.corner(this.plan?.corner) || near.c).id, from: this.space };
+  }
+  /** The corner closest to a line of sight, with how far off it is in degrees. */
+  nearest(ray, limit = 181) { return this.survey.active.corners.map(c => ({ c, off: C.angleTo(ray, { x: c.x, y: this.survey.floorY, z: c.z }) })).filter(k => k.off < limit).sort((a, b) => a.off - b.off)[0]; }
+  /** Moves the space so that the real place at shows up as the place c. With a pivot, it only turns around that. */
+  moveRoom(c, at, pivot = null) {
+    if (!pivot) { this.space = this.space.getOffsetReferenceSpace(new XRRigidTransform({ x: at.x - c.x, y: 0, z: at.z - c.z }, { x: 0, y: 0, z: 0, w: 1 })); return; }
+    if (flat(at, pivot) < 0.2) return;
+    const a = Math.atan2(at.x - pivot.x, at.z - pivot.z) - Math.atan2(c.x - pivot.x, c.z - pivot.z), cos = Math.cos(a), sin = Math.sin(a);
+    this.space = this.space.getOffsetReferenceSpace(new XRRigidTransform({ x: pivot.x - cos * pivot.x - sin * pivot.z, y: 0, z: pivot.z + sin * pivot.x - cos * pivot.z }, { x: 0, y: Math.sin(a / 2), z: 0, w: Math.cos(a / 2) }));
+  }
+  lineDrag(from, to) {
+    const l = this.lining;
+    if (!this.grab) {
+      const start = this.floorAt(from), near = start && this.nearest({ origin: this.camera, dir: C.direction(this.lens.matrix, this.lens.projection, ...from) }, 15);
+      if (!near) return;
+      this.grab = { c: near.c, dx: near.c.x - start.x, dz: near.c.z - start.z };
+    }
+    const p = this.floorAt(to), { c, dx, dz } = this.grab, pivot = l.pivot && l.pivot !== c.id ? this.survey.active.corner(l.pivot) : null;
+    if (p) this.moveRoom(c, { x: p.x + dx, z: p.z + dz }, pivot);
+  }
+
   startTurn() {
     if (!this.ray || !this.survey) return;
     let pivot = this.camera, least = 25;
     for (const c of this.survey.active.corners) { const a = C.angleTo(this.ray, { x: c.x, y: this.survey.floorY, z: c.z }); if (a < least) { least = a; pivot = c; } }
+    if (this.lining?.pivot) pivot = this.survey.active.corner(this.lining.pivot);
     this.moving = { x: pivot.x, z: pivot.z, corner: pivot !== this.camera };
     this.undoTurn = this.space;
   }
   /** Where a place on the screen, from 0 to 1, meets the floor. */
   floorAt([x, y]) { return this.lens && this.ray && this.survey ? C.hitHorizontal({ origin: this.camera, dir: C.direction(this.lens.matrix, this.lens.projection, x, y) }, this.survey.floorY, 9) : null; }
+  /** How high a line of sight passes over the corner where the ceiling is being marked, or null. */
+  heightAt(dir, origin = this.camera) { const c = this.survey.active.corner(this.plan.corner); return C.heightAtVertical({ origin, dir }, c.x, c.z, this.survey.floorY)?.height ?? null; }
+  setMarker(at) { this.marker = { x: at.x, z: at.z, touched: true }; }
   /** Drags the green circle, or a corner that is already placed. A traced room keeps its shape. */
   drag({ from, to }) {
+    if (this.plan?.mark === 'height' && !this.waiting && !this.steady && !this.moving) {
+      const [a, b] = [from, to].map(p => this.heightAt(C.direction(this.lens.matrix, this.lens.projection, ...p)));
+      if (a !== null && b !== null) this.tall = Math.min(7, Math.max(0.4, this.tall + b - a));
+      return;
+    }
     if (this.trace || this.moving || this.waiting || this.steady || !this.survey) return;
     if (!this.grab) {
       const eye = this.ray && { matrix: this.lens.matrix, projection: this.lens.projection }, start = eye && this.floorAt(from);
@@ -166,7 +239,7 @@ export class PhotoScan {
     const p = this.floorAt(to), g = this.grab;
     if (!p) return;
     const at = { x: p.x + g.dx, z: p.z + g.dz };
-    if (g.marker) this.marker = { ...at, touched: true }; else Object.assign(g.c, at);
+    if (g.marker) this.setMarker(at); else Object.assign(g.c, at);
   }
   /** Lets go of what was dragged. */
   drop() {
@@ -181,9 +254,10 @@ export class PhotoScan {
   }
   /** Tapping a spot on the floor puts the green circle there. */
   tapped(at) {
-    if (this.choosing) return;
+    if (this.choosing || this.lining || this.blind) return;
     const p = this.marking && this.floorAt(at);
-    if (p) this.marker = { x: p.x, z: p.z, touched: true };
+    if (p) this.setMarker(p);
+    else if (this.plan?.mark === 'height') return;
     else if (!this.marking && !this.trace && this.ray && this.survey && !this.waiting && !this.steady && !this.moving) {
       // Tapping a side that is already there asks what it is.
       const hit = this.survey.onWall(this.survey.active, this.camera, C.direction(this.lens.matrix, this.lens.projection, ...at));
@@ -204,9 +278,9 @@ export class PhotoScan {
   get chosenSide() { return this.marking && this.plan.mark === 'next' && (this.sidePicked === this.plan || this.side !== 'wall') ? this.side : null; }
   /** Where the green circle is on the screen, from 0 to 1, or null when it is out of view. */
   get markerAt() {
-    const g = this.marking && this.marker, m = this.seen;
+    const high = this.plan?.mark === 'height', g = high ? this.survey.active.corner(this.plan.corner) : this.marking && this.marker, m = this.seen;
     if (!g || !m) return null;
-    const p = { x: g.x, y: this.survey.floorY, z: g.z }, q = C.transform(m, p), w = m[3] * p.x + m[7] * p.y + m[11] * p.z + m[15], at = [(q.x / w + 1) / 2, (1 - q.y / w) / 2];
+    const p = { x: g.x, y: this.survey.floorY + (high ? this.tall : 0), z: g.z }, q = C.transform(m, p), w = m[3] * p.x + m[7] * p.y + m[11] * p.z + m[15], at = [(q.x / w + 1) / 2, (1 - q.y / w) / 2];
     return w > 0.05 && at.every(k => k > 0.02 && k < 0.98) ? at : null;
   }
   get marking() { return !this.tracing && !this.waiting && !this.steady && ['next', 'first'].includes(this.plan?.mark); }
@@ -217,8 +291,8 @@ export class PhotoScan {
     const p = this.plan, s = this.survey;
     if (this.guessed !== p) {
       this.guessed = p; this.marker = null; this.hopes = []; this.side = s.sideOf(p.corner);
-      const g = p.mark === 'next' && s.guessNext(p.corner, p.join?.[1], this.side);
-      if (g) this.marker = { ...g, sure: !!p.join };
+      const g = p.mark === 'next' && s.guessNext(p.corner, this.hand ? null : p.join?.[1], this.side);
+      if (g) this.marker = { ...g, sure: !this.hand && !!p.join };
     }
     if (this.marker?.touched || this.marker?.sure || this.grab || this.side !== 'wall' || !this.eye.idle || time - this.lastLook < 400) return; // The on-phone model only knows walls.
     this.lastLook = time;
@@ -243,7 +317,10 @@ export class PhotoScan {
 
   /** Turns the outline to fit the real room. The outline and every picture keep their positions, and the space they are measured in turns. */
   applyTurn() {
+    let pull = null;
     for (const k of this.moves.splice(0)) {
+      if (this.lining && k.from) { pull = { from: pull?.from || k.from, to: k.to }; continue; }
+      if (this.lining && k.end && this.grab) { this.lining.pivot ||= this.grab.c.id; this.grab = null; continue; }
       if (k.end) { if (this.grab) this.drop(); if (this.moving) { this.moving = null; if (this.survey) this.replan(); } }
       else if (k.from) this.drag(k);
       else if (this.moving) {
@@ -251,6 +328,8 @@ export class PhotoScan {
         this.space = this.space.getOffsetReferenceSpace(new XRRigidTransform({ x: x - c * x + s * z, y: 0, z: z - s * x - c * z }, { x: 0, y: -Math.sin(k.angle / 2), z: 0, w: Math.cos(k.angle / 2) }));
       }
     }
+    // What the last frame saw only fits the space of that frame, so the room moves once per frame.
+    if (pull && this.lining && this.ray) this.lineDrag(pull.from, pull.to);
   }
 
   readFloor(f) {
@@ -269,9 +348,10 @@ export class PhotoScan {
   mark() {
     const s = this.survey, p = this.plan, { ray, camera } = this.touch || { ray: this.ray, camera: { ...this.camera } }, c = s.active.corner(p.corner);
     if (p.mark === 'height') {
-      const h = C.heightAtVertical(ray, c.x, c.z, s.floorY), problem = C.ceilingProblem(h);
-      if (problem) return problem;
-      s.decide({ markHeight: h.height });
+      const h = this.blind ? this.heightAt(ray.dir, camera) : this.tall;
+      if (!(h > 0.4 && h < 8)) return 'Tilt further up, to where the walls meet the ceiling.';
+      s.decide({ markHeight: h });
+      this.heightFrom = this.blind ? 'tilt' : 'circle';
       return null;
     }
     const at = this.marker || C.hitHorizontal(ray, s.floorY, 12);
@@ -399,12 +479,15 @@ export class PhotoScan {
   /** How high above the floor a door or window starts and ends, from two of its corners. */
   span(p, q) { const y = this.survey.floorY; return [this.tracing.type === 'window' ? Math.min(p.y, q.y) - y : 0, Math.max(p.y, q.y) - y]; }
 
+  get scaleFactor() { return this.trace?.result().scaleFactor ?? 1; }
+  /** A circle that is being placed stays where it was put. Otherwise the plan depends on where the person stands. */
+  replanAfterMove() { if (!this.marking) this.replan(); }
   /** Runs a button in the next frame. */
   press(action) {
     this.actions.push(() => {
       const now = this.now;
       if (action !== 'back') this.undoTurn = null;
-      if (action !== 'back' && ![now?.main, ...(now?.alts || [])].some(b => b?.action === action)) return;
+      if (!['back', 'lineUp', 'square'].includes(action) && ![now?.main, ...(now?.alts || [])].some(b => b?.action === action)) return;
       const p = this.plan;
       if ((action === 'take' || action === 'resend') && !this.claude.key) this.askKey();
       else if (action === 'take') { this.problem = this.last = null; this.steady = { still: 0, since: 0 }; }
@@ -420,7 +503,19 @@ export class PhotoScan {
       else if (action === 'chooseSide') this.choosing = { corner: null };
       else if (action === 'keepSide') this.choosing = null;
       else if (action.startsWith('side:')) this.chooseSide(action.slice(5));
-      else if (action === 'toCross') { const q = C.hitHorizontal(this.ray, this.survey.floorY, 9); if (q) this.marker = { x: q.x, z: q.z, touched: true }; else this.toast('Point at the floor first.'); }
+      else if (action === 'lineUp') { if (this.lining) this.back(); else if (this.ray && !this.blind && this.survey?.active.corners.length && !this.waiting && !this.steady) this.startLining(); }
+      else if (action === 'square') this.toggleSquare?.();
+      else if (action === 'lineCross') { const q = C.hitHorizontal(this.ray, this.survey.floorY, 9); if (q) { this.moveRoom(this.survey.active.corner(this.lining.lit), q); this.lining.pivot = this.lining.lit; } }
+      else if (action === 'lineCancel') this.back();
+      else if (action === 'lineDone') { this.undoTurn = this.lining.from; this.lining = null; this.replanAfterMove(); }
+      else if (action === 'typeHeight') this.askLength('Ceiling height, from floor to ceiling', real => {
+        if (!(real > 0.4 && real < 8)) return 'That does not look like a ceiling height.';
+        this.survey.decide({ markHeight: real / this.scaleFactor, real }); this.heightFrom = 'typed';
+        this.replan(); this.save(this.result());
+      });
+      else if (action === 'toCross' && p.mark === 'height') { const h = this.heightAt(this.ray.dir); if (h > 0.4 && h < 7) this.tall = h; else this.toast('Point at the ceiling, straight above the yellow line.'); }
+      else if (this.more?.(action)) { /* Handled there. */ }
+      else if (action === 'toCross') { const q = C.hitHorizontal(this.ray, this.survey.floorY, 9); if (q) this.setMarker(q); else this.toast('Point at the floor first.'); }
       else if (action === 'trace') this.tracing = { group: null, type: null, points: [] };
       else if (action.startsWith('group:')) this.tracing.group = action.slice(6);
       else if (action === 'hintYes' || action === 'hintNo' || action === 'hintAll') {
@@ -450,6 +545,7 @@ export class PhotoScan {
   /** Undoes the last picture or choice. */
   back() {
     this.steady = null;
+    if (this.lining) { this.space = this.lining.from; this.lining = this.grab = null; return; }
     if (this.undoTurn) { this.space = this.undoTurn; this.undoTurn = this.moving = null; return; }
     if (this.choosing) { this.choosing = null; return; }
     if (this.tracing) { const t = this.tracing; if (t.points.length) t.points.pop(); else if (t.done) { t.done--; this.survey.undo(); this.replan(); this.save(this.result()); } else if (t.type) t.type = null; else if (t.group) t.group = null; else this.tracing = null; return; }
@@ -473,16 +569,17 @@ export class PhotoScan {
   publish() {
     if (!this.ray) return;
     const s = this.survey, now = this.now = photoPrompt({ survey: s, plan: this.plan, camera: this.camera, dir: this.ray.dir, shots: s?.photos.length || 0, steadying: !!this.steady,
-      busy: this.waiting ? Math.floor((performance.now() - this.waiting.since) / 1000) : null, problem: this.problem, tracing: this.tracing, moving: this.moving, choosing: this.choosing, side: this.side, markerAt: this.markerAt, details: !!this.trace, found: summary(s),
+      busy: this.waiting ? Math.floor((performance.now() - this.waiting.since) / 1000) : null, problem: this.problem, tracing: this.tracing, moving: this.moving, lining: this.lining, blind: this.blind, hand: this.hand ? this.about() : null, onFloor: !!(s && C.hitHorizontal(this.ray, s.floorY, 9)), choosing: this.choosing, side: this.side, markerAt: this.markerAt, details: !!this.trace, found: summary(s),
       hint: s?.waiting[0], marker: this.marking ? this.marker : null, dragging: !!this.grab, aimed: this.marking && this.marker ? true : this.tracing ? !this.tracing.type || !!this.spot() : this.plan?.mark === 'height' || !!(s && C.hitHorizontal(this.ray, s.floorY, 12)), slowFloor: performance.now() - this.started > 10000 });
-    this.show(now, !!(s?.log.length || this.choosing || this.tracing || this.waiting || this.problem || this.undoTurn), { turn: s?.active.corners.length > 1, moved: !!this.undoTurn });
+    this.show(now, !!(s?.log.length || this.lining || this.choosing || this.tracing || this.waiting || this.problem || this.undoTurn), { turn: s?.active.corners.length > 1, moved: !!this.undoTurn, lineUp: s?.active.corners.length > 0 && !this.blind, square: this.hand ? this.square : null });
     const p = !this.waiting && !this.tracing && !s?.waiting.length && this.plan?.stand ? this.plan : null;
-    const model = houseModel(s, this.trace?.result().scaleFactor), wall = p?.kind === 'wall' && p.wall !== undefined ? `Wall ${p.wall + 1}` : null;
+    const model = houseModel(s, this.scaleFactor), wall = p?.kind === 'wall' && p.wall !== undefined ? `Wall ${p.wall + 1}` : null;
     this.map({ ...model, active: wall ? model.walls.findIndex(w => w.name === wall) : -1, heading: Math.atan2(this.ray.dir.x, -this.ray.dir.z), you: [this.camera.x, this.camera.z], spots: this.pointed().map(k => ({ at: [k.x, k.z], color: k.color })), clear: this.markerAt, light: p && { at: [p.stand.x, p.stand.z], aim: [p.aim.x, p.aim.z] } });
   }
 
   /** What the instructions talk about: the yellow corner, and the green circle. */
   pointed() {
+    if (this.lining) { const c = this.grab?.c || this.survey.active.corner(this.lining.pivot || this.lining.lit); return [{ x: c.x, z: c.z, color: '#ffe673' }]; }
     const p = this.plan, c = !this.tracing && !this.waiting && ['corner', 'ceiling'].includes(p?.kind) && this.survey?.active.corner(p.corner);
     return [...(c ? [{ x: c.x, z: c.z, color: '#ffe673' }] : []), ...(this.marking && this.marker ? [{ x: this.marker.x, z: this.marker.z, color: '#40e673' }] : [])];
   }
@@ -494,7 +591,7 @@ export class PhotoScan {
     if (s) {
       const y = s.floorY;
       for (const r of s.rooms) {
-        const top = y + (Number.isNaN(r.height) ? C.DEFAULT_HEIGHT : r.height), mine = r === s.active, color = mine ? r.outline() ? GREEN : WHITE : FAINT, k = mine ? LINE * 1.4 : LINE;
+        const top = y + (!Number.isNaN(r.height) ? r.height : r === s.active && p?.mark === 'height' ? this.tall : C.DEFAULT_HEIGHT), mine = r === s.active, color = mine ? r.outline() ? GREEN : WHITE : FAINT, k = mine ? LINE * 1.4 : LINE;
         for (const [a, b] of r.walls()) {
           const open = a.side && a.side !== 'wall';
           mesh.line({ x: a.x, y, z: a.z }, { x: b.x, y, z: b.z }, k, open ? OPENING[a.side] : color);
@@ -511,9 +608,10 @@ export class PhotoScan {
         for (const o of r.openings) if (o.mid) this.opening(o, y);
         for (const e of r.extras) this.item(r, e, y);
       }
-      const [c] = this.pointed().filter(k => k.color === '#ffe673'), g = this.marking && this.marker;
-      if (c) { mesh.line({ x: c.x, y, z: c.z }, { x: c.x, y: y + 2.4, z: c.z }, LINE * 3, LIGHT); ring(mesh, { x: c.x, y, z: c.z }, 0.09, LINE * 1.6, LIGHT); }
-      if (this.marking) {
+      const [c] = this.pointed().filter(k => k.color === '#ffe673'), g = this.marking && !this.lining && this.marker;
+      if (c && p?.mark === 'height' && !this.lining) { const at = { x: c.x, y: y + this.tall, z: c.z }; for (const k of [0.05, 0.13]) ring(mesh, at, k, LINE * 2, GREEN); mesh.line({ ...at, y }, at, LINE * 3, LIGHT); }
+      else if (c) { mesh.line({ x: c.x, y, z: c.z }, { x: c.x, y: y + 2.4, z: c.z }, LINE * 3, LIGHT); ring(mesh, { x: c.x, y, z: c.z }, 0.09, LINE * 1.6, LIGHT); }
+      if (this.marking && !this.lining) {
         // The dashes show the wall that Next would add.
         const at = g ? { x: g.x, y, z: g.z } : C.hitHorizontal(this.ray, y, 12), color = g ? GREEN : BLUE;
         if (at && c) mesh.dashed({ x: c.x, y, z: c.z }, at, LINE * 1.5, color);
@@ -524,7 +622,7 @@ export class PhotoScan {
       if (this.grab?.c) ring(mesh, { x: this.grab.c.x, y, z: this.grab.c.z }, 0.13, LINE * 2, GREEN);
       this.wall(m, p, y);
       this.wallTag.style.background = g ? '#40e673' : '';
-      if (g) nameWall(this.wallTag, m, { wall: 'Next corner?', stairs: 'End of the step?', railing: 'End of the railing?' }[this.side] || 'End of the opening?', () => ({ x: g.x, y: y + 0.6, z: g.z }));
+      if (g) nameWall(this.wallTag, m, g.closes ? 'Back at the start?' : { wall: 'Next corner?', stairs: 'End of the step?', railing: 'End of the railing?' }[this.side] || 'End of the opening?', () => ({ x: g.x, y: y + 0.6, z: g.z }));
       if (this.moving?.corner) ring(mesh, { x: this.moving.x, y, z: this.moving.z }, 0.12, LINE, AMBER);
       const t = this.tracing, hint = !t && !this.waiting && s.waiting[0];
       if (hint) {
@@ -535,7 +633,7 @@ export class PhotoScan {
       if (t?.type) this.preview(t, y);
       if (p?.stand && !t && !this.waiting && !this.steady) this.light(p, y);
     }
-    for (const [w, c] of [[0.0045, [0, 0, 0, 0.6]], [0.002, WHITE]]) { mesh.screenLine(-0.035, 0, 0.035, 0, w, c); mesh.screenLine(0, -0.035, 0, 0.035, w, c); }
+    this.cross();
     this.painter.paint(mesh);
   }
 
