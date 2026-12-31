@@ -1,21 +1,21 @@
 /**
- * Draws one or more rooms as a small 3D outline. A wall joins a corner to the next one unless it has ends. fills are
+ * Draws one or more rooms as a small 3D outline. A wall joins a corner to the next one unless it has ends. active is the wall to light up, and tilt goes from 0 (side view) to 1 (from above). fills are
  * floors to color, and light is where to stand next and what to point at. heading turns it so that up is the way the user faces, and you marks where they stand.
  */
-export function drawModel(canvas, { corners, walls, height, heading = 0, you = null, fills = [], light = null }) {
+export function drawModel(canvas, { corners, walls, height, heading = 0, you = null, fills = [], light = null, active = -1, tilt = 0.6 }) {
   const ratio = devicePixelRatio || 1, W = canvas.clientWidth, H = canvas.clientHeight, g = canvas.getContext('2d');
   if (canvas.width !== Math.round(W * ratio)) { canvas.width = Math.round(W * ratio); canvas.height = Math.round(H * ratio); }
   g.setTransform(ratio, 0, 0, ratio, 0, 0);
   g.clearRect(0, 0, W, H);
   if (!corners.length && !light) return;
   const cos = Math.cos(-heading), sin = Math.sin(-heading);
-  const flat = ([x, z]) => [x * cos - z * sin, (x * sin + z * cos) * 0.6], low = corners.map(flat), me = you && flat(you), high = low.map(([x, y]) => [x, y - height * 0.5]);
+  const flat = ([x, z]) => [x * cos - z * sin, (x * sin + z * cos) * tilt], low = corners.map(flat), me = you && flat(you), high = low.map(([x, y]) => [x, y - height * 0.625 * Math.sqrt(1 - tilt * tilt)]);
   const glow = light && [flat(light.at), flat(light.aim)], shown = [...low, ...(me ? [me] : []), ...(glow ? [glow[0]] : [])], xs = shown.map(p => p[0]), ys = [...shown, ...high].map(p => p[1]);
   const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
   const k = Math.min((W - 60) / Math.max(0.5, x1 - x0), (H - 40) / Math.max(0.5, y1 - y0));
   const at = ([x, y]) => [W / 2 + k * (x - (x0 + x1) / 2), H / 2 + k * (y - (y0 + y1) / 2)];
   const line = (a, b, w) => { g.lineWidth = w; g.beginPath(); g.moveTo(...at(a)); g.lineTo(...at(b)); g.stroke(); };
-  g.lineCap = 'round'; g.textAlign = 'center'; g.font = '12px system-ui, sans-serif';
+  g.lineCap = g.lineJoin = 'round'; g.textAlign = 'center'; g.font = `${W > 300 ? '600 15' : '12'}px system-ui, sans-serif`;
   for (const f of fills) {
     g.fillStyle = f.color; g.globalAlpha = 0.6;
     g.beginPath(); f.corners.forEach((c, i) => g[i ? 'lineTo' : 'moveTo'](...at(flat(c)))); g.fill();
@@ -33,7 +33,11 @@ export function drawModel(canvas, { corners, walls, height, heading = 0, you = n
   walls.forEach((w, n) => {
     const [i, j] = ends(w, n);
     g.strokeStyle = w.state === 2 ? '#40e673' : w.state === 1 ? '#fff' : '#ffbf33';
-    line(low[i], low[j], 2.5); line(high[i], high[j], 1); line(low[i], high[i], 1); line(low[j], high[j], 1);
+    if (n === active) {
+      g.fillStyle = 'rgba(89, 179, 255, .45)'; g.strokeStyle = '#59b3ff';
+      g.beginPath(); [low[i], low[j], high[j], high[i]].forEach((p, k) => g[k ? 'lineTo' : 'moveTo'](...at(p))); g.fill();
+    }
+    line(low[i], low[j], n === active ? 5 : 2.5); line(high[i], high[j], 1); line(low[i], high[i], 1); line(low[j], high[j], 1);
   });
   g.fillStyle = '#fff';
   low.forEach(p => { g.beginPath(); g.arc(...at(p), 3, 0, 7); g.fill(); });

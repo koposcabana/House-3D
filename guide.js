@@ -1,4 +1,4 @@
-import { feet, ceilingProblem } from './core.js?v=11';
+import { feet, ceilingProblem } from './core.js?v=12';
 
 const STEPS = ['Find the floor', 'First corner', 'Ceiling height', 'Other corners', 'Check the walls', 'Real size'];
 const at = (step, text, main, alts = []) => ({ step, title: `Step ${step} of ${STEPS.length}: ${STEPS[step - 1]}`, text, main, alts });
@@ -29,7 +29,20 @@ export function wallsToMeasure(room) {
  * The single thing to do now. s has room, camera, dir (where the phone faces), target, targetCorner,
  * ceiling, ceilingNow, found (when the model sees the corner: 'near', 'tap' once the cross locks on, 'held' while it marks by itself), choices (numbers of the corners to pick from), best (the one Next accepts), chosen (its number when the person picked it), faded (ones set aside), moving, measuring, from, fixing (corner numbers left to redo), slowFloor, scaleSkipped, checkSkipped.
  */
-export function prompt(s) { return { ...current(s), faded: s.moving ? [] : s.faded || [] }; }
+export function prompt(s) { return { ...current(s), wall: activeWall(s), faded: s.moving ? [] : s.faded || [] }; }
+
+/** The wall the current step is about, or -1. */
+export function activeWall(s) {
+  const r = s.room, i = currentWall(r);
+  if (i >= 0 || !r.closed || !r.heightKnown || s.measuring) return i;
+  const [first, second] = wallsToMeasure(r);
+  return !r.scaleSet && !s.scaleSkipped ? first : r.scaleSet && Number.isNaN(r.checkError) && !s.checkSkipped ? second : -1;
+}
+/** Which way to turn to face a wall, as a sentence, or nothing when it is already in front. */
+function find(s, i) {
+  const p = s.room.wallPoint(i, 0.5, 0.5), turn = turnTo(s.camera, s.dir, p.x, p.z);
+  return Math.abs(turn) < 28 ? '' : ` Turn ${turn > 0 ? 'right' : 'left'}${Math.abs(turn) > 120 ? ', nearly all the way around,' : ''} to see it.`;
+}
 
 function current(s) {
   const r = s.room, n = r.corners.length, aimed = !!s.target;
@@ -80,7 +93,7 @@ function current(s) {
         null, [button('enough', 'Skip this part')]);
     }
     if (w.looksTooClose()) return at(5, `${name}: I can see past this outline. Is it a wide opening?`, button('confirmWall', 'Yes, it is an opening'), [button('fixWall', 'No, fix the corners')]);
-    return at(5, `${name}: do the lines sit on the edges of this wall? If they are off, drag or twist to line them up.`, button('confirmWall', 'Yes, they match'), [button('fixWall', 'No, fix the corners')]);
+    return at(5, `${name}, the blue one: do the lines sit on its edges? If they are off, drag or twist to line them up.`, button('confirmWall', 'Yes, they match'), [button('fixWall', 'No, fix the corners')]);
   }
 
   if (s.measuring) {
@@ -89,11 +102,11 @@ function current(s) {
   }
   const [first, second] = wallsToMeasure(r);
   if (!r.scaleSet && !s.scaleSkipped) {
-    return at(6, `Measure wall ${first + 1} with a tape, corner to corner. The scan says ${feet(r.length(first))}.`, button('typeWall', 'Type its real length'),
+    return at(6, `Measure wall ${first + 1}, the blue one, with a tape from corner to corner.${find(s, first)} The scan says ${feet(r.length(first))}.`, button('typeWall', 'Type its real length'),
       [button('measureOther', 'Measure something else'), button('skipScale', 'Skip')]);
   }
   if (r.scaleSet && Number.isNaN(r.checkError) && !s.checkSkipped) {
-    return at(6, `One more to check the accuracy: measure wall ${second + 1}. The scan says ${feet(r.length(second))}.`, button('typeWall', 'Type its real length'),
+    return at(6, `One more to check the accuracy: measure wall ${second + 1}, the blue one.${find(s, second)} The scan says ${feet(r.length(second))}.`, button('typeWall', 'Type its real length'),
       [button('measureOther', 'Measure something else'), button('skipCheck', 'Skip')]);
   }
   return at(6, 'That is everything. Your room is ready.', button('finish', 'See my room'));

@@ -1,10 +1,9 @@
 // Photo mode: one picture at a time. Claude finds the corners, and a light shows where to take the next picture.
-import * as C from './core.js?v=11';
-import { Survey } from './survey.js?v=11';
-import { Painter, ring } from './draw.js?v=11';
-import { turnTo, lostText } from './guide.js?v=11';
-import { drawModel } from './model.js?v=11';
-import { FLOOR, CEILING } from './corner.js?v=11';
+import * as C from './core.js?v=12';
+import { Survey } from './survey.js?v=12';
+import { Painter, ring } from './draw.js?v=12';
+import { turnTo, lostText } from './guide.js?v=12';
+import { FLOOR, CEILING } from './corner.js?v=12';
 
 const GREEN = [0.25, 0.9, 0.45, 1], AMBER = [1, 0.75, 0.2, 1], WHITE = [1, 1, 1, 0.95], FAINT = [1, 1, 1, 0.3], BLUE = [0.35, 0.7, 1, 1], LIGHT = [1, 0.9, 0.45, 1];
 const LINE = 0.0035, NEAR = 0.6, ON_TARGET = 12;
@@ -214,7 +213,7 @@ export class PhotoScan {
       busy: this.waiting ? Math.floor((performance.now() - this.waiting.since) / 1000) : null, problem: this.problem, aimed: this.plan?.mark === 'height' || !!(s && C.hitHorizontal(this.ray, s.floorY, 12)), slowFloor: performance.now() - this.started > 10000 });
     this.show(now, !!(s?.log.length || this.waiting || this.problem));
     const p = !this.waiting && this.plan?.stand ? this.plan : null;
-    drawModel(this.canvas, { ...houseModel(s), heading: Math.atan2(this.ray.dir.x, -this.ray.dir.z), you: [this.camera.x, this.camera.z], light: p && { at: [p.stand.x, p.stand.z], aim: [p.aim.x, p.aim.z] } });
+    this.map({ ...houseModel(s), heading: Math.atan2(this.ray.dir.x, -this.ray.dir.z), you: [this.camera.x, this.camera.z], light: p && { at: [p.stand.x, p.stand.z], aim: [p.aim.x, p.aim.z] } });
   }
 
   draw(m, aspect) {

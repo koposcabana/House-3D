@@ -1,23 +1,23 @@
-import * as C from './core.js?v=11';
-import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=11';
-import { drawModel } from './model.js?v=11';
-import { Painter, ring } from './draw.js?v=11';
-import { PhotoScan } from './photo.js?v=11';
-import { Claude, MODELS, saved } from './ask.js?v=11';
-import { Eye } from './eye.js?v=11';
-import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=11';
-import { Gesture } from './gesture.js?v=11';
+import * as C from './core.js?v=12';
+import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=12';
+import { drawModel } from './model.js?v=12';
+import { Painter, ring } from './draw.js?v=12';
+import { PhotoScan } from './photo.js?v=12';
+import { Claude, MODELS, saved } from './ask.js?v=12';
+import { Eye } from './eye.js?v=12';
+import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=12';
+import { Gesture } from './gesture.js?v=12';
 
 const $ = id => document.getElementById(id);
 const GREEN = [0.25, 0.9, 0.45, 1], AMBER = [1, 0.75, 0.2, 1], WHITE = [1, 1, 1, 0.95], FAINT = [1, 1, 1, 0.45], BLUE = [0.35, 0.7, 1, 1];
-const RED_FILL = [1, 0.3, 0.25, 0.22], AMBER_FILL = [1, 0.75, 0.2, 0.18], SHADOW = [0, 0, 0, 0.6];
+const RED_FILL = [1, 0.3, 0.25, 0.22], AMBER_FILL = [1, 0.75, 0.2, 0.18], SHADOW = [0, 0, 0, 0.6], BLUE_FILL = [0.35, 0.7, 1, 0.16];
 const MODES = { auto: 'Automatic', assist: 'Assisted', manual: 'Manual', photo: 'Photos' };
 // How close the cross must be to a found corner, in degrees. Assisted is looser because a tap confirms it.
 const REACH = { auto: 7, assist: 12, manual: 0 };
 // Corners this close to the cross are offered as choices when there are several.
 const PICK = { auto: 10, assist: 14, manual: 0 };
 const HOLD = 1500; // Milliseconds the cross must rest on a found corner before it is marked.
-const VERSION = 'web-0.5.2';
+const VERSION = 'web-0.6';
 const LINE = 0.0035, SAVED = 'room-scan-last';
 
 let supported = null, scan = null, result = null, toastTimer, mode = 'auto';
@@ -81,7 +81,7 @@ class Scan {
       this.heldSince = 0;
       this.actions.length = 0;
       // Without a position the numbers cannot follow the room, so take them down rather than leave them stuck.
-      this.tag(null, []);
+      this.tag(null, []); $('wallTag').hidden = true;
       this.lostAt ??= time;
       if (this.frames % 6 === 0) this.publish(lostText(time - this.lostAt));
       return;
@@ -493,7 +493,7 @@ class Scan {
   draw(m, aspect) {
     const { mesh, room: r } = this, y = r.floorY;
     mesh.begin(m, aspect);
-    const active = currentWall(r);
+    const active = this.now?.wall ?? currentWall(r);
     r.walls.forEach((w, i) => {
       if (i === active && !w.ready() && !w.enough) {
         for (let v = 0; v < w.rows; v++) for (let u = 0; u < w.cols; u++) {
@@ -501,8 +501,10 @@ class Scan {
           if (fill) mesh.quad([[u, v], [u + 1, v], [u + 1, v + 1], [u, v + 1]].map(([a, b]) => r.wallPoint(i, a / w.cols, b / w.rows)), fill);
         }
       }
-      const solid = w.confirmed || w.ready(), color = w.confirmed ? GREEN : solid ? WHITE : AMBER, k = i === active ? LINE * 1.8 : LINE;
+      const solid = w.confirmed || w.ready(), on = i === active && solid, color = on ? BLUE : w.confirmed ? GREEN : solid ? WHITE : AMBER, k = i === active ? LINE * 1.8 : LINE;
       const p = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([a, b]) => r.wallPoint(i, a, b));
+      // The wall this step is about is tinted blue, here and on the map.
+      if (on) { mesh.quad(p, BLUE_FILL); for (const c of [p[0], p[1]]) this.ring(c, 0.12, BLUE); }
       p.forEach((a, j) => mesh[solid ? 'line' : 'dashed'](a, p[(j + 1) % 4], k, color));
     });
     if (!Number.isNaN(y)) {
@@ -525,6 +527,7 @@ class Scan {
     }
     if (this.moving?.pivot != null) { const [x, z] = r.corners[this.moving.pivot]; this.ring({ x, y, z }, 0.12, AMBER); if (r.heightKnown) this.ring({ x, y: y + r.height, z }, 0.12, AMBER); }
     this.tag(m, [...choices, ...faded]);
+    this.nameWall(m, r.walls[active] ? active : -1);
     const t = this.target, pointing = (!r.closed && (r.heightKnown || !r.corners.length)) || this.measuring || this.fixing.length;
     if (t && pointing) {
       // Green means a corner was found. On one that is already marked the ring is white, like the mark itself.
@@ -559,6 +562,19 @@ class Scan {
     });
   }
 
+  /** Writes the wall's number on the part of it nearest the middle of the view. */
+  nameWall(m, i) {
+    const el = $('wallTag'), spots = i < 0 ? [] : [0.5, 0.35, 0.65, 0.2, 0.8, 0.08, 0.92].map(a => {
+      const p = this.room.wallPoint(i, a, 0.55), q = C.transform(m, p), w = m[3] * p.x + m[7] * p.y + m[11] * p.z + m[15];
+      return { x: (q.x / w + 1) / 2, y: (1 - q.y / w) / 2, w };
+    }).filter(p => p.w > 0.05 && p.x > 0.12 && p.x < 0.88);
+    el.hidden = !spots.length;
+    if (!spots.length) return;
+    const p = spots.sort((a, b) => Math.abs(a.x - 0.5) - Math.abs(b.x - 0.5))[0];
+    el.textContent = `Wall ${i + 1}`;
+    el.style.transform = `translate(${p.x * innerWidth}px, ${Math.min(0.5, Math.max(0.27, p.y)) * innerHeight}px) translate(-50%, -50%)`;
+  }
+
   ring(c, radius, color) { ring(this.mesh, c, radius, LINE, color); }
 
   /** Puts the one current instruction and its buttons on screen. */
@@ -577,8 +593,8 @@ class Scan {
     }
     $('back').textContent = this.beforeMove ? 'Undo move' : 'Back';
     $('back').disabled = !r.corners.length;
-    drawModel($('live'), { corners: r.corners, height: r.heightOrDefault, heading: this.ray ? Math.atan2(this.ray.dir.x, -this.ray.dir.z) : 0, you: [this.camera.x, this.camera.z],
-      walls: r.walls.map((k, i) => ({ state: k.confirmed ? 2 : k.ready() ? 1 : 0, label: C.feet(r.length(i)) })) });
+    showMap({ corners: r.corners, active: p.wall ?? -1, height: r.heightOrDefault, heading: this.ray ? Math.atan2(this.ray.dir.x, -this.ray.dir.z) : 0, you: [this.camera.x, this.camera.z],
+      walls: r.walls.map((k, i) => ({ state: k.confirmed ? 2 : k.ready() ? 1 : 0, label: C.feet(r.length(i)), name: `Wall ${i + 1}` })) });
   }
 }
 
@@ -596,6 +612,34 @@ function showPrompt(p) {
     $('alts').replaceChildren(...p.alts.map(b => { const el = document.createElement('button'); set(el, b); return el; }));
   }
 }
+
+// The small wireframe opens to the full screen when tapped. There it can be turned with a finger.
+let map = null, mapView = null;
+/** Draws the model small, and also large while the full view is open. */
+function showMap(model) {
+  map = model;
+  drawModel($('live'), { ...model, walls: model.walls.map((w, i) => i === model.active && w.name ? { ...w, label: w.name } : w) });
+  if (!mapView) return;
+  drawModel($('mapCanvas'), { ...model, heading: mapView.heading, tilt: mapView.tilt, walls: model.walls.map(w => ({ ...w, label: [w.name, w.label].filter(Boolean).join(': ') })) });
+}
+function openMap() {
+  if (!map?.corners.length) return toast('The wireframe opens once there is a corner on it.');
+  mapView = { heading: map.heading, tilt: 0.6 };
+  $('map').hidden = false; $('controls').hidden = true;
+  showMap(map);
+}
+function closeMap() { mapView = null; $('map').hidden = true; $('controls').hidden = !$('dialog').hidden; }
+$('live').onclick = openMap;
+$('closeMap').onclick = closeMap;
+$('mapCanvas').addEventListener('pointerdown', e => { if (mapView && mapView.finger == null) { Object.assign(mapView, { finger: e.pointerId, x: e.clientX, y: e.clientY }); $('mapCanvas').setPointerCapture?.(e.pointerId); } });
+$('mapCanvas').addEventListener('pointermove', e => {
+  if (!mapView || mapView.finger !== e.pointerId) return;
+  mapView.heading += (e.clientX - mapView.x) * 0.01;
+  mapView.tilt = Math.min(1, Math.max(0.15, mapView.tilt + (e.clientY - mapView.y) * 0.003));
+  mapView.x = e.clientX; mapView.y = e.clientY;
+  showMap(map);
+});
+for (const k of ['pointerup', 'pointercancel']) $('mapCanvas').addEventListener(k, () => { if (mapView) mapView.finger = null; });
 
 let pendingRaw = 0;
 function askLength(raw, label) {
@@ -675,8 +719,8 @@ async function start() {
     closeDialog();
     const photo = mode === 'photo';
     $('mode').hidden = photo;
-    $('picks').hidden = true; $('tags').replaceChildren();
-    scan = photo ? new PhotoScan(session, gl, { eye, claude: new Claude(saved.key, saved.model), toast, save, version: VERSION, canvas: $('live'),
+    $('picks').hidden = true; $('tags').replaceChildren(); $('wallTag').hidden = true; closeMap();
+    scan = photo ? new PhotoScan(session, gl, { eye, claude: new Claude(saved.key, saved.model), toast, save, version: VERSION, map: showMap,
       show: (p, canUndo = false) => { showPrompt(p); $('back').textContent = 'Back'; $('back').disabled = !canUndo; } }) : new Scan(session, gl);
     session.addEventListener('end', () => {
       const s = scan;

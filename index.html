@@ -35,7 +35,7 @@ th, td { text-align: left; padding: 8px 4px; border-bottom: 1px solid var(--line
 #tags .best { width: 38px; height: 38px; margin: -19px; line-height: 34px; font-size: 20px; border: 2px solid #fff; }
 #tags .faded, #picks .faded { background: #56616c; color: #dfe5ea; }
 #tags .faded { opacity: .7; }
-#controls, #overlay > div:nth-child(3) { position: relative; pointer-events: none; }
+#controls, #overlay > div:nth-child(4) { position: relative; pointer-events: none; }
 #picks { display: flex; gap: 8px; margin-bottom: 8px; }
 #picks button { flex: 1; min-height: 60px; background: #40e673; color: #11161c; font-size: 24px; font-weight: 700; }
 #picks .faded { min-height: 44px; font-size: 18px; opacity: .75; }
@@ -57,6 +57,11 @@ input[type=radio] { min-height: 0; width: 20px; height: 20px; flex: none; accent
 #claude button { width: 100%; margin: 8px 0; }
 .swatch { display: inline-block; width: 26px; height: 26px; margin-right: 6px; border-radius: 6px; border: 1px solid var(--line); vertical-align: middle; }
 #live { width: 150px; height: 150px; margin: 0 0 8px auto; }
+#live { pointer-events: auto; background: var(--panel) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2'%3E%3Cpath d='M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7'/%3E%3C/svg%3E") no-repeat right 8px top 8px / 20px; }
+#wallTag { position: absolute; left: 0; top: 0; padding: 4px 14px; border-radius: 20px; background: #59b3ff; color: #11161c; font-size: 20px; font-weight: 700; }
+#map { position: absolute; inset: 0; z-index: 2; pointer-events: auto; display: flex; flex-direction: column; gap: 8px; background: var(--bg); padding: max(44px, env(safe-area-inset-top)) 12px max(10px, env(safe-area-inset-bottom)); }
+#mapCanvas { flex: 1; min-height: 0; width: 100%; touch-action: none; }
+#map p { margin: 0; text-align: center; }
 #dialog { position: absolute; left: 12px; right: 12px; top: 18%; background: #1a222b; border-radius: 16px; padding: 18px; }
 #dialog input { width: 100%; background: #0c1014; color: var(--ink); border: 1px solid var(--line); padding: 0 12px; }
 #dialog .row { grid-template-columns: 1fr 1fr; }
@@ -103,16 +108,22 @@ input[type=radio] { min-height: 0; width: 20px; height: 20px; flex: none; accent
 <div id="overlay" hidden>
   <div id="pad"></div>
   <div id="tags" aria-hidden="true"></div>
+  <div id="wallTag" aria-hidden="true" hidden></div>
   <div>
     <div id="prompt"><div id="title"></div><div id="step" aria-live="polite">Starting the camera.</div></div>
     <div id="toast" role="status" hidden></div>
   </div>
   <div id="controls">
-    <canvas class="model" id="live"></canvas>
+    <canvas class="model" id="live" role="button" tabindex="0" aria-label="Open the wireframe full screen"></canvas>
     <div id="picks" hidden></div>
     <button class="main" id="main" hidden></button>
     <div id="alts"></div>
     <div class="row small"><button id="back">Back</button><button id="mode"></button><button id="finish">Finish early</button></div>
+  </div>
+  <div id="map" hidden>
+    <canvas id="mapCanvas"></canvas>
+    <p>Drag to turn it. The blue dot is you.</p>
+    <button class="main" id="closeMap">Back to the camera</button>
   </div>
   <form id="dialog" hidden>
     <label for="real" id="realLabel"></label>
@@ -122,6 +133,6 @@ input[type=radio] { min-height: 0; width: 20px; height: 20px; flex: none; accent
   </form>
 </div>
 <canvas id="gl"></canvas>
-<script type="module" src="app.js?v=11"></script>
+<script type="module" src="app.js?v=12"></script>
 </body>
 </html>

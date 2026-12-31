@@ -60,6 +60,19 @@ for (let turn = 0; turn < 150; turn++) {
 console.log([...seen].join(' | '));
 
 assert.match(await step(page), /^Measure wall [13]/);
+// The wall to measure is named in the view, lit up, and found by turning.
+const target = Number((await step(page)).match(/wall (\d)/)[1]) - 1, middle = k => ({ x: (floor[k][0] + floor[(k + 1) % 4][0]) / 2, y: -0.2, z: (floor[k][1] + floor[(k + 1) % 4][1]) / 2 });
+await aim(page, middle((target + 1) % 4)); assert.match(await step(page), /Turn left to see it/);
+await aim(page, middle(target)); assert.doesNotMatch(await step(page), /Turn/);
+assert.equal(await page.textContent('#wallTag:not([hidden])'), `Wall ${target + 1}`);
+await shot(page, '4-wall');
+await page.click('#live'); await settle(page); assert.ok(await page.isHidden('#controls'));
+const picture = () => page.evaluate(() => document.getElementById('mapCanvas').toDataURL());
+const flat = await picture();
+await page.mouse.move(100, 400); await page.mouse.down(); await page.mouse.move(180, 460, { steps: 5 }); await page.mouse.up();
+assert.notEqual(await picture(), flat, 'dragging turns it');
+await shot(page, '4-map');
+await page.click('#closeMap'); assert.ok(await page.isVisible('#controls')); assert.ok(await page.isHidden('#map'));
 await page.click('#main'); await settle(page);
 await page.fill('#real', '4'); await page.click('#save');
 assert.match(await page.textContent('#problem'), /Include a unit/);
