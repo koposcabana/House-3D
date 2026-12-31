@@ -1,4 +1,6 @@
 // Puts a LineMesh on screen over the camera view.
+import { transform } from './core.js?v=13';
+
 function buildProgram(gl) {
   const p = gl.createProgram();
   for (const [type, source] of [
@@ -25,6 +27,18 @@ export class Painter {
     gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 32, 16);
     gl.drawArrays(gl.TRIANGLES, 0, mesh.vertexCount);
   }
+}
+
+/** Writes a wall's name on the part of it nearest the middle of the view. at gives a point on it, from 0 to 1 along. */
+export function nameWall(el, m, name, at) {
+  const spots = !name ? [] : [0.5, 0.35, 0.65, 0.2, 0.8, 0.08, 0.92].map(a => {
+    const p = at(a), q = transform(m, p), w = m[3] * p.x + m[7] * p.y + m[11] * p.z + m[15];
+    return { x: (q.x / w + 1) / 2, y: (1 - q.y / w) / 2, w };
+  }).filter(p => p.w > 0.05 && p.x > 0.12 && p.x < 0.88).sort((a, b) => Math.abs(a.x - 0.5) - Math.abs(b.x - 0.5));
+  el.hidden = !spots.length;
+  if (!spots.length) return;
+  el.textContent = name;
+  el.style.transform = `translate(${spots[0].x * innerWidth}px, ${Math.min(0.5, Math.max(0.27, spots[0].y)) * innerHeight}px) translate(-50%, -50%)`;
 }
 
 /** A level circle around a point in the room. */

@@ -6,7 +6,11 @@ The site is static, with no build step and no server code. Host `index.html`, th
 
 After changing a script, raise the `?v=` number on every import so phones do not mix old and new files.
 
-## Photos with Claude
+## Doors, windows and stairs after a trace
+
+The home page offers Trace (one room, by aiming at corners) and Photos (room after room). When a trace is finished, the same photos can add its doors, windows and stairs. `Survey.fromTrace` locks the traced shape, so pictures only add to it. Each one can also be marked by hand with two taps, which needs no API key.
+
+## Photos
 
 `photo.js` takes one picture at a time. `ask.js` sends it to Claude through Anthropic's own library in `claude/`, and gets back where the walls meet, doors, windows and colors. `survey.js` turns those places into walls using the phone's exact position, and picks where to stand next, room after room. A light shows the place.
 

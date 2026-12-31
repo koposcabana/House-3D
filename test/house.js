@@ -48,7 +48,7 @@ export function describe(photo, house, floorY, noise = () => 0) {
   });
   const openings = house.openings.filter(d => d.rooms.includes(n)).flatMap(d => {
     const [a, b] = d.at[d.rooms.indexOf(n)], y = d.type === 'window' ? floorY + 1 : floorY, left = at(a[0], y, a[1]), right = at(b[0], y, b[1]);
-    return (left || right) && sees(...mix(a, b, 0.5)) ? [{ type: d.type, left, right, leads_to_room: d.type !== 'window' }] : [];
+    return (left || right) && sees(...mix(a, b, 0.5)) ? [{ type: d.type, left, right, top: at(...(m => [m[0], floorY + (d.type === 'window' ? 2.1 : 2), m[1]])(mix(a, b, 0.5))), leads_to_room: d.type !== 'window' }] : [];
   });
   return { room_name: room.name, corners, openings, wall_color: '#e8e0d0', floor_color: '#8a6040' };
 }

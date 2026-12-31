@@ -1,11 +1,12 @@
 // Photo mode: one picture at a time. Claude finds the corners, and a light shows where to take the next picture.
-import * as C from './core.js?v=12';
-import { Survey } from './survey.js?v=12';
-import { Painter, ring } from './draw.js?v=12';
-import { turnTo, lostText } from './guide.js?v=12';
-import { FLOOR, CEILING } from './corner.js?v=12';
+import * as C from './core.js?v=13';
+import { Survey } from './survey.js?v=13';
+import { Painter, ring, nameWall } from './draw.js?v=13';
+import { turnTo, lostText } from './guide.js?v=13';
+import { FLOOR, CEILING } from './corner.js?v=13';
 
 const GREEN = [0.25, 0.9, 0.45, 1], AMBER = [1, 0.75, 0.2, 1], WHITE = [1, 1, 1, 0.95], FAINT = [1, 1, 1, 0.3], BLUE = [0.35, 0.7, 1, 1], LIGHT = [1, 0.9, 0.45, 1];
+const OPENING = { door: [1, 0.64, 0.3, 1], window: [0.56, 0.83, 1, 1], 'wide opening': [0.85, 0.76, 1, 1], stairs: [1, 0.54, 0.82, 1] }, TINT = [0.35, 0.7, 1, 0.16];
 const LINE = 0.0035, NEAR = 0.6, ON_TARGET = 12;
 const button = (action, label, enabled = true) => ({ action, label, enabled });
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -14,10 +15,20 @@ const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 export function photoPrompt(s) {
   const n = s.shots + 1, title = `Picture ${n}${s.survey?.active.name ? `: ${s.survey.active.name}` : ''}`;
   if (!s.survey) return { title: 'Find the floor', text: 'Point the phone at the floor and move it slowly from side to side.', main: null, alts: s.slowFloor ? [button('useFloor', 'Use this spot as the floor')] : [] };
+  if (s.tracing) {
+    const { type, first } = s.tracing, end = first ? 'right' : 'left', cancel = [button('untrace', 'Cancel')];
+    if (!type) return { title: 'Mark one yourself', text: 'What do you want to mark?', main: null, alts: [...Object.keys(OPENING).map(t => button(`trace:${t}`, t[0].toUpperCase() + t.slice(1))), ...cancel] };
+    return { title: `Mark the ${type}`, text: type === 'stairs' ? `Put the cross on the ${end} end of the lowest step, at the floor.` : first ? `Now put the cross on its top right corner.` : `Put the cross on the bottom left corner of the ${type}.`, main: button('point', first ? 'Next: finish it' : 'Next', s.aimed), alts: cancel };
+  }
   if (s.steadying) return { title, text: 'Hold still.', main: null, alts: [] };
   if (s.busy !== null) return { title, text: `Claude is looking at the picture. ${s.busy} s`, main: null, alts: [button('stop', 'Cancel this picture')] };
-  if (s.problem) return { title, text: s.problem.message, main: s.problem.fix === 'resend' ? button('resend', 'Send it again') : s.problem.fix === 'key' ? button('finish', 'Finish') : button('take', 'Take picture'), alts: s.problem.fix === 'retake' ? [] : [button('take', 'Take a new picture')] };
+  if (s.problem) return { title, text: s.problem.message, main: s.problem.fix === 'resend' ? button('resend', 'Send it again') : ['key', 'camera'].includes(s.problem.fix) ? button('finish', 'Finish') : button('take', 'Take picture'), alts: [...(s.problem.fix === 'retake' ? [] : [button('take', 'Take a new picture')]), ...(s.details ? [button('trace', 'Mark one myself')] : []), ...(s.details && s.problem.fix === 'key' ? [button('newKey', 'Enter another key')] : [])] };
   const p = s.plan, take = button('take', 'Take picture');
+  if (s.details) {
+    const mine = button('trace', 'Mark one myself');
+    if (p.kind === 'done') return { title: 'Doors and windows', text: `${p.text} Marked so far: ${s.found}.`, main: button('finish', 'See my room'), alts: [mine, button('take', 'Take another picture')] };
+    return { title: `Doors and windows: picture ${n}`, text: [p.text, where(s, p)].filter(Boolean).join(' '), main: take, alts: [mine, button(p.kind === 'wall' ? 'skipWall' : 'skipDoor', p.kind === 'wall' ? 'Nothing more on this wall' : 'Skip this')] };
+  }
   if (p.kind === 'done') return { title: 'All done', text: p.text, main: button('finish', 'See my house'), alts: [button('take', 'Take another picture')] };
   if (p.mark) {
     const height = p.mark === 'height', back = button('take', 'Take a picture instead');
@@ -30,6 +41,11 @@ export function photoPrompt(s) {
   if (p.kind === 'wall') alts.push(button('skipWall', 'Skip this wall'));
   if (p.kind === 'ceiling') alts.push(button('skipHeight', 'Skip the ceiling height'));
   if (p.kind === 'door' || p.kind === 'opening') alts.push(button('skipDoor', p.kind === 'door' ? 'Do not map that room' : 'Skip this'));
+  return { title, text: [p.text, where(s, p)].filter(Boolean).join(' '), main: take, alts };
+}
+
+/** How to get to the light and point at the ring. */
+function where(s, p) {
   let how = '';
   if (p.stand) {
     const away = flat(s.camera, p.stand), turn = turnTo(s.camera, s.dir, p.stand.x, p.stand.z), look = turnTo(s.camera, s.dir, p.aim.x, p.aim.z);
@@ -38,19 +54,27 @@ export function photoPrompt(s) {
     else if (off > ON_TARGET) how = Math.abs(look) > ON_TARGET ? `Turn ${side(look)} until the cross is in the yellow ring.` : `Tilt ${p.aim.y - s.camera.y > s.dir.y / Math.hypot(s.dir.x, s.dir.z) * flat(s.camera, p.aim) ? 'up' : 'down'} until the cross is in the yellow ring.`;
     else how = 'Good. Take the picture.';
   }
-  return { title, text: [p.text, how].filter(Boolean).join(' '), main: take, alts };
+  return how;
 }
 
 export class PhotoScan {
-  /** tools has eye, claude, toast, show(prompt) and version. */
+  /** tools has eye, claude, toast, show(prompt), map(model), wallTag, askKey, save and version. To add doors
+   * and windows to a finished trace, it also has survey and trace, the scan it came from. */
   constructor(session, gl, tools) {
     Object.assign(this, tools, { session, gl });
     this.floor = new C.FloorFinder(); this.mesh = new C.LineMesh(); this.painter = new Painter(gl);
-    this.survey = null; this.plan = null; this.actions = []; this.frames = 0; this.lastLook = 0; this.started = performance.now();
+    this.survey ||= null; this.plan = null; this.tracing = null; this.actions = []; this.frames = 0; this.lastLook = 0; this.started = performance.now();
     this.camera = { x: 0, y: 0, z: 0 }; this.ray = null; this.lens = null; this.sent = 0; this.waiting = null; this.problem = null; this.last = null; this.steady = null;
     this.eye.attach(session, gl);
   }
-  get hasResult() { return !!this.survey?.photos.length; }
+  get hasResult() { return !!this.trace || !!this.survey?.photos.length; }
+  /** Carries on in the session, space and layer of a trace. */
+  resume({ layer, space, hits, camera, ray }) {
+    Object.assign(this, { layer, space, hits, camera, ray });
+    this.replan();
+    this.session.requestAnimationFrame((t, f) => this.frame(t, f));
+    this.claude.load().catch(() => {});
+  }
 
   async begin() {
     this.layer = new XRWebGLLayer(this.session, this.gl);
@@ -72,7 +96,7 @@ export class PhotoScan {
     gl.clear(gl.COLOR_BUFFER_BIT);
     if (!pose || pose.emulatedPosition) {
       this.ray = null; this.actions.length = 0; this.steady = null;
-      this.lostAt ??= time;
+      this.lostAt ??= time; this.wallTag.hidden = true;
       if (this.frames % 6 === 0) this.show({ title: '', text: lostText(time - this.lostAt), main: null, alts: [] });
       return;
     }
@@ -128,7 +152,7 @@ export class PhotoScan {
     if ((s.still < 6 && time - s.since < 2000) || (this.eye.status === 'ready' && !this.eye.idle && time - s.since < 3000)) return;
     this.steady = null;
     const shot = this.eye.capture(view, aspect);
-    if (!shot) { this.problem = { message: 'This phone is not sharing its camera picture, so Photo mode cannot work. Finish, then choose another mode.', fix: 'key' }; return; }
+    if (!shot) { this.problem = { message: this.trace ? 'This phone is not sharing its camera picture. You can still mark doors and windows yourself.' : 'This phone is not sharing its camera picture, so Photos cannot work. Finish, then choose Trace.', fix: 'camera' }; return; }
     const photo = { camera: { ...this.camera }, matrix: view.transform.matrix.slice(), projection: view.projectionMatrix.slice(), view: view.transform.inverse.matrix.slice() };
     const spots = new Promise(done => {
       if (!this.eye.idle) return done({});
@@ -154,11 +178,12 @@ export class PhotoScan {
       }
       const spots = await shot.spots;
       if (stop.signal.aborted) return;
-      const corners = count(this.survey);
+      const corners = count(this.survey), before = this.survey.active.openings.length;
       this.survey.addPhoto(shot.photo, seen, spots);
       this.last = null;
       const more = count(this.survey) - corners;
-      this.toast(more > 0 ? `Added ${more} corner${more > 1 ? 's' : ''}.` : seen.corners.length ? 'No new corner in that one. It still helps.' : 'Claude saw no corner in that picture.');
+      const openings = this.survey.active.openings.length - before;
+      this.toast(this.trace ? openings > 0 ? `Found ${openings} more: ${this.survey.active.openings.slice(-openings).map(o => o.type).join(', ')}.` : 'Nothing new in that picture.' : more > 0 ? `Added ${more} corner${more > 1 ? 's' : ''}.` : seen.corners.length ? 'No new corner in that one. It still helps.' : 'Claude saw no corner in that picture.');
       navigator.vibrate?.([40, 60, 40]);
       this.replan();
       this.save(this.result());
@@ -167,13 +192,30 @@ export class PhotoScan {
     } finally { if (this.waiting?.stop === stop) this.waiting = null; }
   }
 
+  /** One end of a door, window or flight of stairs marked by hand. The second one finishes it. */
+  point() {
+    const s = this.survey, t = this.tracing, { ray, camera } = this.touch || { ray: this.ray, camera: this.camera }, stairs = t.type === 'stairs';
+    const p = stairs ? C.hitHorizontal(ray, s.floorY, 9) : s.onWall(s.active, camera, ray.dir);
+    if (!p) return stairs ? 'Point at the floor, at the lowest step.' : 'Point at one of the walls.';
+    if (!t.first) { t.first = p; return null; }
+    if (flat(t.first, p) < 0.3) return 'That is less than a foot wide. Point at the other side.';
+    if (!stairs && t.first.from !== p.from) return 'Both points must be on the same wall.';
+    const low = t.type === 'window' ? Math.min(t.first.y, p.y) - s.floorY : 0, high = Math.max(t.first.y, p.y) - s.floorY;
+    if (!stairs && high - low < 0.3) return 'That is less than a foot tall. Point at the top corner.';
+    s.decide({ opening: { type: t.type, a: { x: t.first.x, z: t.first.z }, b: { x: p.x, z: p.z }, low, high } });
+    this.tracing = null; this.problem = null; this.toast(`Added the ${t.type}.`);
+    this.replan(); this.save(this.result());
+    return null;
+  }
+
   /** Runs a button in the next frame. */
   press(action) {
     this.actions.push(() => {
       const now = this.now;
       if (action !== 'back' && ![now?.main, ...(now?.alts || [])].some(b => b?.action === action)) return;
       const p = this.plan;
-      if (action === 'take') { this.problem = this.last = null; this.steady = { still: 0, since: 0 }; }
+      if ((action === 'take' || action === 'resend') && !this.claude.key) this.askKey();
+      else if (action === 'take') { this.problem = this.last = null; this.steady = { still: 0, since: 0 }; }
       else if (action === 'resend') this.send();
       else if (action === 'stop') { this.waiting?.stop.abort(); this.waiting = null; this.last = null; }
       else if (action === 'finish') this.session.end();
@@ -183,6 +225,11 @@ export class PhotoScan {
         const problem = this.mark();
         if (problem) this.toast(problem); else { this.replan(); this.save(this.result()); }
       }
+      else if (action === 'trace') this.tracing = { type: null, first: null };
+      else if (action === 'newKey') { this.problem = null; this.askKey(); }
+      else if (action === 'untrace') this.tracing = null;
+      else if (action.startsWith('trace:')) this.tracing.type = action.slice(6);
+      else if (action === 'point') { const problem = this.point(); if (problem) this.toast(problem); }
       else if (action === 'back') this.back();
       else {
         this.survey.decide(action === 'join' ? { join: p.join } : action === 'skipWall' ? { skipWall: p.corner } : action === 'skipHeight' ? { skipHeight: true } : { skipDoor: p.door });
@@ -195,6 +242,7 @@ export class PhotoScan {
   /** Undoes the last picture or choice. */
   back() {
     this.steady = null;
+    if (this.tracing) { if (this.tracing.first) this.tracing.first = null; else this.tracing = null; return; }
     if (this.waiting || this.problem) { this.waiting?.stop.abort(); this.waiting = this.problem = this.last = null; return; }
     if (this.plan?.mark && !this.survey.plan(this.camera, this.lens).mark) { this.replan(); return; } // Only leaves marking by hand.
     if (!this.survey?.log.length) return;
@@ -203,6 +251,11 @@ export class PhotoScan {
 
   result() {
     const ms = [...this.claude.ms].sort((a, b) => a - b);
+    if (this.trace) {
+      const r = this.trace.result(), a = this.survey.active;
+      return { ...r, name: a.name || null, wallColor: a.wallColor, floorColor: a.floorColor, openings: this.survey.details(r), photos: this.survey.photos.length,
+        claude: { model: this.claude.model, sent: this.sent, typicalMs: ms[ms.length >> 1] ?? null, dollars: +this.claude.cost.toFixed(3) }, log: this.survey.record() };
+    }
     return this.survey.toResult({ version: this.version, mode: 'photo', date: new Date().toISOString(), finished: this.plan.kind === 'done',
       ai: { model: this.claude.model, sent: this.sent, typicalMs: ms[ms.length >> 1] ?? null, marked: this.survey.log.filter(e => e.mark || e.markHeight).length, dollars: +this.claude.cost.toFixed(3), phoneModel: this.eye.status, flipped: this.eye.flip }, log: this.survey.record() });
   }
@@ -210,10 +263,12 @@ export class PhotoScan {
   publish() {
     if (!this.ray) return;
     const s = this.survey, now = this.now = photoPrompt({ survey: s, plan: this.plan, camera: this.camera, dir: this.ray.dir, shots: s?.photos.length || 0, steadying: !!this.steady,
-      busy: this.waiting ? Math.floor((performance.now() - this.waiting.since) / 1000) : null, problem: this.problem, aimed: this.plan?.mark === 'height' || !!(s && C.hitHorizontal(this.ray, s.floorY, 12)), slowFloor: performance.now() - this.started > 10000 });
-    this.show(now, !!(s?.log.length || this.waiting || this.problem));
-    const p = !this.waiting && this.plan?.stand ? this.plan : null;
-    this.map({ ...houseModel(s), heading: Math.atan2(this.ray.dir.x, -this.ray.dir.z), you: [this.camera.x, this.camera.z], light: p && { at: [p.stand.x, p.stand.z], aim: [p.aim.x, p.aim.z] } });
+      busy: this.waiting ? Math.floor((performance.now() - this.waiting.since) / 1000) : null, problem: this.problem, tracing: this.tracing, details: !!this.trace, found: summary(s),
+      aimed: this.tracing ? !this.tracing.type || this.tracing.type !== 'stairs' || !!C.hitHorizontal(this.ray, s.floorY, 9) : this.plan?.mark === 'height' || !!(s && C.hitHorizontal(this.ray, s.floorY, 12)), slowFloor: performance.now() - this.started > 10000 });
+    this.show(now, !!(s?.log.length || this.tracing || this.waiting || this.problem));
+    const p = !this.waiting && !this.tracing && this.plan?.stand ? this.plan : null;
+    const model = houseModel(s, this.trace?.result().scaleFactor), wall = p?.kind === 'wall' && p.wall !== undefined ? `Wall ${p.wall + 1}` : null;
+    this.map({ ...model, active: wall ? model.walls.findIndex(w => w.name === wall) : -1, heading: Math.atan2(this.ray.dir.x, -this.ray.dir.z), you: [this.camera.x, this.camera.z], light: p && { at: [p.stand.x, p.stand.z], aim: [p.aim.x, p.aim.z] } });
   }
 
   draw(m, aspect) {
@@ -229,10 +284,7 @@ export class PhotoScan {
           mesh[loose ? 'dashed' : 'line']({ x: c.x, y, z: c.z }, { x: c.x, y: top, z: c.z }, k, loose ? AMBER : color);
           if (mine) ring(mesh, { x: c.x, y, z: c.z }, 0.05, LINE, loose ? AMBER : color);
         }
-        for (const o of r.openings) if (o.mid) {
-          const [lo, hi] = o.type === 'window' ? [y + 0.9, y + 2] : [y, y + 2.03], q = [[o.a, lo], [o.b, lo], [o.b, hi], [o.a, hi]].map(([c, h]) => ({ x: c.x, y: h, z: c.z }));
-          q.forEach((a, i) => mesh.line(a, q[(i + 1) % 4], LINE, BLUE));
-        }
+        for (const o of r.openings) if (o.mid) this.opening(o, y);
       }
       if (p?.mark === 'next' && !this.waiting) {
         // The wall to follow starts at this line, and the dashes run to where the cross meets the floor.
@@ -240,10 +292,31 @@ export class PhotoScan {
         mesh.line({ x: c.x, y, z: c.z }, { x: c.x, y: y + 2.4, z: c.z }, LINE * 3, LIGHT);
         if (at) { mesh.dashed({ x: c.x, y, z: c.z }, at, LINE, BLUE); ring(mesh, at, 0.05, LINE, BLUE); }
       }
-      if (p?.stand && !this.waiting && !this.steady) this.light(p, y);
+      this.wall(m, p, y);
+      const t = this.tracing;
+      if (t?.type) {
+        const at = t.type === 'stairs' ? C.hitHorizontal(this.ray, y, 9) : s.onWall(s.active, this.camera, this.ray.dir);
+        if (at && t.first) this.opening({ type: t.type, a: t.first, b: at, low: t.type === 'window' ? Math.min(t.first.y, at.y) - y : 0, high: Math.max(t.first.y, at.y) - y }, y);
+      }
+      if (p?.stand && !t && !this.waiting && !this.steady) this.light(p, y);
     }
     for (const [w, c] of [[0.0045, [0, 0, 0, 0.6]], [0.002, WHITE]]) { mesh.screenLine(-0.035, 0, 0.035, 0, w, c); mesh.screenLine(0, -0.035, 0, 0.035, w, c); }
     this.painter.paint(mesh);
+  }
+
+  /** The outline of a door, window or flight of stairs. */
+  opening(o, y) {
+    const { mesh } = this, color = OPENING[o.type] || BLUE, at = (c, h) => ({ x: c.x, y: y + h, z: c.z });
+    if (o.type === 'stairs') { for (const h of [0, 0.18, 0.36]) mesh.line(at(o.a, h), at(o.b, h), LINE * 1.5, color); return; }
+    const q = [at(o.a, o.low), at(o.b, o.low), at(o.b, o.high), at(o.a, o.high)];
+    mesh.quad(q, [...color.slice(0, 3), 0.15]);
+    q.forEach((a, i) => mesh.line(a, q[(i + 1) % 4], LINE * 1.5, color));
+  }
+  /** Tints and names the wall that the next picture is for. */
+  wall(m, p, y) {
+    const s = this.survey, r = s.active, a = p?.kind === 'wall' && !this.tracing && !this.waiting ? r.corner(p.corner) : null, b = a && r.corner(a.next), top = y + (Number.isNaN(r.height) ? C.DEFAULT_HEIGHT : r.height);
+    if (a) this.mesh.quad([{ ...a, y }, { ...b, y }, { ...b, y: top }, { ...a, y: top }], TINT);
+    nameWall(this.wallTag, m, a && (p.wall === undefined ? 'This wall' : `Wall ${p.wall + 1}`), k => ({ x: a.x + k * (b.x - a.x), y: y + 1.35, z: a.z + k * (b.z - a.z) }));
   }
 
   /** A pool of light on the floor where to stand, and a beam from eye height to the place to point at. */
@@ -267,6 +340,12 @@ export class PhotoScan {
   }
 }
 
+/** What has been found, such as "2 windows, 1 door". */
+function summary(s) {
+  const n = {};
+  for (const o of s?.active.openings || []) if (o.mid) n[o.type] = (n[o.type] || 0) + 1;
+  return Object.entries(n).map(([t, k]) => `${k} ${t}${k > 1 && t !== 'stairs' ? 's' : ''}`).join(', ') || 'nothing yet';
+}
 const count = s => s.rooms.reduce((n, r) => n + r.corners.length, 0);
 function turnOver({ pixels, width, height }) {
   const row = width * 4, keep = pixels.slice();
@@ -282,15 +361,15 @@ async function jpeg({ pixels, width, height }) {
 }
 
 /** What drawModel needs to show every room. Works on a live survey. */
-export function houseModel(s) {
-  const corners = [], walls = [], fills = [];
+export function houseModel(s, scale = 1) {
+  const corners = [], walls = [], fills = [], openings = (s?.rooms || []).flatMap(r => r.openings.filter(o => o.mid).map(o => ({ type: o.type, from: [o.a.x, o.a.z], to: [o.b.x, o.b.z], bottom: o.low, top: o.high })));
   let height = C.DEFAULT_HEIGHT;
   for (const r of s?.rooms || []) {
     const first = corners.length, mine = r === s.active, outline = r.outline();
     if (mine && !Number.isNaN(r.height)) height = r.height;
     corners.push(...r.corners.map(c => [c.x, c.z]));
-    for (const [a, b] of r.walls()) walls.push({ ends: [first + r.corners.indexOf(a), first + r.corners.indexOf(b)], state: outline ? 2 : 1, label: mine && outline ? C.feet(flat(a, b)) : '' });
+    for (const [a, b] of r.walls()) walls.push({ ends: [first + r.corners.indexOf(a), first + r.corners.indexOf(b)], state: outline ? 2 : 1, label: mine && outline ? C.feet(flat(a, b) * scale) : '', name: a.wall === undefined ? undefined : `Wall ${a.wall + 1}` });
     if (outline) fills.push({ corners: outline.map(c => [c.x, c.z]), color: r.floorColor || '#56616c' });
   }
-  return { corners, walls, fills, height };
+  return { corners, walls, fills, height, openings };
 }

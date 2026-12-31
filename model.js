@@ -1,15 +1,17 @@
+const OPENING = { door: '#ffa24d', window: '#8fd3ff', 'wide opening': '#d9c2ff', stairs: '#ff8ad0' };
+
 /**
- * Draws one or more rooms as a small 3D outline. A wall joins a corner to the next one unless it has ends. active is the wall to light up, and tilt goes from 0 (side view) to 1 (from above). fills are
- * floors to color, and light is where to stand next and what to point at. heading turns it so that up is the way the user faces, and you marks where they stand.
+ * Draws one or more rooms as a small 3D outline. A wall joins a corner to the next one unless it has ends. active is the wall to light up, and tilt goes from 0 (side view) to 1 (from above). openings are
+ * doors, windows and stairs as { type, from, to, bottom, top }. fills are floors to color, and light is where to stand next and what to point at. heading turns it so that up is the way the user faces, and you marks where they stand.
  */
-export function drawModel(canvas, { corners, walls, height, heading = 0, you = null, fills = [], light = null, active = -1, tilt = 0.6 }) {
+export function drawModel(canvas, { corners, walls, height, heading = 0, you = null, fills = [], light = null, active = -1, tilt = 0.6, openings = [] }) {
   const ratio = devicePixelRatio || 1, W = canvas.clientWidth, H = canvas.clientHeight, g = canvas.getContext('2d');
   if (canvas.width !== Math.round(W * ratio)) { canvas.width = Math.round(W * ratio); canvas.height = Math.round(H * ratio); }
   g.setTransform(ratio, 0, 0, ratio, 0, 0);
   g.clearRect(0, 0, W, H);
   if (!corners.length && !light) return;
   const cos = Math.cos(-heading), sin = Math.sin(-heading);
-  const flat = ([x, z]) => [x * cos - z * sin, (x * sin + z * cos) * tilt], low = corners.map(flat), me = you && flat(you), high = low.map(([x, y]) => [x, y - height * 0.625 * Math.sqrt(1 - tilt * tilt)]);
+  const flat = ([x, z]) => [x * cos - z * sin, (x * sin + z * cos) * tilt], low = corners.map(flat), me = you && flat(you), rise = 0.625 * Math.sqrt(1 - tilt * tilt), high = low.map(([x, y]) => [x, y - height * rise]);
   const glow = light && [flat(light.at), flat(light.aim)], shown = [...low, ...(me ? [me] : []), ...(glow ? [glow[0]] : [])], xs = shown.map(p => p[0]), ys = [...shown, ...high].map(p => p[1]);
   const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
   const k = Math.min((W - 60) / Math.max(0.5, x1 - x0), (H - 40) / Math.max(0.5, y1 - y0));
@@ -39,6 +41,14 @@ export function drawModel(canvas, { corners, walls, height, heading = 0, you = n
     }
     line(low[i], low[j], n === active ? 5 : 2.5); line(high[i], high[j], 1); line(low[i], high[i], 1); line(low[j], high[j], 1);
   });
+  for (const o of openings) {
+    const a = flat(o.from), b = flat(o.to), up = ([x, y], h) => [x, y - h * rise], color = OPENING[o.type] || '#fff';
+    g.strokeStyle = g.fillStyle = color;
+    if (o.type === 'stairs') { for (const h of [0, 0.18, 0.36, 0.54]) line(up(a, h), up(b, h), 2); continue; }
+    g.globalAlpha = 0.35;
+    g.beginPath(); [up(a, o.bottom), up(b, o.bottom), up(b, o.top), up(a, o.top)].forEach((p, i, q) => { g[i ? 'lineTo' : 'moveTo'](...at(p)); }); g.closePath(); g.fill();
+    g.globalAlpha = 1; g.lineWidth = 2; g.stroke();
+  }
   g.fillStyle = '#fff';
   low.forEach(p => { g.beginPath(); g.arc(...at(p), 3, 0, 7); g.fill(); });
   if (me) {
@@ -49,6 +59,11 @@ export function drawModel(canvas, { corners, walls, height, heading = 0, you = n
     g.fillStyle = '#fff';
   }
   g.lineWidth = 5; g.strokeStyle = '#11161c';
+  if (W > 300) for (const o of openings) {
+    const a = flat(o.from), b = flat(o.to), [x, y] = at([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2 - (o.type === 'stairs' ? 0.7 : (o.bottom + o.top) / 2) * rise]);
+    g.fillStyle = OPENING[o.type] || '#fff'; g.strokeText(o.type, x, y); g.fillText(o.type, x, y);
+  }
+  g.fillStyle = '#fff';
   walls.forEach((w, n) => {
     const [i, j] = ends(w, n), a = at(low[i]), b = at(low[j]), x = (a[0] + b[0]) / 2, y = (a[1] + b[1]) / 2 - 4;
     g.strokeText(w.label, x, y); g.fillText(w.label, x, y);

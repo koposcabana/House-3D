@@ -1,11 +1,11 @@
 // Walks the simulated room through the real page. Run: node test/e2e.mjs [folder for screenshots]
 import assert from 'node:assert/strict';
-import { serve, launch, open as openPage, settle, aim } from './page.mjs';
-const shots = process.argv[2], { url, server } = await serve({ 'ai/ort.wasm.min.mjs': 'test/fake-ort.js' }), browser = await launch(), open = options => openPage(browser, url, options);
+import { serve, launch, open as openPage, settle, aim, claude } from './page.mjs';
+const shots = process.argv[2], { url, server } = await serve({ 'ai/ort.wasm.min.mjs': 'test/fake-ort.js' }), browser = await launch(), open = (options, more) => openPage(browser, url, options, more);
 const step = page => page.textContent('#step');
 const shot = (page, n) => shots && page.screenshot({ path: `${shots}/${n}.png` });
 
-const page = await open({}), { S, W, D, FLOOR, CEIL } = await page.evaluate(() => fake);
+const page = await open({ camera: 'upright' }, { before: p => p.check('[name=mode][value=manual]') }), { S, W, D, FLOOR, CEIL } = await page.evaluate(() => fake);
 const floor = [[0, 0], [W, 0], [W, D], [0, D]], main = () => page.textContent('#main'), alt = text => page.click(`#alts button:has-text("${text}")`);
 const at = ([x, z], y = FLOOR) => ({ x, y, z });
 const tap = async () => { await page.click('#main'); await settle(page); };
@@ -81,13 +81,46 @@ await page.fill('#real', '4 m'); await page.click('#save'); await settle(page);
 assert.match(await step(page), /^One more/);
 await alt('Measure something else'); await aim(page, at(floor[1])); await tap(); await aim(page, at(floor[2])); await page.click('#main'); await settle(page);
 await page.fill('#real', '3 m'); await page.click('#save'); await settle(page);
-assert.equal(await main(), 'See my room');
+assert.equal(await main(), 'Add doors and windows');
 await page.evaluate(() => { fake.lost = true; });
 await settle(page);
 assert.match(await step(page), /lost its place/);
 assert.ok(await page.isHidden('#main'));
 await page.evaluate(() => { fake.lost = false; });
 await settle(page);
+// Doors, windows and stairs, on the same room. The first picture asks for the key.
+const traced = await page.evaluate(() => JSON.parse(localStorage.getItem('room-scan-last'))), press = async a => { await page.click(`#controls button[data-action="${a}"]`); await settle(page); };
+await claude(page, { height: CEIL - FLOOR, rooms: [{ name: 'office', poly: floor }], openings: [{ type: 'door', rooms: [0], at: [[[W, 1], [W, 1.8]]] }, { type: 'window', rooms: [0], at: [[[1, 0], [2, 0]]] }] }, FLOOR);
+await page.click('#main'); await settle(page);
+assert.match(await page.textContent('#title'), /^Doors and windows: picture 1/); assert.ok(await page.isHidden('#mode'));
+const plan = () => page.evaluate(() => { const { plan: p, survey: s } = scanNow; return { kind: p.kind, wall: p.wall, stand: p.stand, aim: p.aim, photos: s.photos.length }; });
+let p = await plan();
+await aim(page, p.aim, { x: p.stand.x, y: 0, z: p.stand.z });
+assert.equal(await page.textContent('#wallTag:not([hidden])'), `Wall ${p.wall + 1}`);
+await press('take'); assert.ok(await page.isVisible('#keyDialog')); await shot(page, '6-key');
+await page.fill('#keyLater', 'x'); await page.click('#keyDialog button:has-text("Save")'); assert.match(await page.textContent('#keyProblem'), /does not look/);
+await page.fill('#keyLater', `sk-ant-${'x'.repeat(30)}`); await page.click('#keyDialog button:has-text("Save")'); assert.ok(await page.isHidden('#keyDialog'));
+for (let i = 1; (p = await plan()).kind !== 'done'; i++) {
+  assert.ok(i < 16, `never finished: ${await step(page)}`);
+  await aim(page, p.aim, { x: p.stand.x, y: 0, z: p.stand.z });
+  if (i === 2) await shot(page, '6-doors');
+  await page.click('#controls button[data-action=take]');
+  await page.waitForFunction(n => scanNow.survey.photos.length === n && !scanNow.waiting, i, { timeout: 8000 }).catch(async e => { throw new Error(`${i} ${await step(page)} ${page.errors} ${await page.evaluate(() => JSON.stringify([scanNow.problem, scanNow.waiting, scanNow.steady, scanNow.eye.status, scanNow.survey.photos.length]))} ${e.message}`); }); await settle(page);
+}
+console.log('pictures after the trace:', (await plan()).photos);
+assert.match(await step(page), /1 door/); assert.match(await step(page), /1 window/);
+// Marking by hand: a wide opening on wall 3, undone once, and stairs.
+const V = (x, y, z) => ({ x, y, z }), eye = V(W / 2, 0, D / 2);
+await press('trace'); await shot(page, '6-kinds'); await press('trace:wide opening');
+await aim(page, V(3, FLOOR + 0.02, D), eye); await press('point');
+await aim(page, V(W, 0.3, 1.5)); await press('point'); assert.match(await page.textContent('#toast'), /same wall/);
+await aim(page, V(1, FLOOR + 2.1, D)); await shot(page, '6-mark'); await press('point');
+assert.match(await step(page), /1 wide opening/);
+await page.click('#back'); await settle(page); assert.doesNotMatch(await step(page), /wide opening/);
+await press('trace'); await press('trace:stairs');
+await aim(page, V(0.3, FLOOR, 1)); await press('point'); await aim(page, V(0.3, FLOOR, 2)); await press('point');
+assert.match(await step(page), /stairs/);
+await page.click('#live'); await settle(page); await shot(page, '6-map'); await page.click('#closeMap');
 await page.click('#main');
 await page.waitForSelector('#result:not([hidden])');
 await shot(page, '5-result');
@@ -96,6 +129,11 @@ console.log(JSON.stringify(r));
 const near = (a, b, e) => assert.ok(Math.abs(a - b) < e, `${a} should be ${b}`);
 [4, 3, 4, 3].forEach((l, i) => near(r.walls[i].length, l, 0.02));
 near(r.height, 2.5, 0.02); near(r.floorArea, 12, 0.1); near(r.scaleFactor, 1 / S, 0.005); near(r.checkErrorPercent, 0, 0.5);
+assert.deepEqual([r.corners, r.walls.map(w => w.length)], [traced.corners, traced.walls.map(w => w.length)], 'photos never change the traced shape');
+assert.deepEqual(r.openings.map(o => [o.type, o.wall]), [['door', 2], ['window', 1], ['stairs', 4]].sort((a, b) => r.openings.findIndex(o => o.type === a[0]) - r.openings.findIndex(o => o.type === b[0])));
+const found = t => r.openings.find(o => o.type === t);
+near(found('door').width, 0.8 / S, 0.12); near(found('window').width, 1 / S, 0.12); near(found('stairs').width, 1 / S, 0.05);
+assert.match(await page.textContent('#found'), /Door on wall 2/); assert.ok(!JSON.stringify(r).includes('sk-ant'));
 assert.ok(r.walls.every(w => w.confirmed));
 assert.ok(r.walls[0].blocked > 0, 'sofa counted as blocking');
 assert.equal(r.walls[1].measured, 0, 'blank wall never reports measured depth');

@@ -1,26 +1,27 @@
-import * as C from './core.js?v=12';
-import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=12';
-import { drawModel } from './model.js?v=12';
-import { Painter, ring } from './draw.js?v=12';
-import { PhotoScan } from './photo.js?v=12';
-import { Claude, MODELS, saved } from './ask.js?v=12';
-import { Eye } from './eye.js?v=12';
-import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=12';
-import { Gesture } from './gesture.js?v=12';
+import * as C from './core.js?v=13';
+import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=13';
+import { drawModel } from './model.js?v=13';
+import { Painter, ring, nameWall } from './draw.js?v=13';
+import { PhotoScan } from './photo.js?v=13';
+import { Survey } from './survey.js?v=13';
+import { Claude, MODELS, saved } from './ask.js?v=13';
+import { Eye } from './eye.js?v=13';
+import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=13';
+import { Gesture } from './gesture.js?v=13';
 
 const $ = id => document.getElementById(id);
 const GREEN = [0.25, 0.9, 0.45, 1], AMBER = [1, 0.75, 0.2, 1], WHITE = [1, 1, 1, 0.95], FAINT = [1, 1, 1, 0.45], BLUE = [0.35, 0.7, 1, 1];
 const RED_FILL = [1, 0.3, 0.25, 0.22], AMBER_FILL = [1, 0.75, 0.2, 0.18], SHADOW = [0, 0, 0, 0.6], BLUE_FILL = [0.35, 0.7, 1, 0.16];
-const MODES = { auto: 'Automatic', assist: 'Assisted', manual: 'Manual', photo: 'Photos' };
+const MODES = { auto: 'Automatic', assist: 'Assisted', manual: 'Manual' };
 // How close the cross must be to a found corner, in degrees. Assisted is looser because a tap confirms it.
 const REACH = { auto: 7, assist: 12, manual: 0 };
 // Corners this close to the cross are offered as choices when there are several.
 const PICK = { auto: 10, assist: 14, manual: 0 };
 const HOLD = 1500; // Milliseconds the cross must rest on a found corner before it is marked.
-const VERSION = 'web-0.6';
+const VERSION = 'web-0.7';
 const LINE = 0.0035, SAVED = 'room-scan-last';
 
-let supported = null, scan = null, result = null, toastTimer, mode = 'auto';
+let supported = null, scan = null, result = null, toastTimer, kind = 'trace', mode = 'auto';
 
 const eye = new Eye((status, progress) => {
   $('ai').textContent = status === 'ready' ? 'Corner detection is ready.' : status === 'failed' ? 'Corner detection could not load. You can still scan by aiming and tapping.'
@@ -68,6 +69,7 @@ class Scan {
   }
 
   frame(time, f) {
+    if (this.over) return; // Photo mode has taken over to add doors and windows.
     this.session.requestAnimationFrame((t, g) => this.frame(t, g));
     this.frames++;
     const gl = this.gl, pose = f.getViewerPose(this.space);
@@ -105,6 +107,7 @@ class Scan {
       this.updateTarget();
       run(this, f);
     }
+    if (this.over) return;
     this.ray = ray; this.camera = camera;
     this.lookForCorner(time, view, port.width / port.height);
     this.choice.update(time, this.moving || !this.wanted() ? [] : this.spotted(this.wanted()), p => C.angleTo(this.ray, p), PICK[mode]);
@@ -391,6 +394,7 @@ class Scan {
     if (!t) return 'Point at the corner first.';
     const error = r.addCorner(t.x, t.z);
     if (error) return error;
+    (this.eyes ||= []).push({ ...this.camera });
     if (!this.floorAnchor) this.floorAnchor = this.pin(f, t.x, r.floorY, t.z);
     this.anchors.push(this.pin(f, t.x, r.floorY, t.z));
     return null;
@@ -451,6 +455,7 @@ class Scan {
   }
 
   finish() { this.session.end(); }
+  details() { addDetails(this); }
 
   /** Undoes the most recent step. */
   back(f) {
@@ -527,7 +532,7 @@ class Scan {
     }
     if (this.moving?.pivot != null) { const [x, z] = r.corners[this.moving.pivot]; this.ring({ x, y, z }, 0.12, AMBER); if (r.heightKnown) this.ring({ x, y: y + r.height, z }, 0.12, AMBER); }
     this.tag(m, [...choices, ...faded]);
-    this.nameWall(m, r.walls[active] ? active : -1);
+    nameWall($('wallTag'), m, r.walls[active] && `Wall ${active + 1}`, a => r.wallPoint(active, a, 0.55));
     const t = this.target, pointing = (!r.closed && (r.heightKnown || !r.corners.length)) || this.measuring || this.fixing.length;
     if (t && pointing) {
       // Green means a corner was found. On one that is already marked the ring is white, like the mark itself.
@@ -560,19 +565,6 @@ class Scan {
       el.hidden = !placed[i];
       if (placed[i]) { el.className = placed[i].look; el.textContent = placed[i].number; el.style.transform = `translate(${placed[i].x}px, ${placed[i].y}px)`; }
     });
-  }
-
-  /** Writes the wall's number on the part of it nearest the middle of the view. */
-  nameWall(m, i) {
-    const el = $('wallTag'), spots = i < 0 ? [] : [0.5, 0.35, 0.65, 0.2, 0.8, 0.08, 0.92].map(a => {
-      const p = this.room.wallPoint(i, a, 0.55), q = C.transform(m, p), w = m[3] * p.x + m[7] * p.y + m[11] * p.z + m[15];
-      return { x: (q.x / w + 1) / 2, y: (1 - q.y / w) / 2, w };
-    }).filter(p => p.w > 0.05 && p.x > 0.12 && p.x < 0.88);
-    el.hidden = !spots.length;
-    if (!spots.length) return;
-    const p = spots.sort((a, b) => Math.abs(a.x - 0.5) - Math.abs(b.x - 0.5))[0];
-    el.textContent = `Wall ${i + 1}`;
-    el.style.transform = `translate(${p.x * innerWidth}px, ${Math.min(0.5, Math.max(0.27, p.y)) * innerHeight}px) translate(-50%, -50%)`;
   }
 
   ring(c, radius, color) { ring(this.mesh, c, radius, LINE, color); }
@@ -661,6 +653,7 @@ function showResult(r) {
   show('result');
   $('shared').textContent = '';
   $('share').disabled = !navigator.share;
+  $('found').replaceChildren();
   $('resultTitle').textContent = r.rooms ? 'Your house' : 'Your room';
   $('columns').replaceChildren(...(r.rooms ? ['Room', 'Floor', 'Ceiling', 'Colors'] : ['Wall', 'Length', 'Confirmed', 'Covered']).map(t => { const th = document.createElement('th'); th.textContent = t; return th; }));
   const cell = (tr, text) => { const td = tr.insertCell(); td.textContent = text; return td; };
@@ -677,7 +670,14 @@ function showResult(r) {
     r.scaleSet ? 'Scale set from your measurement.' : 'Scale not set, so sizes are the phone’s own estimate.',
     r.checkErrorPercent === null ? '' : `Second measurement: ${Math.abs(r.checkErrorPercent).toFixed(1)}% too ${r.checkErrorPercent >= 0 ? 'long' : 'short'}.`,
   ].filter(Boolean).join(' ');
-  drawModel($('final'), { corners: r.corners, height: r.height ?? C.DEFAULT_HEIGHT,
+  $('found').replaceChildren(...(r.openings || []).map(o => {
+    const li = document.createElement('li'), name = o.type[0].toUpperCase() + o.type.slice(1);
+    li.textContent = `${name}${o.wall ? ` on wall ${o.wall}` : ''}: ${C.feet(o.width)} wide${o.type === 'stairs' ? '' : `, ${C.feet(o.top - o.bottom)} tall`}`;
+    return li;
+  }));
+  for (const [what, color] of [['Walls', r.wallColor], ['Floor', r.floorColor]]) if (color) $('found').append(Object.assign(document.createElement('li'), { textContent: `${what}: ` }));
+  [...$('found').children].filter(li => /: $/.test(li.textContent)).forEach(li => { const i = document.createElement('i'); i.className = 'swatch'; i.style.background = li.textContent.startsWith('Walls') ? r.wallColor : r.floorColor; li.append(i); });
+  drawModel($('final'), { corners: r.corners, height: r.height ?? C.DEFAULT_HEIGHT, openings: r.openings || [], fills: r.closed && r.floorColor ? [{ corners: r.corners, color: r.floorColor }] : [],
     walls: r.walls.map(w => ({ state: w.confirmed ? 2 : 1, label: C.feet(w.length) })) });
 }
 
@@ -699,8 +699,25 @@ function showHouse(r, cell) {
     fills.push({ corners: k.corners, color: k.floorColor || '#56616c' });
     k.corners.forEach((c, i) => { const d = k.corners[(i + 1) % n]; walls.push({ ends: [first + i, first + (i + 1) % n], state: 1, label: r.rooms.length < 4 ? C.feet(Math.hypot(c[0] - d[0], c[1] - d[1])) : '' }); });
   }
-  drawModel($('final'), { corners, walls, fills, height: r.rooms[0]?.height ?? C.DEFAULT_HEIGHT });
+  drawModel($('final'), { corners, walls, fills, openings: r.rooms.flatMap(k => k.openings), height: r.rooms[0]?.height ?? C.DEFAULT_HEIGHT });
 }
+
+/** Takes down everything that is placed over the camera view, and closes the full-screen wireframe. */
+function clearMarks() { $('picks').hidden = true; $('tags').replaceChildren(); $('wallTag').hidden = true; closeMap(); }
+const photoTools = () => ({ eye, claude: new Claude(saved.key, saved.model), toast, save, version: VERSION, map: showMap, wallTag: $('wallTag'), askKey,
+  show: (p, canUndo = false) => { showPrompt(p); $('back').textContent = 'Back'; $('back').disabled = !canUndo; } });
+
+/** Carries a finished trace over to Photo mode in the same AR session, so both share one set of positions. */
+function addDetails(from) {
+  const r = from.room, survey = Survey.fromTrace({ floorY: r.floorY, height: r.height, corners: r.corners.map(c => [...c]), eyes: [{ ...from.camera }, ...(from.eyes || [])] });
+  from.over = true;
+  $('mode').hidden = true;
+  clearMarks();
+  scan = new PhotoScan(from.session, from.gl, { ...photoTools(), survey, trace: from });
+  scan.resume(from);
+}
+function askKey() { $('keyDialog').hidden = false; $('controls').hidden = true; $('keyLater').value = ''; $('keyProblem').textContent = ''; $('keyLater').focus(); }
+function closeKey() { $('keyLater').blur(); $('keyDialog').hidden = true; $('controls').hidden = false; }
 
 async function start() {
   $('start').disabled = true;
@@ -716,12 +733,10 @@ async function start() {
     if (!gl) throw new Error('This browser has no WebGL 2.');
     await gl.makeXRCompatible();
     show('overlay');
-    closeDialog();
-    const photo = mode === 'photo';
-    $('mode').hidden = photo;
-    $('picks').hidden = true; $('tags').replaceChildren(); $('wallTag').hidden = true; closeMap();
-    scan = photo ? new PhotoScan(session, gl, { eye, claude: new Claude(saved.key, saved.model), toast, save, version: VERSION, map: showMap,
-      show: (p, canUndo = false) => { showPrompt(p); $('back').textContent = 'Back'; $('back').disabled = !canUndo; } }) : new Scan(session, gl);
+    closeDialog(); closeKey();
+    $('mode').hidden = kind === 'photo';
+    clearMarks();
+    scan = kind === 'photo' ? new PhotoScan(session, gl, photoTools()) : new Scan(session, gl);
     session.addEventListener('end', () => {
       const s = scan;
       scan = null;
@@ -788,8 +803,6 @@ function setMode(m) {
   $('mode').textContent = MODES[mode];
   $('mode').setAttribute('aria-label', `Marking mode: ${MODES[mode]}. Tap to change.`);
   scan?.setMode?.();
-  $('claude').hidden = mode !== 'photo';
-  ready();
 }
 $('modes').onchange = e => setMode(e.target.value);
 $('mode').onclick = () => {
@@ -797,6 +810,17 @@ $('mode').onclick = () => {
   setMode(all[(all.indexOf(mode) + 1) % all.length]);
   toast({ auto: 'Automatic: hold still on a corner and it is marked.', assist: 'Assisted: point near a corner, then tap when it locks on.', manual: 'Manual: put the cross exactly on the corner, then tap.' }[mode]);
 };
+/** Trace marks corners by aiming. Photos sends pictures to Claude. */
+function setKind(k) {
+  kind = k === 'photo' ? k : 'trace';
+  try { localStorage.setItem('room-scan-kind', kind); } catch { /* Private browsing: the choice lasts until the page closes. */ }
+  document.querySelector(`[name=kind][value=${kind}]`).checked = true;
+  $('modes').hidden = kind === 'photo';
+  $('claudeWhy').textContent = kind === 'photo' ? '' : 'Optional. After a trace, photos can add the doors, windows and stairs.';
+  $('claudeBox').open = kind === 'photo' && !saved.key;
+  ready();
+}
+$('kinds').onchange = e => setKind(e.target.value);
 try { setMode(localStorage.getItem('room-scan-mode')); } catch { setMode('auto'); }
 $('finish').onclick = () => scan?.session.end();
 $('cancel').onclick = closeDialog;
@@ -813,10 +837,20 @@ $('start').onclick = start;
 $('model').replaceChildren(...Object.entries(MODELS).map(([id, m]) => new Option(m.name, id)));
 $('model').value = saved.model;
 $('model').onchange = () => { saved.model = $('model').value; };
+const BAD_KEY = 'That does not look like an Anthropic key. It starts with sk-ant-.', keyLooksRight = key => /^sk-ant-\S{20,}$/.test(key);
+$('keyDialog').onsubmit = e => {
+  e.preventDefault();
+  const key = $('keyLater').value.trim();
+  if (!keyLooksRight(key)) { $('keyProblem').textContent = BAD_KEY; return; }
+  saved.key = key;
+  scan?.claude?.use(key);
+  closeKey(); ready();
+};
+$('keyCancel').onclick = closeKey;
 $('keyForm').onsubmit = e => {
   e.preventDefault();
   const key = $('key').value.trim();
-  if (!/^sk-ant-\S{20,}$/.test(key)) { $('keyState').textContent = 'That does not look like an Anthropic key. It starts with sk-ant-.'; return; }
+  if (!keyLooksRight(key)) { $('keyState').textContent = BAD_KEY; return; }
   saved.key = key;
   $('key').value = '';
   ready();
@@ -824,7 +858,7 @@ $('keyForm').onsubmit = e => {
 };
 $('forget').onclick = () => { saved.key = ''; ready(); };
 function ready() {
-  const key = saved.key, photo = mode === 'photo';
+  const key = saved.key, photo = kind === 'photo';
   $('keyForm').hidden = !!key; $('forget').hidden = !key;
   $('keyState').textContent = key ? `Key saved on this phone, ending in ${key.slice(-4)}.` : '';
   $('start').disabled = !supported || photo && !key;
@@ -852,5 +886,5 @@ async function checkVersion() {
 checkVersion().catch(() => { /* Offline: carry on with this copy. */ });
 const ok = await navigator.xr?.isSessionSupported('immersive-ar').catch(() => false);
 supported = !!ok;
-ready();
+try { setKind(localStorage.getItem('room-scan-kind')); } catch { setKind('trace'); }
 if (!ok) $('support').textContent = 'Open this page in Chrome on an Android phone that supports AR.';

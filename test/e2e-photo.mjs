@@ -1,9 +1,7 @@
 // Maps a simulated two-room house in Photo mode by following the light. Claude's side is a stand-in that answers over
 // the real connection code with what each picture would show.
 import assert from 'node:assert/strict';
-import { serve, launch, open, settle, aim } from './page.mjs';
-import { describe } from './house.js';
-import { look } from './math.js';
+import { serve, launch, open, settle, aim, claude } from './page.mjs';
 const { url, server } = await serve({ 'ai/ort.wasm.min.mjs': 'test/fake-ort.js' }), browser = await launch(), KEY = `sk-ant-${'x'.repeat(30)}`;
 const W = 3.84, D = 2.88, FLOOR = -1.344, HOUSE = { height: 2.4, rooms: [{ name: 'living room', poly: [[0, 0], [W, 0], [W, D], [0, D]] }, { name: 'office', poly: [[3.94, 0], [6.6, 0], [6.6, D], [3.94, D]] }],
   openings: [{ type: 'door', rooms: [0, 1], at: [[[W, 1.2], [W, 2]], [[3.94, 2], [3.94, 1.2]]] }, { type: 'window', rooms: [0], at: [[[1, 0], [2, 0]]] }] };
@@ -12,26 +10,11 @@ const text = (page, id) => page.textContent(id);
 
 async function run(camera, trouble) {
   const calls = [], failures = trouble ? [{ status: 401, body: { type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } } }, 'cut', 'refusal'] : [];
-  let over = camera === 'upside down';
   const page = await open(browser, url, { camera }, { first: 'picture of any corner', before: async page => {
-    await page.route('https://api.anthropic.com/**', async r => {
-      const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
-      if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers });
-      const q = r.request().postDataJSON(), h = r.request().headers();
-      const [image, words] = q.messages[0].content, [, w, high] = words.text.match(/(\d+) by (\d+) pixels/).map(Number), jpg = Buffer.from(image.source.data, 'base64');
-      calls.push({ q, h, jpg });
-      const fail = failures.shift(), send = m => r.fulfill({ status: 200, headers, json: { id: 'msg_1', type: 'message', role: 'assistant', model: q.model, usage: { input_tokens: 3000, output_tokens: 700 }, ...m } });
-      if (fail?.status) return r.fulfill({ status: fail.status, headers, json: fail.body });
-      if (fail) return send({ stop_reason: fail === 'cut' ? 'max_tokens' : 'refusal', content: [] });
-      const { eye, at } = await page.evaluate(() => ({ eye: fake.eye, at: fake.at })), { pose, view, projection } = look(eye, at, true);
-      const s = describe({ camera: eye, matrix: pose, view, projection }, HOUSE, FLOOR), px = p => p && { x: Math.round(p.x * w), y: Math.round(p.y * high) };
-      const body = { upside_down: over, ...s, corners: s.corners.map(c => ({ ...c, floor: px(c.floor), ceiling: px(c.ceiling), wall_left: px(c.wall_left), wall_right: px(c.wall_right) })), openings: s.openings.map(o => ({ ...o, left: px(o.left), right: px(o.right) })) };
-      over = false;
-      await send({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(body) }] });
-    });
+    await claude(page, HOUSE, FLOOR, { calls, failures, over: camera === 'upside down' });
     assert.match(await text(page, '#version'), /^Version \d/); assert.ok(await page.isHidden('#update'));
-    assert.ok(await page.isHidden('#claude'));
-    await page.check('[name=mode][value=photo]');
+    assert.ok(await page.isVisible('#modes'));
+    await page.check('[name=kind][value=photo]'); assert.ok(await page.isHidden('#modes'));
     assert.equal(await text(page, '#start'), 'Add your key below first');
     await page.fill('#key', 'hello'); await page.click('#keyForm button'); assert.match(await text(page, '#keyState'), /does not look like/);
     await page.fill('#key', KEY); await page.click('#keyForm button'); assert.match(await text(page, '#keyState'), /ending in xxxx/);

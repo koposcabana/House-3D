@@ -27,6 +27,7 @@ export const SCHEMA = object({
     type: { type: 'string', enum: ['door', 'wide opening', 'window', 'stairs'] },
     left: maybe(point, 'Left side, or null when cut off or hidden.'),
     right: maybe(point, 'Right side, or null when cut off or hidden.'),
+    top: maybe(point, 'A point on its top edge, straight above the middle. Null for stairs, or when out of view.'),
     leads_to_room: { type: 'boolean' },
   }) },
   wall_color: maybe({ type: 'string' }, 'Hex color such as #e8e0d0.'),
@@ -47,8 +48,8 @@ Corners
 - Report only this room. Leave out corners seen through a doorway.
 
 Openings
-- Report doors, doorways, wide openings to other rooms, windows and stairs. Do not report cabinet doors, mirrors or pictures.
-- For a door or opening, left and right are where its two sides meet the floor. For a window, they are its lower corners.
+- Report doors, doorways, wide openings to other rooms, windows and stairs. Report each one once. Do not report cabinet doors, appliances, mirrors, pictures or screens.
+- For a door or opening, left and right are where its two sides meet the floor. For a window, they are its lower corners. For stairs, they are the two ends of the lowest step you can see, where it meets the floor. Give points only for the opening itself, not its trim.
 - leads_to_room is true for another room, a hallway or a walk-in closet. It is false for windows, stairs, shallow closets and doors that go outside. A closed inside door usually leads to a room.
 
 Colors are the main wall color and the main floor color as they would look in plain daylight, without shadows or tint from lamps.`;
@@ -74,7 +75,7 @@ export function answer(message, width, height) {
   try { a = JSON.parse(message.content.filter(b => b.type === 'text').map(b => b.text).join('')); } catch { throw new AskError('Claude’s answer could not be read. Send the picture again.', 'resend'); }
   const at = p => p && p.x >= 0 && p.x <= width && p.y >= 0 && p.y <= height ? { x: p.x / width, y: p.y / height } : null;
   return { ...a, corners: a.corners.map(c => ({ ...c, floor: at(c.floor), ceiling: at(c.ceiling), wall_left: at(c.wall_left), wall_right: at(c.wall_right) })).filter(c => c.floor || c.ceiling),
-    openings: a.openings.map(o => ({ ...o, left: at(o.left), right: at(o.right) })).filter(o => o.left || o.right) };
+    openings: a.openings.map(o => ({ ...o, left: at(o.left), right: at(o.right), top: at(o.top) })).filter(o => o.left || o.right) };
 }
 
 /** Says in plain words what went wrong and what to do. */
@@ -92,8 +93,10 @@ export function explain(e, sdk) {
 
 export class Claude {
   constructor(key, model) { this.key = key; this.model = model; this.cost = 0; this.ms = []; }
+  /** Switches to another key. */
+  use(key) { this.key = key; this.client = null; }
   /** The library is only downloaded when this mode is used. */
-  load() { return this.loading ||= import('./claude/anthropic.js?v=12').catch(e => { this.loading = null; throw e; }); }
+  load() { return this.loading ||= import('./claude/anthropic.js?v=13').catch(e => { this.loading = null; throw e; }); }
   async describe(picture, signal) {
     const sdk = await this.load().catch(() => { throw new AskError('Claude’s connection code did not load. Check the connection, then send the picture again.', 'resend'); });
     this.client ||= new sdk.default({ apiKey: this.key, dangerouslyAllowBrowser: true, timeout: 90000, maxRetries: 2 });

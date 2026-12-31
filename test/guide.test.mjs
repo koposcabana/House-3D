@@ -28,7 +28,7 @@ test('steps come in order, each with at most one main button', () => {
   r.close(); assert.equal(now().step, 5);
   r.walls.forEach(w => { w.confirmed = true; }); assert.equal(now().main.action, 'typeWall');
   r.setScale(4, 4.1); assert.match(now().text, /One more/);
-  r.recordCheck(3, 3); assert.equal(now().main.action, 'finish');
+  r.recordCheck(3, 3); assert.equal(now().main.action, 'details'); assert.equal(now().alts[0].action, 'finish');
   assert.deepEqual(seen, [...seen].sort());
 });
 
@@ -77,5 +77,5 @@ test('the check uses a wall running the other way', () => assert.deepEqual(walls
 test('skipping the scale ends the scan, not the check', () => {
   const r = room();
   r.walls.forEach(w => { w.confirmed = true; });
-  assert.equal(prompt(state(r, { scaleSkipped: true })).main.action, 'finish');
+  assert.equal(prompt(state(r, { scaleSkipped: true })).main.action, 'details');
 });

@@ -28,7 +28,7 @@ table { width: 100%; border-collapse: collapse; margin-top: 12px; }
 th, td { text-align: left; padding: 8px 4px; border-bottom: 1px solid var(--line); }
 #gl { position: fixed; inset: 0; width: 100%; height: 100%; display: none; }
 #overlay { position: fixed; z-index: 1; inset: 0; pointer-events: none; padding: max(44px, env(safe-area-inset-top)) 12px max(10px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; justify-content: space-between; }
-#overlay button, #overlay input, #dialog { pointer-events: auto; }
+#overlay button, #overlay input, .dialog { pointer-events: auto; }
 #pad { position: absolute; inset: 0; pointer-events: auto; touch-action: none; }
 #tags { position: absolute; inset: 0; }
 #tags span { position: absolute; left: 0; top: 0; width: 26px; height: 26px; margin: -13px; border-radius: 50%; background: #40e673; color: #11161c; font-weight: 700; text-align: center; line-height: 26px; }
@@ -45,7 +45,7 @@ th, td { text-align: left; padding: 8px 4px; border-bottom: 1px solid var(--line
 #alts button { width: 100%; margin-top: 8px; }
 fieldset { border: 0; padding: 0; margin: 20px 0; }
 legend { padding: 0; font-weight: 600; }
-label:has([name=mode]) { display: flex; gap: 12px; align-items: center; margin-top: 8px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; color: var(--soft); line-height: 1.35; }
+label:has([type=radio]) { display: flex; gap: 12px; align-items: center; margin-top: 8px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; color: var(--soft); line-height: 1.35; }
 label:has(:checked) { border-color: var(--blue); }
 label b { display: block; color: var(--ink); }
 input[type=radio] { min-height: 0; width: 20px; height: 20px; flex: none; accent-color: var(--blue); }
@@ -56,44 +56,53 @@ input[type=radio] { min-height: 0; width: 20px; height: 20px; flex: none; accent
 #claude input, #claude select { width: 100%; background: #0c1014; color: var(--ink); border: 1px solid var(--line); padding: 0 12px; }
 #claude button { width: 100%; margin: 8px 0; }
 .swatch { display: inline-block; width: 26px; height: 26px; margin-right: 6px; border-radius: 6px; border: 1px solid var(--line); vertical-align: middle; }
+summary { padding: 14px 0; font-weight: 600; }
 #live { width: 150px; height: 150px; margin: 0 0 8px auto; }
 #live { pointer-events: auto; background: var(--panel) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2'%3E%3Cpath d='M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7'/%3E%3C/svg%3E") no-repeat right 8px top 8px / 20px; }
 #wallTag { position: absolute; left: 0; top: 0; padding: 4px 14px; border-radius: 20px; background: #59b3ff; color: #11161c; font-size: 20px; font-weight: 700; }
 #map { position: absolute; inset: 0; z-index: 2; pointer-events: auto; display: flex; flex-direction: column; gap: 8px; background: var(--bg); padding: max(44px, env(safe-area-inset-top)) 12px max(10px, env(safe-area-inset-bottom)); }
 #mapCanvas { flex: 1; min-height: 0; width: 100%; touch-action: none; }
 #map p { margin: 0; text-align: center; }
-#dialog { position: absolute; left: 12px; right: 12px; top: 18%; background: #1a222b; border-radius: 16px; padding: 18px; }
-#dialog input { width: 100%; background: #0c1014; color: var(--ink); border: 1px solid var(--line); padding: 0 12px; }
-#dialog .row { grid-template-columns: 1fr 1fr; }
-#problem { color: #ffb4a8; min-height: 1.5em; margin: 6px 0 0; font-size: 14px; }
+.dialog label { display: block; margin-bottom: 12px; line-height: 1.4; }
+.dialog { position: absolute; left: 12px; right: 12px; top: 18%; background: #1a222b; border-radius: 16px; padding: 18px; }
+.dialog input { width: 100%; background: #0c1014; color: var(--ink); border: 1px solid var(--line); padding: 0 12px; }
+.dialog .row { grid-template-columns: 1fr 1fr; }
+.problem { color: #ffb4a8; min-height: 1.5em; margin: 6px 0 0; font-size: 14px; }
 </style>
 </head>
 <body>
 <main id="home">
   <h1>Room Scan</h1>
-  <p>Walk around and build an empty 3D outline of your home, live. Only Photos with Claude sends pictures anywhere.</p>
+  <p>Walk around and build an empty 3D outline of your home, live. Only photos you take for Claude leave this phone.</p>
   <p id="version" role="status"></p>
   <button id="update" hidden>Get the new version</button>
   <button class="main" id="start" disabled>Checking this phone</button>
   <p id="support" role="status"></p>
   <p id="ai"></p>
-  <fieldset id="modes">
-    <legend>How to mark corners</legend>
-    <label><input type="radio" name="mode" value="auto"><span><b>Automatic</b>It finds the corner and marks it when you hold still.</span></label>
-    <label><input type="radio" name="mode" value="assist"><span><b>Assisted</b>Point near a corner. It locks on, and you tap to mark it.</span></label>
-    <label><input type="radio" name="mode" value="manual"><span><b>Manual</b>You put the cross exactly on the corner and tap.</span></label>
-    <label><input type="radio" name="mode" value="photo"><span><b>Photos with Claude</b>Take one picture at a time. A light shows where to stand next, room after room.</span></label>
+  <fieldset id="kinds">
+    <legend>How to scan</legend>
+    <label><input type="radio" name="kind" value="trace" checked><span><b>Trace</b>Go around one room and mark its corners. Then add doors, windows and stairs with photos, if you want.</span></label>
+    <label><input type="radio" name="kind" value="photo"><span><b>Photos</b>Take one picture at a time. A light shows where to stand next, room after room.</span></label>
   </fieldset>
-  <section id="claude" hidden>
-    <h2>Claude</h2>
+  <fieldset id="modes">
+    <legend>Marking corners in Trace</legend>
+    <label><input type="radio" name="mode" value="auto" checked><span><b>Automatic</b>It finds the corner and marks it when you hold still.</span></label>
+    <label><input type="radio" name="mode" value="assist"><span><b>Assisted</b>Point near a corner. It locks on, and you tap Next.</span></label>
+    <label><input type="radio" name="mode" value="manual"><span><b>Manual</b>You put the cross exactly on the corner and tap Next.</span></label>
+  </fieldset>
+  <details id="claudeBox">
+    <summary>Claude settings for photos</summary>
+    <section id="claude">
+    <p id="claudeWhy"></p>
     <p>Each picture goes from this phone to Anthropic, which charges your account for it. Your key is kept in this browser and is sent only to Anthropic.</p>
     <form id="keyForm"><label for="key">Anthropic API key</label><input id="key" type="password" autocomplete="off" placeholder="sk-ant-..."><button>Save on this phone</button></form>
     <p id="keyState" role="status"></p>
     <button id="forget" hidden>Forget the key</button>
     <label for="model">Model</label><select id="model"></select>
-  </section>
+    </section>
+  </details>
   <button id="last" hidden>Open the last scan</button>
-  <p>It tells you what to do one step at a time. For a single room, have a tape measure ready for the last step.</p>
+  <p>It tells you what to do one step at a time. For Trace, have a tape measure ready for the last step.</p>
 </main>
 
 <main id="result" hidden>
@@ -101,6 +110,7 @@ input[type=radio] { min-height: 0; width: 20px; height: 20px; flex: none; accent
   <canvas class="model" id="final"></canvas>
   <p id="summary"></p>
   <table><thead><tr id="columns"></tr></thead><tbody id="walls"></tbody></table>
+  <ul id="found"></ul>
   <div class="row"><button id="share">Share</button><button id="copy">Copy</button><button id="again">New scan</button></div>
   <p id="shared" role="status"></p>
 </main>
@@ -125,14 +135,20 @@ input[type=radio] { min-height: 0; width: 20px; height: 20px; flex: none; accent
     <p>Drag to turn it. The blue dot is you.</p>
     <button class="main" id="closeMap">Back to the camera</button>
   </div>
-  <form id="dialog" hidden>
+  <form id="keyDialog" class="dialog" hidden>
+    <label for="keyLater">Photos need your Anthropic API key. It stays in this browser.</label>
+    <input id="keyLater" type="password" autocomplete="off" placeholder="sk-ant-...">
+    <p id="keyProblem" class="problem" role="alert"></p>
+    <div class="row"><button type="button" id="keyCancel">Cancel</button><button>Save</button></div>
+  </form>
+  <form id="dialog" class="dialog" hidden>
     <label for="real" id="realLabel"></label>
     <input id="real" autocomplete="off" placeholder="12' 4.5&quot;  or  80 in  or  3.2 m">
-    <p id="problem" role="alert"></p>
+    <p id="problem" class="problem" role="alert"></p>
     <div class="row"><button type="button" id="cancel">Cancel</button><button id="save">Save</button></div>
   </form>
 </div>
 <canvas id="gl"></canvas>
-<script type="module" src="app.js?v=12"></script>
+<script type="module" src="app.js?v=13"></script>
 </body>
 </html>

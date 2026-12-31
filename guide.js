@@ -1,4 +1,4 @@
-import { feet, ceilingProblem } from './core.js?v=12';
+import { feet, ceilingProblem } from './core.js?v=13';
 
 const STEPS = ['Find the floor', 'First corner', 'Ceiling height', 'Other corners', 'Check the walls', 'Real size'];
 const at = (step, text, main, alts = []) => ({ step, title: `Step ${step} of ${STEPS.length}: ${STEPS[step - 1]}`, text, main, alts });
@@ -109,5 +109,5 @@ function current(s) {
     return at(6, `One more to check the accuracy: measure wall ${second + 1}, the blue one.${find(s, second)} The scan says ${feet(r.length(second))}.`, button('typeWall', 'Type its real length'),
       [button('measureOther', 'Measure something else'), button('skipCheck', 'Skip')]);
   }
-  return at(6, 'That is everything. Your room is ready.', button('finish', 'See my room'));
+  return at(6, 'Your room is ready. Do you want to add its doors, windows and stairs with photos?', button('details', 'Add doors and windows'), [button('finish', 'No, see my room')]);
 }
