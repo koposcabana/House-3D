@@ -26,11 +26,11 @@ async function run(options) {
   await alt('Aim with the phone'); await aim(page, { ...P[0], y: FLOOR }); near(await circle(), P[0], 0.005); await next();
   for (const i of [1, 2, 3]) {
     await place(i); assert.match(await step(), /Drag anywhere/);
-    if (i === 2) { await alt('This side is not a wall'); await alt('Stairs'); assert.match(await step(), /bottom step to the right of the yellow line end/); near(await circle(), P[i]); await shot('next'); }
+    if (i === 2) { await alt('This side is not a wall'); await alt('Stairs going up'); assert.match(await step(), /bottom step to the right of the yellow line end/); near(await circle(), P[i]); await shot('next'); }
     await next();
   }
   await aim(page, inward(P[0], 0.03)); near(await circle(), P[0], 0.001); assert.equal(await main(), 'Next: close the room'); await shot('close'); await next();
-  assert.match(await step(), /until the green circle sits where the walls meet the ceiling/);
+  await aim(page, inward(P[0], 0.4)); assert.match(await step(), /until you see the green line/); assert.ok(await page.isDisabled('#main')); assert.equal(await main(), 'Tilt up to the ceiling first');
   const plan = await page.evaluate(() => { const c = scanNow.survey.active.corner(scanNow.plan.corner); return { x: c.x, z: c.z }; }), y = () => page.evaluate(() => scanNow.tall);
   if (options.tilt) {
     await aim(page, { ...plan, y: 0.6 }); await settle(page, 40);
@@ -67,6 +67,9 @@ async function run(options) {
   await aim(page, { x: W / 2, y: CEIL, z: 0 }, { x: W / 2, y: 0, z: D - 0.2 });
   const was2 = await high(), top = FLOOR + was2; await pull(await real({ x: W / 2, z: 0 }, top), await real({ x: W / 2, z: 0 }, top - 0.2)); assert.ok(Math.abs(await high() - was2 + 0.2) < 0.02, `ceiling ${await high()}`); assert.match(await page.textContent('#toast'), /ceiling is now/); await undo(); assert.equal(await high(), was2);
 
+  // Stairs that were marked as going up can be turned into stairs going down.
+  await aim(page, { x: W, y: FLOOR, z: D / 2 }, { x: 0.9, y: 0.1, z: D / 2 }); await page.mouse.click(...await real({ x: W, z: D / 2 - 0.2 }, FLOOR + 0.02)); await settle(page); assert.match(await step(), /What runs along/); await shot('kinds');
+  await alt('Stairs going down'); assert.equal(await page.evaluate(() => scanNow.survey.active.openings.find(o => o.side).type), 'stairs down'); await aim(page, { x: W, y: FLOOR - 0.2, z: D / 2 + 0.6 }, { x: 0.9, y: 0.1, z: 0.5 }); await shot('down'); await undo();
   // Two fingers resize the room around the corner nearest to them, which stays put.
   const finger = (t, id, x) => page.evaluate(([t, id, x, y]) => document.getElementById('pad').dispatchEvent(new PointerEvent(t, { pointerId: id, clientX: x, clientY: y, bubbles: true })), [t, id, x, 330]);
   const spread = async (from, to, during) => { await finger('pointerdown', 1, 200 - from); await finger('pointerdown', 2, 200 + from); for (let i = 1; i <= 8; i++) { const d = from + (to - from) * i / 8; await finger('pointermove', 1, 200 - d); await finger('pointermove', 2, 200 + d); } await settle(page, 6); await during?.(); await finger('pointerup', 1, 200 - to); await finger('pointerup', 2, 200 + to); await settle(page); };

@@ -62,7 +62,7 @@ async function run(camera, trouble) {
   assert.deepEqual(await page.evaluate(() => scanNow.survey.active.openings.filter(o => o.mid).map(o => o.type)), ['railing']);
   await page.click('#back'); await settle(page); await page.click('#back'); await settle(page);
   assert.equal(await page.evaluate(() => scanNow.survey.active.corners.length), 1);
-  await alt('Mark the next corner myself'); await alt('This side is not a wall'); await alt('Stairs');
+  await alt('Mark the next corner myself'); await alt('This side is not a wall'); await alt('Stairs going up');
   assert.match(await text(page, '#step'), /bottom step to the right of the yellow line end/);
   await aim(page, { x: W - 0.6, y: FLOOR, z: 0.35 }); await page.mouse.click(...await onScreen({ x: W, z: 0 })); await settle(page);
   await shot(page, `${camera[0]}-stairs`); await page.click('#main'); await settle(page);

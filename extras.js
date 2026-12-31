@@ -1,17 +1,24 @@
 // What a traced room has besides its walls: ceiling heights that differ, ridges and folds, half walls, and small
 // things such as outlets. No browser dependencies.
-import { direction, heightAtVertical, hitHorizontal, feet, wallTop } from './core.js?v=27';
+import { direction, heightAtVertical, hitHorizontal, feet, wallTop } from './core.js?v=28';
 
 /** What a side of a room can be, with its color and what it is called in a sentence. */
 export const SIDES = {
-  wall: { color: '#ffffff', the: 'the wall', label: 'Wall' }, stairs: { color: '#ff8ad0', the: 'the bottom step', label: 'Stairs' },
+  wall: { color: '#ffffff', the: 'the wall', label: 'Wall' }, stairs: { color: '#ff8ad0', the: 'the bottom step', label: 'Stairs going up' },
+  'stairs down': { color: '#ff8ad0', the: 'the top edge of the stairs', label: 'Stairs going down' },
   'wide opening': { color: '#d9c2ff', the: 'the opening', label: 'Opening to another area' }, railing: { color: '#7fe0d0', the: 'the railing', label: 'Railing' },
 };
-/** The first steps of stairs whose bottom step runs from a to b, left to right seen from the room. Each line is a list of { x, z, h }. */
-export function steps(a, b, count = 4) {
+/** Stairs go up from this floor unless they are of the type stairs down. */
+export const isStairs = type => type === 'stairs' || type === 'stairs down';
+/** Whether a side has no wall or ceiling line above it. */
+export const isOpen = type => isStairs(type) || type === 'railing';
+/** What to call something in a sentence. */
+export const typeName = type => isStairs(type) ? SIDES[type].label.toLowerCase() : type;
+/** The first steps of stairs that start on the line from a to b, left to right seen from the room, and go up or down. Each line is a list of { x, z, h }. */
+export function steps(a, b, type = 'stairs', count = 4) {
   const l = Math.hypot(b.x - a.x, b.z - a.z) || 1, ox = (b.z - a.z) / l, oz = -(b.x - a.x) / l, at = (p, deep, h) => ({ x: p.x + ox * deep, z: p.z + oz * deep, h }), sides = [[], []], out = [];
   for (let i = 0; i <= count; i++) for (const deep of i ? [i - 1, i] : [0]) {
-    const [p, q] = [a, b].map(e => at(e, deep * 0.26, i * 0.18));
+    const [p, q] = [a, b].map(e => at(e, deep * 0.26, i * (type === 'stairs' ? 0.18 : -0.18)));
     sides[0].push(p); sides[1].push(q); out.push([p, q]);
   }
   return [...sides, ...out];

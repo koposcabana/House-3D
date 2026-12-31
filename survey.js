@@ -1,7 +1,7 @@
 // Builds a house from pictures. Each picture comes with the phone's exact position and a list of what Claude saw in
 // it. This file turns those into rooms and picks the next place to stand. No browser dependencies.
-import { direction, hitHorizontal, heightAtVertical, transform, squareUp } from './core.js?v=27';
-import { SIDES, suggestions, topAt, moved, footprint } from './extras.js?v=27';
+import { direction, hitHorizontal, heightAtVertical, transform, squareUp } from './core.js?v=28';
+import { SIDES, isStairs, isOpen, suggestions, topAt, moved, footprint } from './extras.js?v=28';
 
 /** What to do when the person points out the next corner, after a side of this kind. */
 export const markNext = side => `Where does ${SIDES[side].the} to the right of the yellow line end?`;
@@ -118,7 +118,7 @@ export class Survey {
     // A traced room keeps its shape.
     if (!this.trace) { for (const f of found) this.merge(room, f); this.link(room); this.fitSquare(room); }
     const look = p => p ? direction(photo.matrix, photo.projection, p.x, p.y) : null;
-    for (const o of seen.openings || []) room.sightings.push({ id: `D${++this.count}`, type: o.type, eye: photo.camera, left: look(o.left), right: look(o.right), top: look(o.top), leads: !this.trace && !['window', 'stairs'].includes(o.type) && !!o.leads_to_room });
+    for (const o of seen.openings || []) room.sightings.push({ id: `D${++this.count}`, type: o.type, eye: photo.camera, left: look(o.left), right: look(o.right), top: look(o.top), leads: !this.trace && o.type !== 'window' && !isStairs(o.type) && !!o.leads_to_room });
     this.placeOpenings(room);
     this.connect();
     if (this.trace) for (const item of suggestions(room, photo, seen, this.floorY, (eye, dir) => this.onWall(room, eye, dir))) room.hints.push({ id: `H${++this.count}`, item, answer: null });
@@ -216,7 +216,7 @@ export class Survey {
     const b = c && r.prev(c), a = b && r.prev(b);
     if (!c || !b && c.rightWay === null) return null;
     // Most rooms turn right at each corner, and opposite walls are often the same length.
-    const way = c.rightWay ?? bearing(b, c) + Math.PI / 2, length = a && Math.abs(wrap(bearing(b, a) - way)) < 0.35 ? far(a, b) : side === 'stairs' ? 1 : 1.5;
+    const way = c.rightWay ?? bearing(b, c) + Math.PI / 2, length = a && Math.abs(wrap(bearing(b, a) - way)) < 0.35 ? far(a, b) : isStairs(side) ? 1 : 1.5;
     return toward(c, way, length);
   }
   /** Stairs or a wide opening that starts right at this corner, as seen in a picture. */
@@ -428,11 +428,11 @@ export class Survey {
     const tall = Number.isNaN(room.height) ? 2.44 : room.height, spot = c => ({ x: c.x, z: c.z });
     // A side that is not a wall is an opening from one corner to the next.
     const sides = room.walls().filter(([a]) => a.side && a.side !== 'wall').map(([a, b]) => ({ id: `S${a.id}`, type: a.side, side: true, a: spot(a), b: spot(b), low: 0, high: a.side === 'wide opening' ? tall : null, fixed: true, leads: a.side === 'wide opening' }));
-    const found = [...sides, ...room.fixed.map(k => ({ ...k, fixed: true, leads: false }))], near = (p, q) => p && q && far(p, q) < 0.5, group = t => t === 'wide opening' ? 'door' : t;
+    const found = [...sides, ...room.fixed.map(k => ({ ...k, fixed: true, leads: false }))], near = (p, q) => p && q && far(p, q) < 0.5, group = t => t === 'wide opening' ? 'door' : isStairs(t) ? 'stairs' : t;
     for (const s of room.sightings) {
       const floor = dir => { const p = hitHorizontal({ origin: s.eye, dir }, this.floorY, 9); return p && { ...p, y: this.floorY }; };
-      const hit = dir => !dir ? null : s.type === 'stairs' ? floor(dir) || this.onWall(room, s.eye, dir) : this.onWall(room, s.eye, dir) || (s.type === 'window' ? null : floor(dir));
-      const a = hit(s.left), b = hit(s.right), top = s.top && s.type !== 'stairs' ? this.onWall(room, s.eye, s.top) : null;
+      const hit = dir => !dir ? null : isStairs(s.type) ? floor(dir) || this.onWall(room, s.eye, dir) : this.onWall(room, s.eye, dir) || (s.type === 'window' ? null : floor(dir));
+      const a = hit(s.left), b = hit(s.right), top = s.top && !isStairs(s.type) ? this.onWall(room, s.eye, s.top) : null;
       if ((!a && !b) || (a && b && (far(a, b) < 0.3 || far(a, b) > 6))) continue;
       const mid = a && b && { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 };
       let k = found.find(o => group(o.type) === group(s.type) && (near(o.a, a) || near(o.b, b) || mid && o.a && o.b && near({ x: (o.a.x + o.b.x) / 2, z: (o.a.z + o.b.z) / 2 }, mid)));
@@ -447,12 +447,12 @@ export class Survey {
       const m = found.filter(o => !o.a && group(o.type) === group(k.type) && far(o.b, k.a) < (k.type === 'door' ? 1.4 : 4)).sort((p, q) => far(p.b, k.a) - far(q.b, k.a))[0];
       if (m) { k.b = m.b; k.leads ||= m.leads; k.low ??= m.low; k.high ??= m.high; found.splice(found.indexOf(m), 1); }
     }
-    const usual = { window: [0.9, 2], stairs: [0, 0.36], railing: [0, 0.95] };
+    const usual = { window: [0.9, 2], stairs: [0, 0.36], 'stairs down': [0, 0.36], railing: [0, 0.95] };
     for (const k of found) {
       const [low, high] = usual[k.type] || [0, 2.03];
       // Heights that make no sense fall back to the usual ones.
       k.low = k.type === 'window' && k.low > 0 && k.low < tall - 0.3 ? k.low : low;
-      k.high = !['stairs', 'railing'].includes(k.type) && k.high > Math.max(k.low + 0.3, k.type === 'window' ? 0 : 1.7) && k.high < tall + 0.1 ? Math.min(k.high, tall) : Math.max(high, k.low + 0.3);
+      k.high = !isOpen(k.type) && k.high > Math.max(k.low + 0.3, k.type === 'window' ? 0 : 1.7) && k.high < tall + 0.1 ? Math.min(k.high, tall) : Math.max(high, k.low + 0.3);
     }
     room.openings = found.map(k => ({ ...k, to: room.leadsTo.get(k.id) ?? null, mid: k.a && k.b ? { x: (k.a.x + k.b.x) / 2, z: (k.a.z + k.b.z) / 2 } : null }));
   }
@@ -548,7 +548,7 @@ export class Survey {
       if (inside(toward(o.mid, out, 0.3), poly)) out += Math.PI;
       return { kind: 'door', room: k.id, door: o.id, stand: toward(o.mid, out, 1.2), aim: { ...toward(o.mid, out, 4), y: eye - 0.5 }, text: `${name[0].toUpperCase()}${name.slice(1)} is done. Go through this ${o.type === 'wide opening' ? 'opening' : 'door'} and take a picture of a corner in the next room.` };
     }
-    return { kind: 'done', room: r.id, stand: null, aim: null, text: this.trace ? 'Every wall is covered. If there are stairs, take a picture of the lowest step.' : 'Every room I know about is mapped.' };
+    return { kind: 'done', room: r.id, stand: null, aim: null, text: this.trace ? 'Every wall is covered. If there are stairs, take a picture of the step at this floor.' : 'Every room I know about is mapped.' };
   }
   facing(p) { return Math.atan2(-p.matrix[8], p.matrix[10]); }
 

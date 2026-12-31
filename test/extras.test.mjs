@@ -35,3 +35,8 @@ test('Claude suggests, the person decides, and it is never asked twice', () => {
   const again = Survey.replay(s.record()); assert.equal(again.active.extras.length, n - 1); assert.equal(again.waiting.length, 0);
   const edge = topEdge(s.active, s.active.corner('C1'), s.active.corner('C2')); assert.ok(edge.length === 2 && edge.every(p => Math.abs(p.h - 1.2) < 0.05), JSON.stringify(edge));
 });
+test('stairs can go up or down from the same edge', async () => {
+  const { steps } = await import('../extras.js'), a = { x: 0, z: 0 }, b = { x: 1, z: 0 }, up = steps(a, b).flat(), down = steps(a, b, 'stairs down').flat();
+  assert.ok(Math.abs(Math.max(...up.map(p => p.h)) - 0.72) < 1e-9 && Math.min(...up.map(p => p.h)) === 0);
+  assert.deepEqual(down.map(p => [p.x, p.z, -p.h || 0]), up.map(p => [p.x, p.z, p.h || 0]));
+});

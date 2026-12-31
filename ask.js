@@ -24,10 +24,10 @@ export const SCHEMA = object({
     edge: { type: 'string', enum: ['floor', 'ceiling'], description: 'Which edge wall_left and wall_right are on.' },
     wall_left: maybe(point, 'A second point on the edge of the wall to the left of this corner.'),
     wall_right: maybe(point, 'A second point on the edge of the wall to the right of this corner.'),
-    right_side: { type: 'string', enum: ['wall', 'stairs', 'wide opening', 'railing', 'unclear'], description: 'What the side of the room to the right of this corner is.' },
+    right_side: { type: 'string', enum: ['wall', 'stairs', 'stairs down', 'wide opening', 'railing', 'unclear'], description: 'What the side of the room to the right of this corner is.' },
   }) },
   openings: { type: 'array', items: object({
-    type: { type: 'string', enum: ['door', 'wide opening', 'window', 'stairs'] },
+    type: { type: 'string', enum: ['door', 'wide opening', 'window', 'stairs', 'stairs down'] },
     left: maybe(point, 'Left side, or null when cut off or hidden.'),
     right: maybe(point, 'Right side, or null when cut off or hidden.'),
     top: maybe(point, 'A point on its top edge, straight above the middle. Null for stairs, or when out of view.'),
@@ -38,7 +38,7 @@ export const SCHEMA = object({
 });
 
 /** The questions for one picture of one corner. */
-const SIDE = { type: 'string', enum: ['wall', 'stairs', 'wide opening', 'railing', 'unclear'] }, { corners, ...REST } = SCHEMA.properties;
+const SIDE = { type: 'string', enum: ['wall', 'stairs', 'stairs down', 'wide opening', 'railing', 'unclear'] }, { corners, ...REST } = SCHEMA.properties;
 export const CORNER = object({ ...REST, corner: maybe(object({
   floor: maybe(point, 'Where its upright line meets the floor. Null when furniture hides that place or it is outside the picture.'),
   ceiling: maybe(point, 'Where its upright line meets the ceiling. Null when out of view.'),
@@ -76,8 +76,9 @@ Coordinates are pixels from the top left of the picture.
 Corners
 - A corner is an upright line where two walls of this room meet. It can point inward or outward, as at the end of a wall or around a boxed-in pipe or chimney. When several small corners are close together, report each one.
 - Not every side of a room is a wall. A side can also be the bottom step of stairs, a railing, or a wide opening where the room runs on into another area with no wall between. The place where a wall meets such a side, or where the side ends, is a corner too.
-- Stairs going up: this room ends at the front of the bottom step. Its corners are the two ends of that step, where its front meets the floor, and wall_left or wall_right runs along the bottom of its front. Leave out all corners and walls above, beside and behind the steps. Stairs going down: this room ends at the edge of the floor.
-- right_side says what is to the right of the corner, seen from inside this room: wall, stairs, wide opening or railing. A wall with a door, window or opening in the middle of it is still a wall. Use unclear when you cannot tell.
+- Stairs going up: this room ends at the front of the bottom step. Its corners are the two ends of that step, where its front meets the floor, and wall_left or wall_right runs along the bottom of its front. Leave out all corners and walls above, beside and behind the steps. Stairs going down: this room ends at the edge of the floor, where the first step drops away. Its corners are the two ends of that edge.
+- Stairs come as two types. Use stairs only when the steps rise from this floor, and stairs down when they drop below it. When you look down on the tops of the steps and they get lower as they go away from this floor, it is stairs down.
+- right_side says what is to the right of the corner, seen from inside this room: wall, stairs, stairs down, wide opening or railing. A wall with a door, window or opening in the middle of it is still a wall. Use unclear when you cannot tell.
 - Door and window frames, cabinets, counters, furniture, curtains, beams and changes of paint color are not corners. Look past furniture to the real walls.
 - floor is where that line meets the floor itself, not the top of a baseboard. ceiling is where it meets the ceiling itself.
 - When furniture hides the floor point but the wall edges on both sides show where it must be, give that point. Otherwise use null. Use null when the point is outside the picture.
@@ -87,8 +88,8 @@ Corners
 
 Openings
 - Report doors, doorways, wide openings to other rooms, windows and stairs. Report each one once. Do not report cabinet doors, appliances, mirrors, pictures or screens.
-- For a door or opening, left and right are where its two sides meet the floor. For a window, they are its lower corners. For stairs, they are the two ends of the lowest step you can see, where it meets the floor. Give points only for the opening itself, not its trim.
-- leads_to_room is true for another room, a hallway or a walk-in closet. It is false for windows, stairs, shallow closets and doors that go outside. A closed inside door usually leads to a room.
+- For a door or opening, left and right are where its two sides meet the floor. For a window, they are its lower corners. For stairs, they are the two ends of the lowest step you can see, where it meets the floor. For stairs down, they are the two ends of the edge of this floor where the steps begin. Give points only for the opening itself, not its trim.
+- leads_to_room is true for another room, a hallway or a walk-in closet. It is false for windows, stairs of both types, shallow closets and doors that go outside. A closed inside door usually leads to a room.
 
 Colors are the main wall color and the main floor color as they would look in plain daylight, without shadows or tint from lamps.`;
 
@@ -137,7 +138,7 @@ export class Claude {
   /** Switches to another key. */
   use(key) { this.key = key; this.client = null; }
   /** The library is only downloaded when this mode is used. */
-  load() { return this.loading ||= import('./claude/anthropic.js?v=27').catch(e => { this.loading = null; throw e; }); }
+  load() { return this.loading ||= import('./claude/anthropic.js?v=28').catch(e => { this.loading = null; throw e; }); }
   async describe(picture, signal) {
     const sdk = await this.load().catch(() => { throw new AskError('Claude’s connection code did not load. Check the connection, then send the picture again.', 'resend'); });
     this.client ||= new sdk.default({ apiKey: this.key, dangerouslyAllowBrowser: true, timeout: 90000, maxRetries: 2 });

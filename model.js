@@ -1,7 +1,7 @@
-import { wallTop } from './core.js?v=27';
-import { FIXTURES, SIDES, steps } from './extras.js?v=27';
+import { wallTop } from './core.js?v=28';
+import { FIXTURES, SIDES, steps, isStairs, isOpen, typeName } from './extras.js?v=28';
 
-const OPENING = { 'half wall': '#ffffff',  door: '#ffa24d', window: '#8fd3ff', 'wide opening': '#d9c2ff', stairs: SIDES.stairs.color, railing: SIDES.railing.color };
+const OPENING = { 'half wall': '#ffffff',  door: '#ffa24d', window: '#8fd3ff', 'wide opening': '#d9c2ff', stairs: SIDES.stairs.color, 'stairs down': SIDES['stairs down'].color, railing: SIDES.railing.color };
 
 /**
  * Draws one or more rooms as a small 3D outline. A wall joins a corner to the next one unless it has ends. active is the wall to light up, and tilt goes from 0 (side view) to 1 (from above). openings are
@@ -17,7 +17,8 @@ export function drawModel(canvas, { corners, walls, height, heading = 0, you = n
   const cos = Math.cos(-heading), sin = Math.sin(-heading);
   const flat = ([x, z]) => [x * cos - z * sin, (x * sin + z * cos) * tilt], low = corners.map(flat), me = you && flat(you), rise = 0.625 * Math.sqrt(1 - tilt * tilt), up = ([x, y], h) => [x, y - h * rise], topOf = i => tops?.[i] ?? height, high = [...low.map((p, i) => up(p, topOf(i))), ...folds.flatMap(f => [up(flat(f.from), f.fromHeight), up(flat(f.to), f.toHeight)])];
   openings = [...openings, ...halfWalls.flatMap(({ corners: [a, b, c, d], height }) => [[d, c], [a, d], [b, c], [a, b]].map(([from, to], i) => ({ type: 'half wall', from, to, bottom: 0, top: height, quiet: i < 3 })))];
-  const glow = light && [flat(light.at), flat(light.aim)], shown = [...low, ...spots.map(s => flat(s.at)), ...(me ? [me] : []), ...(glow ? [glow[0]] : [])], xs = shown.map(p => p[0]), ys = [...shown, ...high].map(p => p[1]);
+  const flight = o => steps({ x: o.from[0], z: o.from[1] }, { x: o.to[0], z: o.to[1] }, o.type), below = openings.filter(o => o.type === 'stairs down').flatMap(o => flight(o).flat().map(q => up(flat([q.x, q.z]), q.h)));
+  const glow = light && [flat(light.at), flat(light.aim)], shown = [...low, ...below, ...spots.map(s => flat(s.at)), ...(me ? [me] : []), ...(glow ? [glow[0]] : [])], xs = shown.map(p => p[0]), ys = [...shown, ...high].map(p => p[1]);
   const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
   const k = Math.min((W - 60) / Math.max(0.5, x1 - x0), (H - 40) / Math.max(0.5, y1 - y0));
   const at = ([x, y]) => [W / 2 + k * (x - (x0 + x1) / 2), H / 2 + k * (y - (y0 + y1) / 2)];
@@ -47,7 +48,7 @@ export function drawModel(canvas, { corners, walls, height, heading = 0, you = n
     if (w.side && w.side !== 'wall') g.strokeStyle = OPENING[w.side];
     line(low[i], low[j], n === active ? 5 : 2.5);
     // Stairs and railings have no wall above them.
-    if (!['stairs', 'railing'].includes(w.side)) top.slice(1).forEach((p, k) => line(top[k], p, 1)); line(low[i], high[i], 1); line(low[j], high[j], 1);
+    if (!isOpen(w.side)) top.slice(1).forEach((p, k) => line(top[k], p, 1)); line(low[i], high[i], 1); line(low[j], high[j], 1);
   });
   // Right angles.
   g.strokeStyle = '#fff';
@@ -57,7 +58,7 @@ export function drawModel(canvas, { corners, walls, height, heading = 0, you = n
   for (const o of openings) {
     const a = flat(o.from), b = flat(o.to), color = OPENING[o.type] || '#fff';
     g.strokeStyle = g.fillStyle = color;
-    if (o.type === 'stairs') { for (const l of steps({ x: o.from[0], z: o.from[1] }, { x: o.to[0], z: o.to[1] })) l.slice(1).forEach((q, i) => line(up(flat([l[i].x, l[i].z]), l[i].h), up(flat([q.x, q.z]), q.h), 1.5)); continue; }
+    if (isStairs(o.type)) { for (const l of flight(o)) l.slice(1).forEach((q, i) => line(up(flat([l[i].x, l[i].z]), l[i].h), up(flat([q.x, q.z]), q.h), 1.5)); continue; }
     g.globalAlpha = 0.35;
     g.beginPath(); [up(a, o.bottom), up(b, o.bottom), up(b, o.top), up(a, o.top)].forEach((p, i, q) => { g[i ? 'lineTo' : 'moveTo'](...at(p)); }); g.closePath(); g.fill();
     g.globalAlpha = 1; g.lineWidth = 2; g.stroke();
@@ -79,8 +80,8 @@ export function drawModel(canvas, { corners, walls, height, heading = 0, you = n
   }
   g.lineWidth = 5; g.strokeStyle = '#11161c';
   if (W > 300) for (const o of openings) if (!o.quiet) {
-    const a = flat(o.from), b = flat(o.to), [x, y] = at([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2 - (o.type === 'stairs' ? 0.7 : (o.bottom + o.top) / 2) * rise]);
-    g.fillStyle = OPENING[o.type] || '#fff'; g.strokeText(o.type, x, y); g.fillText(o.type, x, y);
+    const a = flat(o.from), b = flat(o.to), [x, y] = at([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2 - (o.type === 'stairs' ? 0.7 : o.type === 'stairs down' ? -0.6 : (o.bottom + o.top) / 2) * rise]);
+    g.fillStyle = OPENING[o.type] || '#fff'; g.strokeText(typeName(o.type), x, y); g.fillText(typeName(o.type), x, y);
   }
   g.fillStyle = '#fff';
   walls.forEach((w, n) => {

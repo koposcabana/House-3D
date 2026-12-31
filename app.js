@@ -1,17 +1,17 @@
-import * as C from './core.js?v=27';
-import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=27';
-import { drawModel } from './model.js?v=27';
-import { Tilt } from './tilt.js?v=27';
-import { Painter, ring, nameWall } from './draw.js?v=27';
-import { PhotoScan } from './photo.js?v=27';
-import { SIDES } from './extras.js?v=27';
-import { DragTrace } from './trace.js?v=27';
-import { CornerShots } from './shots.js?v=27';
-import { Survey } from './survey.js?v=27';
-import { Claude, MODELS, saved } from './ask.js?v=27';
-import { Eye } from './eye.js?v=27';
-import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=27';
-import { Gesture, Arc } from './gesture.js?v=27';
+import * as C from './core.js?v=28';
+import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=28';
+import { drawModel } from './model.js?v=28';
+import { Tilt } from './tilt.js?v=28';
+import { Painter, ring, nameWall } from './draw.js?v=28';
+import { PhotoScan } from './photo.js?v=28';
+import { SIDES, isStairs, typeName } from './extras.js?v=28';
+import { DragTrace } from './trace.js?v=28';
+import { CornerShots } from './shots.js?v=28';
+import { Survey } from './survey.js?v=28';
+import { Claude, MODELS, saved } from './ask.js?v=28';
+import { Eye } from './eye.js?v=28';
+import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=28';
+import { Gesture, Arc } from './gesture.js?v=28';
 
 const $ = id => document.getElementById(id);
 const GREEN = [0.25, 0.9, 0.45, 1], AMBER = [1, 0.75, 0.2, 1], WHITE = [1, 1, 1, 0.95], FAINT = [1, 1, 1, 0.45], BLUE = [0.35, 0.7, 1, 1];
@@ -22,7 +22,7 @@ const REACH = { auto: 7, assist: 12, manual: 0 };
 // Corners this close to the cross are offered as choices when there are several.
 const PICK = { auto: 10, assist: 14, manual: 0 };
 const HOLD = 1500; // Milliseconds the cross must rest on a found corner before it is marked.
-const VERSION = 'web-0.18';
+const VERSION = 'web-0.19';
 const LINE = 0.0035, SAVED = 'room-scan-last';
 
 const tilt = new Tilt();
@@ -753,8 +753,8 @@ function showResult(r) {
     r.checkErrorPercent === null ? '' : `Second measurement: ${Math.abs(r.checkErrorPercent).toFixed(1)}% too ${r.checkErrorPercent >= 0 ? 'long' : 'short'}.`,
   ].filter(Boolean).join(' ');
   $('found').replaceChildren(...(r.openings || []).map(o => {
-    const li = document.createElement('li'), name = o.type[0].toUpperCase() + o.type.slice(1);
-    li.textContent = `${name}${o.wall ? ` on wall ${o.wall}` : ''}: ${C.feet(o.width)} wide${o.type === 'stairs' ? '' : `, ${C.feet(o.top - o.bottom)} tall`}`;
+    const li = document.createElement('li'), name = typeName(o.type)[0].toUpperCase() + typeName(o.type).slice(1);
+    li.textContent = `${name}${o.wall ? ` on wall ${o.wall}` : ''}: ${C.feet(o.width)} wide${isStairs(o.type) ? '' : `, ${C.feet(o.top - o.bottom)} tall`}`;
     return li;
   }));
   const tell = text => $('found').append(Object.assign(document.createElement('li'), { textContent: text }));
