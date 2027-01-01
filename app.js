@@ -1,22 +1,22 @@
-import * as C from './core.js?v=37';
-import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=37';
-import { drawModel } from './model.js?v=37';
-import { Tilt } from './tilt.js?v=37';
-import { Painter, ring, nameWall } from './draw.js?v=37';
-import { PhotoScan } from './photo.js?v=37';
-import { View } from './view.js?v=37';
-import { drawPlan } from './plan.js?v=37';
-import { drawSolid } from './solid.js?v=37';
-import { asBuilt, parts, level } from './parts.js?v=37';
-import { SIDES, isStairs, typeName } from './extras.js?v=37';
-import { DragTrace } from './trace.js?v=37';
-import { Walk } from './walk.js?v=37';
-import { CornerShots } from './shots.js?v=37';
-import { Survey } from './survey.js?v=37';
-import { Claude, MODELS, saved } from './ask.js?v=37';
-import { Eye } from './eye.js?v=37';
-import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=37';
-import { Gesture, Arc } from './gesture.js?v=37';
+import * as C from './core.js?v=38';
+import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=38';
+import { drawModel } from './model.js?v=38';
+import { Tilt } from './tilt.js?v=38';
+import { Painter, ring, nameWall } from './draw.js?v=38';
+import { PhotoScan } from './photo.js?v=38';
+import { View } from './view.js?v=38';
+import { drawPlan } from './plan.js?v=38';
+import { drawSolid } from './solid.js?v=38';
+import { asBuilt, parts, level } from './parts.js?v=38';
+import { SIDES, isStairs, typeName } from './extras.js?v=38';
+import { DragTrace } from './trace.js?v=38';
+import { Walk } from './walk.js?v=38';
+import { CornerShots } from './shots.js?v=38';
+import { Survey } from './survey.js?v=38';
+import { Claude, MODELS, saved } from './ask.js?v=38';
+import { Eye } from './eye.js?v=38';
+import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=38';
+import { Gesture, Arc } from './gesture.js?v=38';
 
 const $ = id => document.getElementById(id);
 const GREEN = [0.25, 0.9, 0.45, 1], AMBER = [1, 0.75, 0.2, 1], WHITE = [1, 1, 1, 0.95], FAINT = [1, 1, 1, 0.45], BLUE = [0.35, 0.7, 1, 1];
@@ -27,7 +27,7 @@ const REACH = { auto: 7, assist: 12, manual: 0 };
 // Corners this close to the cross are offered as choices when there are several.
 const PICK = { auto: 10, assist: 14, manual: 0 };
 const HOLD = 1500; // Milliseconds the cross must rest on a found corner before it is marked.
-const VERSION = 'web-0.28';
+const VERSION = 'web-0.29';
 const LINE = 0.0035, SAVED = 'room-scan-last';
 
 const tilt = new Tilt();
@@ -1043,15 +1043,35 @@ function refreshLast() { $('last').hidden = !load(); }
 refreshLast();
 // Browsers can keep an old copy of this page for several minutes, so ask the site which version is current.
 $('version').textContent = `Version ${VERSION.replace('web-', '')}`;
+/** Whether this runs from its own icon instead of in a browser tab. */
+function installed() { return matchMedia('(display-mode: standalone)').matches; }
+let offer = null;
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); offer = e; });
+addEventListener('appinstalled', () => { $('install').hidden = true; $('installHow').hidden = false; $('installHow').textContent = 'Installed. Open Room Scan from your home screen or app list.'; });
+$('install').hidden = installed();
+$('install').onclick = async () => {
+  const how = $('installHow'), ask = offer; offer = null;
+  if (ask) { await ask.prompt(); if ((await ask.userChoice).outcome === 'accepted') return; }
+  how.hidden = false;
+  how.textContent = /EdgA/.test(navigator.userAgent) ? 'In Edge, open the menu at the bottom and tap Add to phone. Edge may add a shortcut instead of a full app. It opens the same page.'
+    : 'In Chrome, open the ⋮ menu, tap Add to home screen, then Install. If Install is missing or blocked, choose Create shortcut. It opens the same page.';
+};
 async function checkVersion() {
   const mine = new URL(import.meta.url).searchParams.get('v');
   const page = await fetch(`./?now=${Date.now()}`, { cache: 'no-store' }).then(r => r.ok ? r.text() : ''), latest = page.match(/app\.js\?v=(\d+)/)?.[1];
   if (!latest || Number(latest) <= Number(mine)) return;
-  $('version').textContent += '. A newer one is out.';
+  // The installed app has no address bar to reload from, so it moves to the new version by itself when nothing is going on.
+  const open = new URL(location.href).searchParams.get('v');
+  if (installed() && open !== latest && !$('home').hidden && !scan && !$('key').value) { location.replace(`./?v=${latest}`); return; }
+  $('version').textContent = `Version ${VERSION.replace('web-', '')}. A newer one is out.`;
   $('update').hidden = false;
   $('update').onclick = () => { location.href = `./?v=${latest}`; };
 }
-checkVersion().catch(() => { /* Offline: carry on with this copy. */ });
+const check = () => checkVersion().catch(() => { /* Offline: carry on with this copy. */ });
+check();
+// An installed app can stay open in the background for days.
+let checked = Date.now();
+addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - checked > 600000) { checked = Date.now(); check(); } });
 const ok = await navigator.xr?.isSessionSupported('immersive-ar').catch(() => false);
 supported = !!ok;
 try { setKind(localStorage.getItem('room-scan-kind')); } catch { setKind('trace'); }

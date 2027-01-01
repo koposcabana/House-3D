@@ -1,0 +1,17 @@
+{
+  "id": "./",
+  "name": "Room Scan",
+  "short_name": "Room Scan",
+  "description": "Walk around and build an empty 3D outline of your home.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#11161c",
+  "theme_color": "#11161c",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

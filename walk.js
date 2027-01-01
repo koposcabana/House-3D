@@ -1,10 +1,10 @@
 // Walkthrough: the person just walks. Pictures are taken on their own whenever the view is steady and new, Claude reads
 // them in the background, and the parts of the house appear and get corrected along the way.
-import * as C from './core.js?v=37';
-import { inPicture } from './survey.js?v=37';
-import { FLOOR, CEILING } from './corner.js?v=37';
-import { moveBy, movePhoto, about, part, between, agree, leapt } from './drift.js?v=37';
-import { PhotoScan } from './photo.js?v=37';
+import * as C from './core.js?v=38';
+import { inPicture } from './survey.js?v=38';
+import { FLOOR, CEILING } from './corner.js?v=38';
+import { moveBy, movePhoto, about, part, between, agree, leapt } from './drift.js?v=38';
+import { PhotoScan } from './photo.js?v=38';
 
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 export const BATCH = 40, AT_ONCE = 4;

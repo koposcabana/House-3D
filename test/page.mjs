@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 const { chromium } = createRequire('/opt/node22/lib/node_modules/')('playwright');
 import { describe } from './house.js';
 import { look } from './math.js';
-const root = new URL('../', import.meta.url), types = { html: 'text/html', js: 'text/javascript', mjs: 'text/javascript', wasm: 'application/wasm', jpg: 'image/jpeg' };
+const root = new URL('../', import.meta.url), types = { html: 'text/html', js: 'text/javascript', mjs: 'text/javascript', wasm: 'application/wasm', jpg: 'image/jpeg', png: 'image/png', webmanifest: 'application/manifest+json' };
 
 /** Serves the site. swap maps a path to the file to send instead. */
 export async function serve(swap = {}) {

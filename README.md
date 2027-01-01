@@ -38,6 +38,10 @@ Phone tracking drifts. Dragging slides the outline, and twisting two fingers tur
 
 Scans stay in the phone's browser unless the user shares them.
 
+## Installing it as an app
+
+`manifest.webmanifest` and `icons/` let a browser install the page with its own icon and window. There is no service worker, so no old copy is kept: an installed app asks the site for the current version when it opens and moves to it by itself. Raise `?v=` everywhere with each change.
+
 ## Tests
 
 - `node --test test/*.test.mjs` checks the room geometry.
