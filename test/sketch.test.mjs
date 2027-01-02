@@ -101,3 +101,29 @@ test('lining up a wall with the one right beside it takes the step away', () => 
   s.decide({ align: { id: c(4.4, 1.3).id, to: c(5, 2.7).id } }); assert.equal(s.active.outline()?.length, 4, JSON.stringify(s.active.corners.map(c => [c.x, c.z]))); assert.ok(has(s.toResult().rooms[0], [[0, 0], [5, 0], [5, 4], [0, 4]], 0.07));
   scan(s, house, 14, { x: 2.2, z: 2.2 }); assert.equal(s.active.outline()?.length, 4); for (let i = 0; i < 15; i++) s.undo(); assert.equal(JSON.stringify(s.active.corners.map(c => [c.x, c.z])), before);
 });
+const corner = (id, x, z, next = null, leftWay = null, rightWay = null) => ({ id, x, z, next, leftWay, rightWay, left: true, right: true, leftEye: null, rightEye: null, guessed: false, weight: 1, eyes: [{ x: 2, y: 0, z: 2 }] });
+/** How far the walls run off the directions across and up, in degrees. */
+const slant = lines => Math.max(...lines.map(([a, b]) => { const d = Math.atan2(b.z - a.z, b.x - a.x) * 180 / Math.PI; return Math.abs((((d % 90) + 135) % 90) - 45); }));
+test('dashed walls follow the directions of the walls that are known, never a shortcut across the room', () => {
+  // Two walls of an L-shaped room, with the rest not seen. The shortest way to close it is at an angle.
+  for (const gap of [[[0, 4], [0, 0], [5, 0], [5, 2]], [[3.2, 2], [3.2, 4], [0, 4], [0, 0]]]) {
+    const s = live(), r = s.active; s.square = true; r.corners.push(...gap.map(([x, z], i) => corner(`C${i + 1}`, x, z, i < 3 ? `C${i + 2}` : null)));
+    const lines = s.idea(r); assert.ok(lines?.length, 'there is a way to close it'); assert.ok(slant(lines) < 1, JSON.stringify(lines)); s.accept(r); assert.ok(r.outline()); assert.ok(slant(r.walls()) < 1);
+  }
+});
+test('a wall that was seen to run at an angle is dashed at that angle', () => {
+  const s = live(), r = s.active, w = Math.atan2(1.5, 1.5); s.square = true;
+  r.corners.push(corner('C1', 0, 4, 'C2'), corner('C2', 0, 0, 'C3'), corner('C3', 3.5, 0, null, null, Math.PI - w), corner('C4', 5, 1.5, 'C5', -w), corner('C5', 5, 4, 'C1'));
+  const lines = s.idea(r) || r.walls().filter(([a]) => r.dashed.has(a.id)); assert.equal(lines.length, 1); assert.ok(Math.abs(slant(lines) - 45) < 1);
+});
+test('a corner that was hardly seen and lies beside its walls does not slant them', () => {
+  const s = live(), r = s.active; s.square = true; r.drawing = DRAWN; r.begun = true;
+  r.corners.push(...[[0, 0], [5, 0], [5, 2], [3.2, 4], [0, 4]].map(([x, z], i) => ({ ...corner(`C${i}`, x, z), weight: 2, eyes: [1, 2].map(k => ({ x: k, y: 0, z: 2 })) })), { ...corner('C9', 3.6, 2.45), weight: 0.1 });
+  s.fit(r); assert.ok(r.outline()); assert.ok(slant(r.walls()) < 2, JSON.stringify(r.corners.map(c => [c.id, c.x, c.z]))); assert.deepEqual(r.spare.map(c => c.id), ['C9']);
+});
+test('stairs that were seen in part take the place of a short wall, and a doorway in front of them goes', () => {
+  const s = live(), r = s.active, eye = { x: 2, y: 0, z: 2 }, ring = [[0, 0], [1.1, 0], [5, 0.001], [5, 4], [0, 4]]; r.corners.push(...ring.map(([x, z], i) => corner(`C${i}`, x, z, `C${(i + 1) % 5}`)));
+  const to = (x, y, z) => { const d = { x: x - eye.x, y: y - eye.y, z: z - eye.z }, l = Math.hypot(d.x, d.y, d.z); return { x: d.x / l, y: d.y / l, z: d.z / l }; };
+  r.sightings.push({ id: 'D1', type: 'stairs down', eye, left: to(0.25, FLOOR, 0.02), right: to(0.88, FLOOR, 0.02), top: null, shot: 1 }, { id: 'D2', type: 'door', eye, left: to(0.25, FLOOR, 0.02), right: to(0.88, FLOOR, 0.02), top: null, leads: true, shot: 1 });
+  s.placeOpenings(r); s.placeOpenings(r); assert.equal(r.corner('C0').side, 'stairs down'); assert.deepEqual(r.openings.map(o => o.type), ['stairs down']);
+});

@@ -1,10 +1,10 @@
 // Builds a house from pictures. Each picture comes with the phone's exact position and a list of what Claude saw in
 // it. This file turns those into rooms and picks the next place to stand. No browser dependencies.
-import { direction, hitHorizontal, heightAtVertical, transform, squareUp, mainTurn } from './core.js?v=41';
-import { fitDrawing } from './drawing.js?v=41';
-import { compare, moveBy, movePhoto } from './drift.js?v=41';
-import { along, stairWall } from './parts.js?v=41';
-import { SIDES, isStairs, isOpen, suggestions, topAt, moved, footprint } from './extras.js?v=41';
+import { direction, hitHorizontal, heightAtVertical, transform, squareUp, mainTurn } from './core.js?v=42';
+import { fitDrawing } from './drawing.js?v=42';
+import { compare, moveBy, movePhoto } from './drift.js?v=42';
+import { along, stairWall } from './parts.js?v=42';
+import { SIDES, isStairs, isOpen, suggestions, topAt, moved, footprint } from './extras.js?v=42';
 
 /** What to do when the person points out the next corner, after a side of this kind. */
 export const markNext = side => `Where does ${SIDES[side].the} to the right of the yellow line end?`;
@@ -269,8 +269,10 @@ export class Survey {
    * one, moves onto the wall it fits, and goes when it fits none. The same one seen twice becomes one.
    */
   tidy(room, found) {
-    const walls = room.walls(), sure = found.filter(o => o.fixed), out = [];
+    const walls = room.walls(), sure = found.filter(o => o.fixed), steps = found.filter(o => isStairs(o.type) && o.a && o.b), out = [];
     for (const o of found) {
+      // What looked like a doorway in front of stairs is the way onto the stairs.
+      if (!o.fixed && o.type === 'door' && o.a && o.b && steps.some(s => { const k = along(s.a, s.b, o.a, o.b); return k.off < 0.5 && k.to - k.from > 0.5 * Math.min(k.wide, k.length); })) continue;
       if (o.fixed && !o.side && ['door', 'window'].includes(o.type) && o.a && o.b) {
         // One drawn by hand sits in its wall, also after the corner at the end of that wall turned out a bit different.
         const fit = walls.map(([a, b]) => ({ a, b, ...along(a, b, o.a, o.b) })).filter(k => k.off < 0.35 && k.to - k.from > 0.5 * k.wide).sort((p, q) => p.off - q.off)[0];
@@ -741,7 +743,7 @@ export class Survey {
     const starts = room.corners.filter(c => !room.prev(c)), runs = starts.map(c => { const list = []; for (let k = c; k && !list.includes(k); k = room.corner(k.next)) list.push(k); return list; });
     if (!runs.length || runs.length > (loose ? 7 : 5) || room.corners.length < 3 || runs.reduce((n, r) => n + r.length, 0) !== room.corners.length) return;
     const walls = room.walls().map(([a, b]) => ({ angle: bearing(a, b), length: far(a, b) })); if (walls.length < 2) return;
-    const { turn } = mainTurn(walls), off = (w, v) => Math.abs(wrap(w - v)), axes = [0, 1, 2, 3].map(k => turn + k * Math.PI / 2), before = new Map(room.walls().map(([a, b]) => [b, a]));
+    const { turn } = mainTurn([...walls, ...this.rooms.filter(r => r !== room).flatMap(r => r.walls()).map(([a, b]) => ({ angle: bearing(a, b), length: far(a, b) }))]), off = (w, v) => Math.abs(wrap(w - v)), axes = [0, 1, 2, 3].map(k => turn + k * Math.PI / 2), before = new Map(room.walls().map(([a, b]) => [b, a]));
     // Where a wall goes that was not seen is open, but it does not run back along the wall before it.
     const leaves = (a, w) => a.rightWay === null ? !before.has(a) || off(w, bearing(a, before.get(a))) > 0.5 : off(a.rightWay, w) < 0.3, enters = (b, w) => b.leftWay === null ? !b.next || off(w, bearing(b, room.corner(b.next))) > 0.5 : off(b.leftWay, w) < 0.3;
     const faces = (a, b) => [a.rightEye, b.leftEye].every(e => !e || (b.x - a.x) * (e.z - a.z) - (b.z - a.z) * (e.x - a.x) > 0);
@@ -753,16 +755,22 @@ export class Survey {
       return axes.flatMap(k => { const ux = Math.sin(k), uz = -Math.cos(k), l = (b.x - a.x) * ux + (b.z - a.z) * uz, x = { x: a.x + ux * l, z: a.z + uz * l }; return l > 0.15 && far(x, b) > 0.15 && leaves(a, k) && enters(b, bearing(b, x)) && faces(a, x) && faces(x, b) ? [[x]] : []; });
     };
     if (loose) {
-      const join = (a, b) => [[], ...axes.slice(0, 2).map(k => { const ux = Math.sin(k), uz = -Math.cos(k), l = (b.x - a.x) * ux + (b.z - a.z) * uz; return [{ x: a.x + ux * l, z: a.z + uz * l }]; }).filter(([x]) => far(x, a) > 0.15 && far(x, b) > 0.15)].map(w => {
+      // A wall that nobody saw follows the directions of the house: with one corner on the way, or with a step halfway when both ends point the same way.
+      // It is slanted only when what was seen at one of its ends says so, or as a last resort.
+      const join = (a, b) => [[], ...axes.slice(0, 2).flatMap(k => {
+        const ux = Math.sin(k), uz = -Math.cos(k), l = (b.x - a.x) * ux + (b.z - a.z) * uz, to = s => ({ x: a.x + ux * s, z: a.z + uz * s }), x = to(l), m = to(l / 2), side = far(x, b);
+        return Math.abs(l) > 0.15 && side > 0.15 ? [[x], ...(Math.abs(l) > 0.6 ? [[m, { x: m.x + b.x - x.x, z: m.z + b.z - x.z }]] : [])] : [];
+      })].map(w => {
+        const v = bearing(a, b), level = w.length || Math.min(...axes.map(k => off(k, v))) * far(a, b) < 0.16 || axes.some(k => off(k, v) < 0.035), told = !level && [[a.rightWay, v], [b.leftWay, v + Math.PI]].some(([s, t]) => s != null && off(s, t) < 0.15 && !axes.some(k => off(k, s) < 0.2));
         const all = [a, ...w, b], seen = (leaves(a, bearing(a, all[1])) ? 0 : 2) + (enters(b, bearing(b, all.at(-2))) ? 0 : 2) + all.slice(1).filter((p, i) => !faces(all[i], p)).length * 2;
-        return { w, cost: far(a, all[1]) + (w.length ? far(w[0], b) + 0.5 : 0) + seen + (!w.length && !axes.some(k => off(k, bearing(a, b)) < 0.14) ? 1.5 : 0) };
+        return { w, cost: all.slice(1).reduce((n, p, i) => n + far(all[i], p), 0) + 0.5 * w.length + (w.length > 1 ? 0.5 : 0) + seen + (level ? 0 : told ? 0.5 : 20) };
       }).sort((p, q) => p.cost - q.cost);
       const ties = new Map(), tie = (a, b) => { const k = `${a.id} ${b.id}`; if (!ties.has(k)) ties.set(k, join(a, b)); return ties.get(k); };
       let best = null, steps = 0; const go = (used, path, links, cost) => {
-        if (best && cost >= best.cost || ++steps > 4000) return;
+        if (best && cost >= best.cost || ++steps > 20000) return;
         const a = path.at(-1);
-        if (used.length === runs.length) { for (const k of tie(a, path[0])) if (!(best && cost + k.cost >= best.cost) && whole([...path, ...k.w])) best = { links: [...links, [a, k.w[0], path[0]]], cost: cost + k.cost }; return; }
-        for (const { r, k } of runs.filter(r => !used.includes(r)).flatMap(r => tie(a, r[0]).map(k => ({ r, k }))).sort((p, q) => p.k.cost - q.k.cost)) go([...used, r], [...path, ...k.w, ...r], [...links, [a, k.w[0], r[0]]], cost + k.cost);
+        if (used.length === runs.length) { for (const k of tie(a, path[0])) if (!(best && cost + k.cost >= best.cost) && whole([...path, ...k.w])) best = { links: [...links, [a, k.w, path[0]]], cost: cost + k.cost }; return; }
+        for (const { r, k } of runs.filter(r => !used.includes(r)).flatMap(r => tie(a, r[0]).map(k => ({ r, k }))).sort((p, q) => p.k.cost - q.k.cost)) go([...used, r], [...path, ...k.w, ...r], [...links, [a, k.w, r[0]]], cost + k.cost);
       };
       go([runs[0]], runs[0], [], 0);
       if (best) this.tieUp(room, best.links);
@@ -770,8 +778,8 @@ export class Survey {
     }
     const found = [], go = (used, path, links, guess, length) => {
       const a = path.at(-1);
-      if (used.size === runs.length) { for (const w of ways(a, path[0])) if (w.length + guess < 2 && whole([...path, ...w])) found.push({ links: [...links, [a, w[0], path[0]]], guess: guess + w.length, length: length + far(a, path[0]) }); return; }
-      for (const r of runs) if (!used.has(r)) for (const w of ways(a, r[0])) if (w.length + guess < 2) go(new Set([...used, r]), [...path, ...w, ...r], [...links, [a, w[0], r[0]]], guess + w.length, length + far(a, r[0]));
+      if (used.size === runs.length) { for (const w of ways(a, path[0])) if (w.length + guess < 2 && whole([...path, ...w])) found.push({ links: [...links, [a, w, path[0]]], guess: guess + w.length, length: length + far(a, path[0]) }); return; }
+      for (const r of runs) if (!used.has(r)) for (const w of ways(a, r[0])) if (w.length + guess < 2) go(new Set([...used, r]), [...path, ...w, ...r], [...links, [a, w, r[0]]], guess + w.length, length + far(a, r[0]));
     };
     go(new Set([runs[0]]), runs[0], [], 0, 0);
     found.sort((p, q) => p.guess - q.guess || p.length - q.length);
@@ -779,24 +787,24 @@ export class Survey {
     const [best, other] = found; if (!best || best.guess && other && other.length < best.length * 1.3) return;
     this.tieUp(room, best.links);
   }
-  /** Joins the ends of walls, each straight or by way of one corner that was not seen. */
+  /** Joins the ends of walls, each straight or by way of corners that were not seen. */
   tieUp(room, links) {
     for (const c of room.corners) c.own = c.next;
     room.bridged = true; room.dashed = new Set(links.map(([a]) => a.id));
     let n = 0;
-    for (const [a, x, b] of links) {
-      a.next = b.id; if (!x) continue;
-      let id = `K${room.id}-x${n++ || ''}`; while (room.corner(id)) id += 'b'; a.next = id; room.dashed.add(id);
-      room.corners.push({ id, ...x, est: 'guess', guessed: 'told', weight: 0, next: b.id, left: true, right: true, leftWay: null, rightWay: null, leftEye: null, rightEye: null, eyes: [] });
-    }
+    for (const [a, way, b] of links) { let from = a; for (const x of way) {
+      let id = `K${room.id}-x${n++ || ''}`; while (room.corner(id)) id += 'b'; from.next = id; room.dashed.add(id);
+      room.corners.push(from = { id, ...x, est: 'guess', guessed: 'told', weight: 0, next: null, left: true, right: true, leftWay: null, rightWay: null, leftEye: null, rightEye: null, eyes: [] });
+    } from.next = b.id; }
   }
 
   /** Closes an open room of a walkthrough the likeliest way, only while use runs. */
-  withIdea(room, use) {
+  withIdea(room, use, straight = false) {
     if (!this.live || this.hand || room.corners.length < 3 || room.outline()) return use(false);
     this.bridge(room, true);
-    const closed = room.bridged; if (closed) this.placeOpenings(room);
-    try { return use(closed); } finally { if (closed) { this.unfit(room); this.placeOpenings(room); } }
+    const closed = room.bridged, were = this.rooms.flatMap(r => r.corners).filter(c => !c.est || !room.corners.includes(c)).map(c => ({ c, x: c.x, z: c.z }));
+    if (closed) { if (straight) this.fitSquare(); this.placeOpenings(room); }
+    try { return use(closed); } finally { if (closed) { for (const { c, x, z } of were) Object.assign(c, { x, z }); this.unfit(room); this.placeOpenings(room); } }
   }
   /** The walls that would close an open room, as pairs of places, or null. They are shown as dashed lines. */
   idea(room) {
@@ -1141,6 +1149,6 @@ export class Survey {
       const all = o || r.corners;
       return { room: r.id, name: r.name || `Room ${r.id}`, closed: !!o, height: n(r.height), floorArea: o ? n(Math.abs(area(o))) : null, wallColor: r.wallColor, floorColor: r.floorColor,
         corners: all.map(pt), ...(o ? {} : { joined: r.walls().map(w => w.map(c => all.indexOf(c))) }), sides: all.map(c => c.side || 'wall'), ...(r.drawing || r.bridged ? { fromDrawing: (o || r.corners).map(c => c.est || null), notInDrawing: r.spare.length } : {}), openings: r.openings.filter(k => k.mid).map(k => ({ type: k.type, from: pt(k.a), to: pt(k.b), bottom: n(k.low), top: n(k.high), leadsTo: k.to })), ...(idea ? { dashed: o.flatMap((c, i) => r.dashed.has(c.id) ? [i] : []) } : {}) };
-    })) };
+    }, true)) };
   }
 }

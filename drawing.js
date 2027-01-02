@@ -1,6 +1,6 @@
 // A quick drawing of a room: turns a finger stroke into straight walls, and fits them to the corners a scan finds. No browser dependencies.
 // A drawing is { corners: [[x, y], ...], sides: [...] }, clockwise as seen from above, with its longest extent as 1. sides[i] runs from corner i to the next.
-import { mainTurn } from './core.js?v=41';
+import { mainTurn } from './core.js?v=42';
 
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 const area = p => p.reduce((s, a, i) => { const b = p[(i + 1) % p.length]; return s + a[0] * b[1] - b[0] * a[1]; }, 0) / 2;
@@ -116,6 +116,10 @@ export function fitDrawing({ corners }, seen) {
   const flat = corners.map((_, t) => [0, 1].map(k => coordinate(t, k)));
   // A wall that came out backward means that the corners were taken for the wrong ones.
   if (corners.some((a, i) => { const j = (i + 1) % n, b = corners[j], d = [0, 1].map(k => (b[k] - a[k]) * (flat[j][k].v - flat[i][k].v)); return d[0] + d[1] <= 0; })) return null;
+  // A corner that was hardly seen and lies well beside the lines that better corners on its walls set would only slant those walls. It waits until it is seen better.
+  const beside = of.map((t, s) => t === null || seen[s].at != null || seen[s].sure || seen[s].held ? 0 : Math.max(...[0, 1].map(k => Math.abs(flat[t][k].v - p[s][k])))), worst = beside.indexOf(Math.max(...beside));
+  const without = m > 2 && beside[worst] > 0.25 && fitDrawing({ corners }, seen.filter((_, k) => k !== worst));
+  if (without) return { ...without, of: [...without.of.slice(0, worst), null, ...without.of.slice(worst)] };
   // A step in the wall that was drawn but came out nearly flat hangs on a corner that was seen once: often the edge of something in front of it, such as
   // a cabinet. The drawing says more than that, so the step keeps its drawn depth, as a guess, until it is seen better.
   for (let i = 0; i < n; i++) {

@@ -1,7 +1,7 @@
 // Turns the lines of a scan into the parts a room is built from: walls with a thickness and openings in them, doors,
 // windows, stairs and railings. No browser dependencies.
-import { wallTop, feet } from './core.js?v=41';
-import { isStairs, USUAL_THICKNESS as THICK } from './extras.js?v=41';
+import { wallTop, feet } from './core.js?v=42';
+import { isStairs, USUAL_THICKNESS as THICK } from './extras.js?v=42';
 
 const hypot = Math.hypot, list = p => Array.isArray(p) ? p : [p.x, p.z];
 /** Where something from p to q lies along the line from a to b: { from, to, off, length }, with off as how far it is beside it. */
@@ -14,7 +14,8 @@ export function along(a, b, p, q) {
 export function stairWall(walls, p, q) {
   const fits = walls.map(([a, b], index) => ({ index, ...along(a, b, p, q) })).filter(k => k.off < 0.5 && k.to - k.from > 0.5 * k.wide).sort((x, y) => (y.to - y.from) - (x.to - x.from) || x.off - y.off)[0];
   if (!fits) return null;
-  const whole = fits.to - fits.from > 0.6 * fits.length;
+  // Stairs are often seen only in part, so a short rest of the wall beside them belongs to them too.
+  const span = fits.to - fits.from, whole = span > 0.6 * fits.length || span > 0.4 * fits.length && fits.length - span < 0.6;
   return { index: fits.index, whole, from: whole || fits.from < 0.2 ? 0 : fits.from, to: whole || fits.length - fits.to < 0.2 ? fits.length : fits.to };
 }
 

@@ -1,7 +1,7 @@
 // Draws a model as an architect's floor plan: walls filled in, doors with their swing, windows, stairs and sizes.
-import { asBuilt, parts, THICK } from './parts.js?v=41';
-import { FIXTURES, isStairs } from './extras.js?v=41';
-import { feet } from './core.js?v=41';
+import { asBuilt, parts, THICK } from './parts.js?v=42';
+import { FIXTURES, isStairs } from './extras.js?v=42';
+import { feet } from './core.js?v=42';
 
 const INK = '#1b2430', THIN = '#5b6775', TREAD = 0.26, TREADS = 6;
 
