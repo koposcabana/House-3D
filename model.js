@@ -1,6 +1,6 @@
-import { wallTop } from './core.js?v=43';
-import { asBuilt } from './parts.js?v=43';
-import { FIXTURES, SIDES, steps, isStairs, isOpen, typeName } from './extras.js?v=43';
+import { wallTop } from './core.js?v=44';
+import { asBuilt, along } from './parts.js?v=44';
+import { FIXTURES, SIDES, steps, isStairs, isOpen, typeName } from './extras.js?v=44';
 
 const OPENING = { 'half wall': '#ffffff', door: '#ffa24d', 'framed opening': '#ffa24d', window: '#8fd3ff', 'wide opening': '#d9c2ff', stairs: SIDES.stairs.color, 'stairs down': SIDES['stairs down'].color, railing: SIDES.railing.color };
 
@@ -45,7 +45,7 @@ function draw(canvas, { corners, walls, height, heading = 0, you = null, fills =
     g.beginPath(); g.moveTo(x, y); g.arc(x, y, 60, b - 0.35, b + 0.35); g.fill();
     g.fillStyle = '#ffe673'; g.beginPath(); g.arc(x, y, 6, 0, 7); g.fill();
   }
-  const ends = (w, i) => w.ends || [i, (i + 1) % low.length], alone = new Set(walls.flatMap((w, i) => isOpen(w.side) ? [] : ends(w, i)));
+  const ends = (w, i) => w.ends || [i, (i + 1) % low.length], bare = (w, n) => isOpen(w.side) && !openings.some(o => o.header && (f => f.off < 0.3 && f.to - f.from > 0.5 * f.length)(along(...ends(w, n).map(i => corners[i]), o.from, o.to))), alone = new Set(walls.flatMap((w, i) => bare(w, i) ? [] : ends(w, i)));
   walls.forEach((w, n) => {
     const [i, j] = ends(w, n), top = wallTop(corners[i], corners[j], topOf(i), topOf(j), folds).map(p => up(flat(p.at), p.h));
     g.strokeStyle = w.state === 2 ? '#40e673' : w.state === 1 ? '#fff' : '#ffbf33';
@@ -55,8 +55,8 @@ function draw(canvas, { corners, walls, height, heading = 0, you = null, fills =
     }
     if (w.side && w.side !== 'wall') g.strokeStyle = OPENING[w.side];
     line(low[i], low[j], n === active ? 5 : 2.5);
-    // Stairs and railings have no wall above them.
-    if (!isOpen(w.side)) top.slice(1).forEach((p, k) => line(top[k], p, 1)); 
+    // Railings have no wall above them, and stairs only when they begin behind a doorway.
+    if (!bare(w, n)) top.slice(1).forEach((p, k) => line(top[k], p, 1)); 
     for (const c of [i, j]) if (alone.has(c)) line(low[c], high[c], 1);
   });
   // Right angles.
@@ -67,9 +67,9 @@ function draw(canvas, { corners, walls, height, heading = 0, you = null, fills =
   for (const o of openings) {
     const a = flat(o.from), b = flat(o.to), color = OPENING[o.type] || '#fff';
     g.strokeStyle = g.fillStyle = color;
-    if (isStairs(o.type)) { for (const l of flight(o)) l.slice(1).forEach((q, i) => line(up(flat([l[i].x, l[i].z]), l[i].h), up(flat([q.x, q.z]), q.h), 1.5)); continue; }
+    if (isStairs(o.type)) { for (const l of flight(o)) l.slice(1).forEach((q, i) => line(up(flat([l[i].x, l[i].z]), l[i].h), up(flat([q.x, q.z]), q.h), 1.5)); if (!o.header) continue; }
     g.globalAlpha = 0.35;
-    g.beginPath(); [up(a, o.bottom), up(b, o.bottom), up(b, o.top), up(a, o.top)].forEach((p, i, q) => { g[i ? 'lineTo' : 'moveTo'](...at(p)); }); g.closePath(); g.fill();
+    g.beginPath(); [up(a, o.bottom), up(b, o.bottom), up(b, o.header || o.top), up(a, o.header || o.top)].forEach((p, i, q) => { g[i ? 'lineTo' : 'moveTo'](...at(p)); }); g.closePath(); g.fill();
     g.globalAlpha = 1; g.lineWidth = 2; g.stroke();
   }
   for (const k of marks) {

@@ -30,7 +30,7 @@ export const SCHEMA = object({
     type: { type: 'string', enum: ['door', 'framed opening', 'wide opening', 'window', 'stairs', 'stairs down'] },
     left: maybe(point, 'Left side, or null when cut off or hidden.'),
     right: maybe(point, 'Right side, or null when cut off or hidden.'),
-    top: maybe(point, 'A point on its top edge, straight above the middle. Null for stairs, or when out of view.'),
+    top: maybe(point, 'A point on its top edge, straight above the middle. For stairs and wide openings: where the wall or trim above the way through begins. Null when it is open up to the ceiling, or when out of view.'),
     leads_to_room: { type: 'boolean' },
   }) },
   wall_color: maybe({ type: 'string' }, 'Hex color such as #e8e0d0.'),
@@ -99,8 +99,8 @@ Corners
 - Report only this room. Leave out corners seen through a doorway.
 
 Openings
-- Report doors, doorways, wide openings to other rooms, windows and stairs. Report each one once. Use door only when you can see the door itself, open or closed, or its hinges. A doorway with trim around it and no door in it is a framed opening. Where stairs begin right behind a doorway, report only the stairs. Do not report cabinet doors, appliances, mirrors, pictures or screens.
-- For a door or opening, left and right are where its two sides meet the floor. For a window, they are its lower corners. For stairs, they are the two ends of the lowest step you can see, where it meets the floor. For stairs down, they are the two ends of the edge of this floor where the steps begin. Give points only for the opening itself, not its trim.
+- Report doors, doorways, wide openings to other rooms, windows and stairs. Report each one once. Use door only when you can see the door itself, open or closed, or its hinges. A doorway with trim around it and no door in it is a framed opening. Where stairs begin right behind a doorway, report only the stairs, with the top of that doorway as their top. Do not report cabinet doors, appliances, mirrors, pictures or screens.
+- For a door or opening, left and right are where its two sides meet the floor. For a window, they are its lower corners. For stairs, they are the two ends of the lowest step you can see, where it meets the floor. For stairs down, they are the two ends of the edge of this floor where the steps begin. Give points only for the opening itself, not its trim. When only its upper part shows, still report it, with its top.
 - leads_to_room is true for another room, a hallway or a walk-in closet. It is false for windows, stairs of both types, shallow closets and doors that go outside. A closed inside door usually leads to a room.
 
 Colors are the main wall color and the main floor color as they would look in plain daylight, without shadows or tint from lamps.`;
@@ -128,7 +128,7 @@ export function answer(message, width, height) {
   const at = p => p && p.x >= 0 && p.x <= width && p.y >= 0 && p.y <= height ? { x: p.x / width, y: p.y / height } : null;
   const c = a.corner && { ...a.corner, floor: at(a.corner.floor), ceiling: at(a.corner.ceiling), line: at(a.corner.line) };
   return { ...a, corner: c && (c.floor || c.ceiling || c.line) ? c : null, corners: (a.corners || []).map(c => ({ ...c, floor: at(c.floor), ceiling: at(c.ceiling), wall_left: at(c.wall_left), wall_right: at(c.wall_right) })).filter(c => c.floor || c.ceiling),
-    openings: a.openings.map(o => ({ ...o, ...(o.type === 'framed opening' ? { type: 'door', open: true } : o.type === 'door' ? { open: false } : {}), left: at(o.left), right: at(o.right), top: at(o.top) })).filter(o => o.left || o.right),
+    openings: a.openings.map(o => ({ ...o, ...(o.type === 'framed opening' ? { type: 'door', open: true } : o.type === 'door' ? { open: false } : {}), left: at(o.left), right: at(o.right), top: at(o.top) })).filter(o => o.left || o.right || o.top && o.type !== 'window'),
     fixtures: (a.fixtures || []).map(f => ({ ...f, at: at(f.at) })).filter(f => f.at), half_walls: (a.half_walls || []).map(w => ({ left: at(w.left), right: at(w.right), top: at(w.top) })).filter(w => w.left || w.right),
     ceiling_lines: (a.ceiling_lines || []).map(l => ({ start: at(l.start), end: at(l.end) })).filter(l => l.start || l.end) };
 }
@@ -151,7 +151,7 @@ export class Claude {
   /** Switches to another key. */
   use(key) { this.key = key; this.client = null; }
   /** The library is only downloaded when this mode is used. */
-  load() { return this.loading ||= import('./claude/anthropic.js?v=43').catch(e => { this.loading = null; throw e; }); }
+  load() { return this.loading ||= import('./claude/anthropic.js?v=44').catch(e => { this.loading = null; throw e; }); }
   async describe(picture, signal) {
     const sdk = await this.load().catch(() => { throw new AskError('Claude’s connection code did not load. Check the connection, then send the picture again.', 'resend'); });
     this.client ||= new sdk.default({ apiKey: this.key, dangerouslyAllowBrowser: true, timeout: 90000, maxRetries: 2 });

@@ -1,10 +1,10 @@
 // The Edit tools on the finished floor plan: walls on one line, angles, lengths, and what a door or window really is.
-import { angleAt, trouble } from './edits.js?v=43';
-import { feet, parseLength } from './core.js?v=43';
+import { angleAt, trouble } from './edits.js?v=44';
+import { feet, parseLength } from './core.js?v=44';
 
 const BLUE = '#2f7df6', YELLOW = '#e8a100', far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 const between = (p, a, b) => { const l = far(a, b) || 1e-9, t = Math.max(0, Math.min(1, ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / l / l)); return far(p, [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]); };
-const KINDS = [['door', 'Door'], ['framed opening', 'Opening without a door'], ['window', 'Window'], ['nothing', 'Nothing there']];
+const ABOVE = ['stairs', 'stairs down', 'wide opening'], KINDS = [['door', 'Door'], ['framed opening', 'Opening without a door'], ['window', 'Window'], ['nothing', 'Nothing there']];
 /** An angle as people say it: an outside corner of 270° on the inside is a 90° corner too. */
 const said = deg => deg > 180 ? 360 - deg : deg, neat = n => `${+n.toFixed(1)}°`;
 
@@ -30,7 +30,7 @@ export class Editor {
     const walls = model.walls.filter(w => w.room !== undefined).map(w => { const [a, b] = w.ends.map(i => model.corners[i]); return { ...w, a, b, d: between(p, at(a), at(b)) }; }).sort((x, y) => x.d - y.d), wall = walls[0]?.d < 30 && walls[0];
     this.note = '';
     if (this.tool === 'opening') {
-      const o = model.openings.filter(o => KINDS.some(k => k[0] === o.type)).map(o => ({ o, d: between(p, at(o.from), at(o.to)) })).sort((x, y) => x.d - y.d)[0];
+      const o = model.openings.filter(o => ABOVE.includes(o.type) || KINDS.some(k => k[0] === o.type)).map(o => ({ o, d: between(p, at(o.from), at(o.to)) })).sort((x, y) => x.d - y.d)[0];
       if (o?.d < 34) { const room = walls.map(w => ({ w, d: between([(o.o.from[0] + o.o.to[0]) / 2, (o.o.from[1] + o.o.to[1]) / 2], w.a, w.b) })).sort((x, y) => x.d - y.d)[0]?.w.room; this.picked = { room, opening: o.o }; } else this.note = 'Nothing there. Tap right on a door, window or opening.';
     } else if (this.tool === 'angle') {
       const c = walls.map(w => ({ w, d: far(p, at(w.a)) })).sort((x, y) => x.d - y.d)[0];
@@ -91,7 +91,7 @@ export class Editor {
     if (tool === 'line') text = picked ? 'The blue wall stays. Tap each wall that should line up with it.' : 'Tap the wall that should stay where it is.';
     else if (tool === 'angle') { text = picked ? `This corner is ${neat(said(this.angle()))}. The yellow wall turns, and the blue one stays.` : 'Tap a corner to set its angle.'; if (picked) choices = [['90°', () => this.turnTo(90)], ['45°', () => this.turnTo(45)], ['135°', () => this.turnTo(135)], ['Turn the other wall', () => { picked.turn = picked.turn === 'next' ? 'prev' : 'next'; this.show(); }]]; ask = 'Degrees'; } else if (tool === 'length') {
       text = picked ? `This wall is ${feet(this.with(r, () => { const a = r.corner(picked.id), b = r.corner(a.next); return Math.hypot(a.x - b.x, a.z - b.z); }))}. The end with the yellow dot moves.` : 'Tap a wall to change its length.'; if (picked) choices = [['Move the other end', () => { picked.end = picked.end === 'end' ? 'start' : 'end'; this.show(); }]]; ask = 'Such as 9\' 3.5"';
-    } else { text = picked ? 'What is the yellow one?' : 'Tap a door, window or opening to change what it is.'; if (picked) choices = KINDS.filter(k => k[0] !== picked.opening.type).map(([type, label]) => [label, () => { const { from: a, to: b } = picked.opening; this.change({ retype: { x: (a[0] + b[0]) / 2, z: (a[1] + b[1]) / 2, type } }, type === 'nothing' ? 'Took it away.' : `That is now ${type === 'window' ? 'a window' : type === 'door' ? 'a door' : 'an opening without a door'}.`); }]); }
+    } else { text = picked ? ABOVE.includes(picked.opening.type) ? 'Is there wall above the yellow one?' : 'What is the yellow one?' : 'Tap a door, window, opening or stairs to change what it is.'; if (picked && ABOVE.includes(picked.opening.type)) { const { from: a, to: b } = picked.opening, say = (type, note) => () => this.change({ retype: { x: (a[0] + b[0]) / 2, z: (a[1] + b[1]) / 2, type } }, note); choices = picked.opening.header ? [['Open up to the ceiling', say('no header', 'That is now open up to the ceiling.')]] : [['Wall above it', say('header', 'There is now wall above it.')]]; } else if (picked) choices = KINDS.filter(k => k[0] !== picked.opening.type).map(([type, label]) => [label, () => { const { from: a, to: b } = picked.opening; this.change({ retype: { x: (a[0] + b[0]) / 2, z: (a[1] + b[1]) / 2, type } }, type === 'nothing' ? 'Took it away.' : `That is now ${type === 'window' ? 'a window' : type === 'door' ? 'a door' : 'an opening without a door'}.`); }]); }
     ui.how.textContent = this.note ? `${this.note} ${picked && tool === 'line' ? '' : text}`.trim() : text;
     for (const b of ui.tools.children) b.setAttribute('aria-pressed', b.dataset.tool === tool);
     ui.choices.replaceChildren(...choices.map(([label, run]) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.onclick = run; return b; }));

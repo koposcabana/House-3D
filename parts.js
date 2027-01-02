@@ -1,7 +1,7 @@
 // Turns the lines of a scan into the parts a room is built from: walls with a thickness and openings in them, doors,
 // windows, stairs and railings. No browser dependencies.
-import { wallTop, feet } from './core.js?v=43';
-import { isStairs, USUAL_THICKNESS as THICK } from './extras.js?v=43';
+import { wallTop, feet } from './core.js?v=44';
+import { isStairs, USUAL_THICKNESS as THICK } from './extras.js?v=44';
 
 const hypot = Math.hypot, list = p => Array.isArray(p) ? p : [p.x, p.z];
 /** Where something from p to q lies along the line from a to b: { from, to, off, length }, with off as how far it is beside it. */
@@ -28,13 +28,13 @@ export function asBuilt(model) {
     const walls = all.filter(w => !w.side || w.side === 'wall'), hit = stairWall(walls.map(w => w.ends.map(i => corners[i])), o.from, o.to);
     if (!hit) { openings.push(o); continue; }
     const w = walls[hit.index];
-    if (!cuts.has(w)) cuts.set(w, { ...hit, type: o.type });
+    if (!cuts.has(w)) cuts.set(w, { ...hit, type: o.type, header: o.header });
   }
   const walls = all.flatMap(w => {
     const cut = cuts.get(w);
     if (!cut) return [w];
     const [i, j] = w.ends, [a, b] = [corners[i], corners[j]], l = hypot(b[0] - a[0], b[1] - a[1]), add = t => t <= 0 ? i : t >= l ? j : corners.push([a[0] + (b[0] - a[0]) * t / l, a[1] + (b[1] - a[1]) * t / l]) - 1, [s, e] = [add(cut.from), add(cut.to)];
-    openings.push({ type: cut.type, from: corners[s], to: corners[e], bottom: 0, top: 0.36 });
+    openings.push({ type: cut.type, from: corners[s], to: corners[e], bottom: 0, top: 0.36, header: cut.header });
     return [[i, s, 'wall'], [s, e, cut.type], [e, j, 'wall']].filter(([p, q]) => p !== q).map(([p, q, side]) => ({ ...w, ends: [p, q], side, label: w.label && feet(hypot(corners[q][0] - corners[p][0], corners[q][1] - corners[p][1])) }));
   });
   const tops = model.tops && corners.map((c, i) => model.tops[i] ?? model.height);
@@ -59,7 +59,7 @@ function loops(walls, corners) {
 /**
  * The parts of a model from asBuilt. Each wall has its inner ends a and b, its outer ends c (beside b) and d (beside a), its
  * length, the way out as nx and nz, holes for doors and windows as { type, from, to, low, high } along it, and top as { t, h } points.
- * Lines without a wall are in open, with their type.
+ * Lines without a wall are in open, with their type, and header as the height where wall begins above them.
  */
 export function parts(model) {
   const { corners, height } = model, walls = [], open = [], floors = [], solid = w => !w.side || w.side === 'wall';
@@ -71,7 +71,10 @@ export function parts(model) {
       return { w, a, b, length, ux: (b[0] - a[0]) / length, uz: (b[1] - a[1]) / length, nx: (b[1] - a[1]) / length, nz: -(b[0] - a[0]) / length, label: w.label, color: w.color };
     });
     made.forEach((m, i) => {
-      if (!solid(m.w)) { open.push({ ...m, type: m.w.side }); return; }
+      if (!solid(m.w)) {
+        const o = (model.openings || []).find(o => o.header && (isStairs(o.type) || o.type === 'wide opening') && (f => f.off < 0.3 && f.to - f.from > 0.5 * m.length)(along(m.a, m.b, o.from, o.to)));
+        open.push({ ...m, type: m.w.side, ...(o ? { header: o.header, top: wallTop(m.a, m.b, heightOf(m.w.ends[0]), heightOf(m.w.ends[1]), model.folds).map(p => ({ t: hypot(p.at[0] - m.a[0], p.at[1] - m.a[1]), h: p.h })) } : {}) }); return;
+      }
       const turn = (p, k) => { const o = made[k < 0 && closed ? made.length - 1 : k === made.length && closed ? 0 : k], dot = o ? m.nx * o.nx + m.nz * o.nz : 0, join = o && o !== m && solid(o.w) && dot > -0.7; return join ? [p[0] + THICK * (m.nx + o.nx) / (1 + dot), p[1] + THICK * (m.nz + o.nz) / (1 + dot)] : [p[0] + THICK * m.nx, p[1] + THICK * m.nz]; };
       const top = wallTop(m.a, m.b, heightOf(m.w.ends[0]), heightOf(m.w.ends[1]), model.folds).map(p => ({ t: hypot(p.at[0] - m.a[0], p.at[1] - m.a[1]), h: p.h }));
       walls.push({ ...m, c: turn(m.b, i + 1), d: turn(m.a, i - 1), holes: [], top });

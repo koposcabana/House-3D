@@ -1,10 +1,10 @@
 // Photo mode: one picture at a time. Claude finds the corners, and a light shows where to take the next picture.
-import * as C from './core.js?v=43';
-import { Survey, markNext } from './survey.js?v=43';
-import { FIXTURES, SIDES, isStairs, isOpen, typeName, steps, topEdge, topAt, say, lookAt, halfWallEnd, counts, footprint, thickness, usualThickness } from './extras.js?v=43';
-import { Painter, ring, dot, nameWall } from './draw.js?v=43';
-import { turnTo, lostText } from './guide.js?v=43';
-import { FLOOR, CEILING } from './corner.js?v=43';
+import * as C from './core.js?v=44';
+import { Survey, markNext } from './survey.js?v=44';
+import { FIXTURES, SIDES, isStairs, isOpen, typeName, steps, topEdge, topAt, say, lookAt, halfWallEnd, counts, footprint, thickness, usualThickness } from './extras.js?v=44';
+import { Painter, ring, dot, nameWall } from './draw.js?v=44';
+import { turnTo, lostText } from './guide.js?v=44';
+import { FLOOR, CEILING } from './corner.js?v=44';
 
 const GREEN = [0.25, 0.9, 0.45, 1], AMBER = [1, 0.75, 0.2, 1], WHITE = [1, 1, 1, 0.95], FAINT = [1, 1, 1, 0.3], BLUE = [0.35, 0.7, 1, 1], LIGHT = [1, 0.9, 0.45, 1];
 const OPENING = { door: [1, 0.64, 0.3, 1], window: [0.56, 0.83, 1, 1], 'wide opening': [0.85, 0.76, 1, 1], stairs: [1, 0.54, 0.82, 1], 'stairs down': [1, 0.54, 0.82, 1], railing: [0.5, 0.88, 0.82, 1] }, TINT = [0.35, 0.7, 1, 0.16], PINK = [1, 0.54, 0.82, 1];
@@ -967,7 +967,7 @@ export class PhotoScan {
           mesh[guess ? 'dashed' : 'line']({ x: a.x, y, z: a.z }, { x: b.x, y, z: b.z }, k, open ? OPENING[a.side] : guess ? AMBER : color);
           if (mine && this.grab?.wall === a) mesh.line({ x: a.x, y, z: a.z }, { x: b.x, y, z: b.z }, LINE * 4, LIGHT);
           if ((this.choosing?.corner || this.aligning) === a.id) mesh.line({ x: a.x, y, z: a.z }, { x: b.x, y, z: b.z }, LINE * 4, BLUE);
-          if (isOpen(a.side)) continue; // Nothing above them.
+          if (isOpen(a.side) && !r.openings.some(o => o.header && o.id === `S${a.id}`)) continue; // Nothing above them.
           const edge = topEdge(r, a, b).map(q => ({ x: q.x, y: q.h ? y + q.h : top, z: q.z }));
           const held = mine && this.grab?.top, setting = mine && p?.mark === 'height' && !this.lining;
           edge.slice(1).forEach((q, i) => mesh.line(edge[i], q, held || setting ? LINE * 4 : k, held ? LIGHT : setting ? GREEN : color));
@@ -1005,10 +1005,10 @@ export class PhotoScan {
         else if (edge) dot(mesh, { x: edge.x, y, z: edge.z }, C.distance(this.camera, { x: edge.x, y, z: edge.z }) * 1.4, OPENING[put]);
         if (!put && g && c && this.side !== 'wall' && flat(c, g) > 0.3) this.opening({ type: this.side, a: c, b: g, low: 0, high: this.side === 'railing' ? 0.95 : 2.4 }, y);
       }
-      // A corner the person tapped, and the line on which it must lie until it was tapped from another spot.
+      // A corner the person tapped, and an upright line about where it is until it was tapped from another spot.
       if (this.tip) dot(mesh, this.tip.at, C.distance(this.camera, this.tip.at) * 2, BLUE);
-      const half = this.walk && s.halfTold;
-      if (half) mesh.dashed({ x: half.eye.x + Math.sin(half.way) * 0.4, y, z: half.eye.z - Math.cos(half.way) * 0.4 }, { x: half.eye.x + Math.sin(half.way) * 7, y, z: half.eye.z - Math.cos(half.way) * 7 }, LINE * 1.5, BLUE);
+      const half = this.walk && this.half;
+      if (half) { const at = { x: half.eye.x + Math.sin(half.way) * half.away, z: half.eye.z - Math.cos(half.way) * half.away }; mesh.dashed({ ...at, y }, { ...at, y: y + s.tall(s.active) }, LINE * 2, BLUE); }
       this.wall(m, p, y);
       this.wallTag.style.background = g ? '#40e673' : '';
       if (g) nameWall(this.wallTag, m, this.putting ? `Edge of the ${this.putting.type}?` : this.hand && !g.closes ? '' : g.closes ? 'Back at the start?' : { wall: 'Next corner?', stairs: 'End of the step?', 'stairs down': 'End of the stairs?', railing: 'End of the railing?' }[this.side] || 'End of the opening?', () => ({ x: g.x, y: y + 0.6, z: g.z }));
@@ -1060,7 +1060,7 @@ export class PhotoScan {
   /** The outline of a door, window or flight of stairs. */
   opening(o, y) {
     const { mesh } = this, color = OPENING[o.type] || WHITE, at = (c, h) => ({ x: c.x, y: y + h, z: c.z });
-    if (isStairs(o.type)) { for (const l of steps(o.a, o.b, o.type)) l.slice(1).forEach((q, i) => mesh.line(at(l[i], l[i].h), at(q, q.h), LINE * 1.2, color)); return; }
+    if (isStairs(o.type)) { for (const l of steps(o.a, o.b, o.type)) l.slice(1).forEach((q, i) => mesh.line(at(l[i], l[i].h), at(q, q.h), LINE * 1.2, color)); if (!o.header) return; o = { ...o, low: 0, high: o.header }; }
     const q = [at(o.a, o.low), at(o.b, o.low), at(o.b, o.high), at(o.a, o.high)];
     mesh.quad(q, [...color.slice(0, 3), 0.15]);
     q.forEach((a, i) => mesh.line(a, q[(i + 1) % 4], LINE * 1.5, color));
@@ -1125,7 +1125,7 @@ async function jpeg({ pixels, width, height }) {
 
 /** What drawModel needs to show every room. Works on a live survey. */
 export function houseModel(s, scale = 1) {
-  const corners = [], walls = [], fills = [], openings = (s?.rooms || []).flatMap(r => r.openings.filter(o => o.mid).map(o => ({ type: o.type, from: [o.a.x, o.a.z], to: [o.b.x, o.b.z], bottom: o.low, top: o.high })));
+  const corners = [], walls = [], fills = [], openings = (s?.rooms || []).flatMap(r => r.openings.filter(o => o.mid).map(o => ({ type: o.type, from: [o.a.x, o.a.z], to: [o.b.x, o.b.z], bottom: o.low, top: o.high, header: o.header || null })));
   let height = C.DEFAULT_HEIGHT;
   for (const r of s?.rooms || []) {
     const first = corners.length, mine = r === s.active, outline = r.outline();

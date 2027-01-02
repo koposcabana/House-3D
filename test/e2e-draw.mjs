@@ -52,7 +52,7 @@ async function trace() {
 async function again() {
   const context = await browser.newContext({ viewport: { width: 412, height: 915 } }), page = await context.newPage(), errors = []; page.on('pageerror', e => errors.push(e.message)); await page.goto(url);
   await page.evaluate(async () => {
-    const { Survey } = await import('./survey.js?v=43'), { look } = await import('./test/math.js'), { describe } = await import('./test/house.js'), s = new Survey(-1.4); s.live = true; const poly = [[0, 0], [4, 0], [4, 3], [0, 3]];
+    const { Survey } = await import('./survey.js?v=44'), { look } = await import('./test/math.js'), { describe } = await import('./test/house.js'), s = new Survey(-1.4); s.live = true; const poly = [[0, 0], [4, 0], [4, 3], [0, 3]];
     for (let i = 0; i < 10; i++) { const a = i * 0.63, o = { x: 1.8, y: 0, z: 1.4 }, { pose, view, projection } = look(o, { x: o.x + 2 * Math.sin(a), y: -0.7, z: o.z - 2 * Math.cos(a) }, true), photo = { camera: o, matrix: pose, view, projection }; s.apply({ photo, seen: describe(photo, { height: 2.4, openings: [], blind: poly[2], rooms: [{ name: 'den', poly }] }, -1.4), spots: {}, live: true, wanted: 'walk' }); }
     const r = s.toResult({ version: 'web-0.29', mode: 'walk', finished: false, ai: { dollars: 0.5 }, log: s.record() }); r.rooms[0].corners = r.rooms[0].corners.slice(0, 3); r.rooms[0].closed = false; const key = (await (await fetch('app.js')).text()).match(/SAVED = '([^']+)'/)[1]; localStorage.setItem(key, JSON.stringify(r));
   });

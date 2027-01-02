@@ -1,10 +1,10 @@
 // Walkthrough: the person just walks. Pictures are taken on their own whenever the view is steady and new, Claude reads
 // them in the background, and the parts of the house appear and get corrected along the way.
-import * as C from './core.js?v=43';
-import { inPicture } from './survey.js?v=43';
-import { FLOOR, CEILING } from './corner.js?v=43';
-import { moveBy, movePhoto, about, part, between, agree, leapt } from './drift.js?v=43';
-import { PhotoScan } from './photo.js?v=43';
+import * as C from './core.js?v=44';
+import { inPicture } from './survey.js?v=44';
+import { FLOOR, CEILING } from './corner.js?v=44';
+import { moveBy, movePhoto, about, part, between, agree, leapt } from './drift.js?v=44';
+import { PhotoScan } from './photo.js?v=44';
 
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 export const BATCH = 40, AT_ONCE = 4;
@@ -152,9 +152,15 @@ export class Walk extends PhotoScan {
   get walk() {
     const p = this.plan;
     return { off: this.off, query: this.query, probing: !!this.probe, dashed: this.dashed, paused: this.paused, sent: this.sent, dollars: this.claude.cost, reading: this.reading.length, full: this.sent >= this.limit, behind: this.reading.length >= AT_ONCE, ending: this.ending, unsure: this.unsure?.why, stuck: !!this.unsure?.stuck, spin: this.spin && { done: this.spin.parts.size, of: PARTS, last: this.spin.last }, done: p?.kind === 'done', rooms: this.survey?.rooms.length || 0,
-      hint: this.survey?.halfTold ? 'Take a few steps to the side, then tap the same corner again. It lies on the blue line.' : this.path - this.good > 14 && this.survey?.rooms.length + this.survey?.active.corners.length > 3 ? 'Look back at two corners you already have, or tap Something is off, so I can check that I am still in step.' : this.slip ? 'The windows and doors here are not where I drew them. Point at them and tap Something is off.' : this.dashed ? 'If the dashed lines are right, tap the button that says so. If not, look at those corners, or tap one where it really is.' : p?.guess ? 'The dashed corner is only my guess. Look at it, or tap it, so I know where it really is.' : this.open > 11 ? 'I cannot close this room yet. Tap Pause, then Draw this room, and I fit the corners to your drawing.' : p?.kind === 'corner' && p.corner ? 'Next, look along the wall from the yellow line. If I miss a corner, tap it.' : p?.kind === 'ceiling' ? 'Tilt up to where the walls meet the ceiling.' : p?.kind === 'wall' ? 'I have not seen all the walls of this room yet.' : p?.kind === 'door' ? 'This room is done. Walk on to the next one.' : p?.kind === 'done' ? 'Every room I know about is mapped.' : 'Look at where the walls meet the floor.' };
+      hint: this.half ? 'Take a few steps to the side, then tap the same corner again. The blue upright line is my guess of where it is.' : this.path - this.good > 14 && this.survey?.rooms.length + this.survey?.active.corners.length > 3 ? 'Look back at two corners you already have, or tap Something is off, so I can check that I am still in step.' : this.slip ? 'The windows and doors here are not where I drew them. Point at them and tap Something is off.' : this.dashed ? 'If the dashed lines are right, tap the button that says so. If not, look at those corners, or tap one where it really is.' : p?.guess ? 'The dashed corner is only my guess. Look at it, or tap it, so I know where it really is.' : this.open > 11 ? 'I cannot close this room yet. Tap Pause, then Draw this room, and I fit the corners to your drawing.' : p?.kind === 'corner' && p.corner ? 'Next, look along the wall from the yellow line. If I miss a corner, tap it.' : p?.kind === 'ceiling' ? 'Tilt up to where the walls meet the ceiling.' : p?.kind === 'wall' ? 'I have not seen all the walls of this room yet.' : p?.kind === 'door' ? 'This room is done. Walk on to the next one.' : p?.kind === 'done' ? 'Every room I know about is mapped.' : 'Look at where the walls meet the floor.' };
   }
 
+  /** A corner that waits for a second tap. After a while, or from far away, the person has moved on, so it no longer shows. */
+  get half() {
+    const k = this.survey?.halfTold, now = performance.now(); if (!k) return null;
+    const id = `${this.survey.active.id} ${this.survey.active.sights.indexOf(k)}`; if (this.halfSince?.id !== id) this.halfSince = { id, time: now };
+    return now - this.halfSince.time < 40000 && Math.hypot(k.eye.x - this.camera.x, k.eye.z - this.camera.z) < 4 ? k : null;
+  }
   /** Whether dashed lines are shown that the person can agree with. */
   get dashed() { const s = this.survey, r = s?.active; return !!r && (r.outline() ? r.bridged || r.corners.some(c => c.est) : !!s.idea(r)); }
   /** Compares one view that the person says is wrong with the lines, and sets right what is off. */

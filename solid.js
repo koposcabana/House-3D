@@ -1,7 +1,7 @@
 // Draws a model as solid parts in 3D. The walls between the viewer and the room turn to glass, so the inside stays in view.
-import { asBuilt, parts, pieces, triangles, THICK } from './parts.js?v=43';
-import { FIXTURES, isStairs } from './extras.js?v=43';
-import { feet } from './core.js?v=43';
+import { asBuilt, parts, pieces, triangles, THICK } from './parts.js?v=44';
+import { FIXTURES, isStairs } from './extras.js?v=44';
+import { feet } from './core.js?v=44';
 
 const TREAD = 0.26, RISE = 0.18, STEPS = 6, rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
 const WALL = '#e9e6df', FLOOR = '#8d8a83', DOOR = '#b07a45', GLASS = '#8fc7ee', STAIR = '#d9b48c', RAIL = '#7f8b98', EDGE = '#1b2430';
@@ -39,6 +39,8 @@ export function shape(model, near = () => false) {
     }
   }
   for (const o of open) {
+    // The wall above the way through.
+    if (o.header) o.top.slice(1).forEach((q, i) => { const p = o.top[i]; if (Math.min(p.h, q.h) > o.header + 0.01) s.block([on(o, p.t), on(o, q.t), on(o, q.t, THICK), on(o, p.t, THICK)], o.header, [p.h, q.h, q.h, p.h], rgb(o.color || WALL), near(o.nx, o.nz)); });
     if (isStairs(o.type)) for (let i = 0; i < STEPS; i++) {
       const base = [on(o, 0, i * TREAD), on(o, o.length, i * TREAD), on(o, o.length, (i + 1) * TREAD), on(o, 0, (i + 1) * TREAD)];
       if (o.type === 'stairs') s.block(base, 0, (i + 1) * RISE, rgb(STAIR)); else s.block(base, -(STEPS + 1) * RISE, -(i + 1) * RISE, rgb(STAIR));

@@ -35,3 +35,7 @@ test('a doorway without a door: most pictures decide, and the person decides ove
   const say = type => answer({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify({ corners: [], openings: [{ type, left: { x: 10, y: 10 }, right: { x: 50, y: 10 }, top: null, leads_to_room: true }] }) }] }, 100, 100).openings[0];
   assert.deepEqual([say('framed opening').type, say('framed opening').open, say('door').open, say('window').open], ['door', true, false, undefined]);
 });
+test('an opening of which only the top shows is kept, but not such a window', () => {
+  const say = type => answer({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify({ corners: [], openings: [{ type, left: null, right: null, top: { x: 50, y: 20 }, leads_to_room: false }] }) }] }, 100, 100).openings.length;
+  assert.deepEqual(['stairs down', 'framed opening', 'window'].map(say), [1, 1, 0]);
+});

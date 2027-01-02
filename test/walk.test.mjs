@@ -105,3 +105,17 @@ test('two windows side by side stay two when some pictures took them for one, an
   const all = s.active.openings.filter(o => o.type === 'window' && o.mid).map(o => [Math.min(o.a.x, o.b.x), Math.max(o.a.x, o.b.x)]).sort((a, b) => a[0] - b[0]); assert.equal(all.length, 2, JSON.stringify(all));
   [[1.2, 1.9], [2.05, 2.75]].forEach((w, i) => assert.ok(Math.abs(all[i][0] - w[0]) < 0.05 && Math.abs(all[i][1] - w[1]) < 0.05, JSON.stringify(all)));
 });
+
+test('stairs and wide openings have a header when wall was seen above them, and the person decides over it', () => {
+  const room = (over, sides = ['wall', 'stairs', 'wall', 'wall'], more = {}) => { const house = { height: 2.5, rooms: [{ name: 'kitchen', poly: [[0, 0], [5, 0], [5, 1], [0, 1]], sides }], openings: [], ...more }, s = start(); for (const [x, z] of [[2, 0.5], [3, 0.6]]) for (let i = 0; i < 10; i++) for (const y of [-0.7, 0.1]) { const photo = shoot({ x, y: 0, z }, { x: x + 2 * Math.sin(i * 0.6283), y, z: z - 2 * Math.cos(i * 0.6283) }); s.apply({ photo, seen: over(describe(photo, house, FLOOR)), spots: {}, live: true, wanted: 'walk' }); } assert.ok(s.active.outline()); return s; }, stairs = s => s.active.openings.find(o => o.type === 'stairs');
+  const topped = room(k => k, undefined, { header: 2.1 }), k = stairs(topped); near({ x: k.header, z: 0 }, [2.1, 0], 0.03); near({ x: stairs(Survey.replay(topped.record())).header, z: 0 }, [k.header, 0], 0.001); assert.ok(topped.toResult().rooms[0].openings[0].header > 2);
+  const bare = room(k => k); assert.equal(stairs(bare).header, null); const { x, z } = stairs(bare).mid; bare.decide({ retype: { x, z, type: 'header' } }); assert.equal(stairs(bare).header, 2.03); bare.undo(); assert.equal(stairs(bare).header, null);
+  topped.decide({ retype: { x, z, type: 'no header' } }); assert.equal(stairs(topped).header, null);
+  // A doorway seen there has wall above it, also when its top never showed.
+  const door = room(k => ({ ...k, openings: k.openings.flatMap(o => o.type === 'stairs' ? [o, { ...o, type: 'door', open: true, top: null }] : [o]) })); assert.equal(stairs(door).header, 2.03); assert.equal(door.active.openings.length, 1);
+});
+test('one tap places a corner where the directions of two loose walls meet, and otherwise the line on screen stands on the nearest one', () => {
+  const s = start(), r = s.rooms[0], c = (id, x, z, next = null) => ({ id, x, z, next, weight: 1, guessed: false, leftWay: null, rightWay: null, leftEye: null, rightEye: null, eyes: [] });
+  r.corners = [c('A', 5, 0, 'B'), c('B', 5, 4, 'D'), c('D', 0, 4)]; s.count = 9; assert.equal(tapped(s, 2.5, 2.2, [0, 0]), 'placed'); near(r.corners.find(k => k.told), [0, 0], 0.05); assert.equal(s.halfTold, undefined);
+  const q = start(), k = q.rooms[0]; k.corners = [c('A', 5, 0, 'B'), c('B', 5, 4)]; q.count = 9; q.tell(k, shoot({ x: 3, y: 0, z: 2.2 }, { x: 1, y: -0.3, z: 0 }), { line: { x: 0.5, y: 0.5 }, right_side: 'wall' }, []); assert.equal(q.said, 'again'); const h = q.halfTold; near({ x: h.eye.x + Math.sin(h.way) * h.away, z: h.eye.z - Math.cos(h.way) * h.away }, [1, 0], 0.05);
+});

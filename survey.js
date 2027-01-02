@@ -1,11 +1,11 @@
 // Builds a house from pictures. Each picture comes with the phone's exact position and a list of what Claude saw in
 // it. This file turns those into rooms and picks the next place to stand. No browser dependencies.
-import { direction, hitHorizontal, heightAtVertical, transform, squareUp, mainTurn } from './core.js?v=43';
-import { fitDrawing } from './drawing.js?v=43';
-import { compare, moveBy, movePhoto } from './drift.js?v=43';
-import { along, stairWall } from './parts.js?v=43';
-import { edit, hold, release } from './edits.js?v=43';
-import { SIDES, isStairs, isOpen, suggestions, topAt, moved, footprint } from './extras.js?v=43';
+import { direction, hitHorizontal, heightAtVertical, transform, squareUp, mainTurn } from './core.js?v=44';
+import { fitDrawing } from './drawing.js?v=44';
+import { compare, moveBy, movePhoto } from './drift.js?v=44';
+import { along, stairWall } from './parts.js?v=44';
+import { edit, hold, release } from './edits.js?v=44';
+import { SIDES, isStairs, isOpen, suggestions, topAt, moved, footprint } from './extras.js?v=44';
 
 /** What to do when the person points out the next corner, after a side of this kind. */
 export const markNext = side => `Where does ${SIDES[side].the} to the right of the yellow line end?`;
@@ -202,7 +202,7 @@ export class Survey {
       if (e.moveWall) release(r, [e.moveWall.id, r.corner(e.moveWall.id)?.next]);
       if (e.moveWall) this.shiftWall(r, e.moveWall);
       edit(this, r, e);
-      if (e.retype) r.retyped = [...r.retyped.filter(k => far(k, e.retype) > 0.3), e.retype];
+      if (e.retype) r.retyped = [...r.retyped.filter(k => far(k, e.retype) > 0.3 || /header/.test(k.type) !== /header/.test(e.retype.type)), e.retype];
       if (e.resize) this.resize(e.resize);
       if (e.join) { const c = r.corner(e.join[0]); c.next = e.join[1]; if (e.side) Object.assign(c, { side: e.side, sideSet: true, picked: !!e.picked }); }
       if (e.skipWall) r.skipped.add(e.skipWall);
@@ -383,6 +383,7 @@ export class Survey {
     for (const r of this.rooms) {
       for (const c of r.corners) { Object.assign(c, move(c)); c.eyes = c.eyes.map(k => ({ ...k, ...move(k) })); for (const k of ['leftEye', 'rightEye']) if (c[k]) c[k] = { ...c[k], ...move(c[k]) }; }
       for (const s of r.sightings) s.eye = { ...s.eye, ...move(s.eye) };
+      for (const s of r.sights) { s.eye = move(s.eye); s.away *= by; }
       for (const k of [...r.fixed, ...r.extras, ...r.partials]) moved(k, move);
       r.heights = r.heights.map(h => h * by); r.measured = r.measured.map(h => h * by);
     }
@@ -626,6 +627,7 @@ export class Survey {
     for (const r of this.rooms) {
       for (const c of r.corners) { Object.assign(c, move(c)); c.eyes = c.eyes.map(move); for (const k of ['leftEye', 'rightEye']) c[k] &&= move(c[k]); }
       for (const s of r.sightings) s.eye = move(s.eye);
+      for (const s of r.sights) s.eye = move(s.eye);
       for (const k of [...r.fixed, ...r.extras, ...r.partials, ...r.hints.map(h => h.item)]) moved(k, move);
       this.placeOpenings(r);
     }
@@ -677,14 +679,27 @@ export class Survey {
     // Walls that lead away from a corner to an end that is not known yet.
     const walls = room.corners.flatMap(c => [...(!c.next && c.rightWay !== null ? [{ c, right: true, at: cross(c, c.rightWay, 0.3) }] : []), ...(!room.prev(c) && c.leftWay !== null ? [{ c, right: false, at: cross(c, c.leftWay, 0.3) }] : [])]).filter(k => k.at);
     const one = walls.length && walls.every(k => far(k.at, walls[0].at) < 0.4), again = [...room.sights].reverse().filter(s => !s.done).map(s => ({ s, at: cross(s.eye, s.way, 0.4) })).find(k => k.at);
-    const at = again ? again.at : one ? { x: walls.reduce((s, k) => s + k.at.x, 0) / walls.length, z: walls.reduce((s, k) => s + k.at.z, 0) / walls.length } : null;
-    if (!at) { room.sights.push({ eye: { x: eye.x, z: eye.z }, way, done: false }); this.said = 'again'; return; }
+    // Walls follow the directions of the house, so a place where lines from two loose ends meet the line of sight is that corner.
+    const lead = again || one ? [] : this.leads(room).flatMap(({ c, w }) => { const at = cross(c, w, 0.1); return at ? [{ c, at }] : []; }), block = this.onWall(room, eye, { x: Math.sin(way), y: 0, z: -Math.cos(way) }), deep = k => far(k, eye), clear = lead.filter(k => !block || deep(k.at) < deep(block) + 0.15);
+    const pairs = clear.flatMap((k, i) => clear.slice(i + 1).filter(q => q.c !== k.c && far(q.at, k.at) < 0.2).map(q => middle(k.at, q.at))), meet = pairs.length && pairs.every(p => far(p, pairs[0]) < 0.3) ? pairs[0] : null;
+    const at = again ? again.at : one ? { x: walls.reduce((s, k) => s + k.at.x, 0) / walls.length, z: walls.reduce((s, k) => s + k.at.z, 0) / walls.length } : meet;
+    if (!at) {
+      // How far away it is stays open. For the line on screen, the nearest place that fits is the best guess.
+      const away = Math.min(...[...clear, ...walls].map(k => deep(k.at)).filter(d => d > 0.6), block ? deep(block) : 9);
+      room.sights.push({ eye: { x: eye.x, z: eye.z }, way, done: false, away: away < 9 ? away : 2.5 }); this.said = 'again'; return;
+    }
     if (again) again.s.done = true;
     let c = room.corners.find(k => far(k, at) < 0.3);
     if (!c) { c = { id: `C${++this.count}`, ...at, weight: 0.2, guessed: 'told', next: null, leftWay: null, rightWay: null, leftEye: null, rightEye: null, eyes: [] }; room.corners.push(c); }
     Object.assign(c, { told: true, left: true, right: true, side: c.side || (SIDES[told.right_side] ? told.right_side : null) }); c.eyes.push(eye);
     for (const k of walls) if (k.c !== c && far(k.at, at) < 0.4) { if (k.right && !k.c.next && !room.prev(c)) k.c.next = c.id; else if (!k.right && !c.next && !room.prev(k.c)) c.next = k.c.id; }
     this.said = 'placed';
+  }
+  /** The ways in which walls may go on from corners that miss one: along the directions of the house, but not back along the wall that is there. */
+  leads(room) {
+    const walls = this.rooms.flatMap(r => r.walls()).map(([a, b]) => ({ angle: bearing(a, b), length: far(a, b) })); if (!walls.length) return [];
+    const { turn } = mainTurn(walls), axes = [0, 1, 2, 3].map(k => turn + k * Math.PI / 2);
+    return room.corners.flatMap(c => { const before = room.prev(c), next = room.corner(c.next), there = before || next; return before && next ? [] : axes.filter(w => !there || Math.abs(wrap(w - bearing(c, there))) > 0.5).map(w => ({ c, w })); });
   }
   /** The last line of sight to a corner that still needs a second look, or undefined. */
   get halfTold() { return this.active.sights.filter(s => !s.done).at(-1); }
@@ -992,11 +1007,39 @@ export class Survey {
     room.openings = found.map(k => ({ ...k, to: room.leadsTo.get(k.id) ?? null, mid: k.a && k.b ? { x: (k.a.x + k.b.x) / 2, z: (k.a.z + k.b.z) / 2 } : null }));
     // What the person says that one is counts more. It is found again by its place.
     for (const t of room.retyped) {
+      if (/header/.test(t.type)) continue;
       const k = room.openings.filter(o => o.mid && !o.side).sort((p, q) => far(p.mid, t) - far(q.mid, t))[0]; if (!k || far(k.mid, t) > 0.6) continue;
       if (t.type === 'nothing') { room.openings = room.openings.filter(o => o !== k); continue; }
       if ((t.type === 'window') !== (k.type === 'window')) [k.low, k.high] = usual[t.type] || [0, 2.03];
       k.open = t.type === 'framed opening'; k.type = k.open ? 'door' : t.type;
     }
+    for (const k of room.openings) if (k.mid && (isStairs(k.type) || k.type === 'wide opening')) {
+      k.header = this.header(room, k, tall);
+      if (k.type === 'wide opening') k.high = k.header || tall;
+    }
+  }
+  /**
+   * How high the way through to stairs or another room is when there is wall above it, or null when it is open up to the ceiling. Pictures
+   * tell it by the top they saw there. A doorway seen at that place has wall above it too, also when its top was out of view.
+   */
+  header(room, { a, b, mid }, tall) {
+    const told = room.retyped.filter(t => /header/.test(t.type) && far(t, mid) < 0.6).at(-1); if (told?.type === 'no header') return null;
+    const l = far(a, b) || 1e-9, ux = (b.x - a.x) / l, uz = (b.z - a.z) / l, tops = [], alone = []; let framed = 0;
+    for (const s of room.sightings) {
+      if (s.type === 'window') continue;
+      const hit = d => { const det = d && d.x * uz - d.z * ux; if (!d || Math.abs(det) < 0.05) return null; const t = ((a.x - s.eye.x) * uz - (a.z - s.eye.z) * ux) / det; return t > 0.2 && t < 12 ? { t: (s.eye.x + t * d.x - a.x) * ux + (s.eye.z + t * d.z - a.z) * uz, h: s.eye.y + t * d.y - this.floorY } : null; };
+      const top = hit(s.top), ends = [s.left, s.right].filter(Boolean).map(hit);
+      // What is seen through the opening, farther away, would not stand on the floor here.
+      const fine = top && top.t > -0.2 && top.t < l + 0.2 && top.h > 1.7 && top.h < tall + 0.4;
+      if (!ends.length) { if (fine) alone.push(top.h); continue; }
+      if (ends.some(k => !k) || !isStairs(s.type) && (ends.some(k => Math.abs(k.h) > 0.35) || (ends.length > 1 ? Math.min(l, Math.max(ends[0].t, ends[1].t)) - Math.max(0, Math.min(ends[0].t, ends[1].t)) < 0.5 * l : Math.min(Math.abs(ends[0].t), Math.abs(ends[0].t - l)) > 0.4))) continue;
+      if (s.type === 'door') framed++;
+      if (fine) tops.push(top.h);
+    }
+    // From close by only the upper part may be in a picture. That counts when no other look showed the top.
+    if (!tops.length) tops.push(...alone);
+    const high = tops.length ? tops.sort((p, q) => p - q)[tops.length >> 1] : framed || told ? 2.03 : null;
+    return high !== null && high < tall - 0.1 ? high : told ? Math.min(2.03, tall - 0.15) : null;
   }
 
   /** The same doorway seen from both sides joins two rooms. */
@@ -1162,7 +1205,7 @@ export class Survey {
       const o = r.outline();
       const all = o || r.corners;
       return { room: r.id, name: r.name || `Room ${r.id}`, closed: !!o, height: n(r.height), floorArea: o ? n(Math.abs(area(o))) : null, wallColor: r.wallColor, floorColor: r.floorColor,
-        corners: all.map(pt), ...(o ? {} : { joined: r.walls().map(w => w.map(c => all.indexOf(c))) }), sides: all.map(c => c.side || 'wall'), ...(r.drawing || r.bridged ? { fromDrawing: (o || r.corners).map(c => c.est || null), notInDrawing: r.spare.length } : {}), openings: r.openings.filter(k => k.mid).map(k => ({ type: k.open && k.type === 'door' ? 'framed opening' : k.type, from: pt(k.a), to: pt(k.b), bottom: n(k.low), top: n(k.high), leadsTo: k.to })), ...(idea ? { dashed: o.flatMap((c, i) => r.dashed.has(c.id) ? [i] : []) } : {}) };
+        corners: all.map(pt), ...(o ? {} : { joined: r.walls().map(w => w.map(c => all.indexOf(c))) }), sides: all.map(c => c.side || 'wall'), ...(r.drawing || r.bridged ? { fromDrawing: (o || r.corners).map(c => c.est || null), notInDrawing: r.spare.length } : {}), openings: r.openings.filter(k => k.mid).map(k => ({ type: k.open && k.type === 'door' ? 'framed opening' : k.type, from: pt(k.a), to: pt(k.b), bottom: n(k.low), top: n(k.high), ...(k.header ? { header: n(k.header) } : {}), leadsTo: k.to })), ...(idea ? { dashed: o.flatMap((c, i) => r.dashed.has(c.id) ? [i] : []) } : {}) };
     }, true)) };
   }
 }

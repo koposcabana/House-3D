@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { serve, launch, open, settle, claude } from './page.mjs';
 const { url, server } = await serve({ 'ai/ort.wasm.min.mjs': 'test/fake-ort.js' }), browser = await launch(), KEY = `sk-ant-${'x'.repeat(30)}`;
-const W = 3.84, D = 2.88, FLOOR = -1.344, HOUSE = { height: 2.4, rooms: [{ name: 'living room', poly: [[0, 0], [W, 0], [W, D], [0, D]], sides: ['wall', 'wall', 'stairs', 'wall'] }, { name: 'office', poly: [[3.94, 0], [6.6, 0], [6.6, D], [3.94, D]] }],
+const W = 3.84, D = 2.88, FLOOR = -1.344, HOUSE = { height: 2.4, header: 2.05, rooms: [{ name: 'living room', poly: [[0, 0], [W, 0], [W, D], [0, D]], sides: ['wall', 'wall', 'stairs', 'wall'] }, { name: 'office', poly: [[3.94, 0], [6.6, 0], [6.6, D], [3.94, D]] }],
   openings: [{ type: 'door', rooms: [0, 1], at: [[[W, 1.2], [W, 2]], [[3.94, 2], [3.94, 1.2]]] }, { type: 'window', rooms: [0], at: [[[1, 0], [2, 0]]] }] };
 
 // Claude's places are never exact: here up to 1.2% of the picture off.
@@ -71,6 +71,9 @@ async function run(trouble, drift = '') {
       const [px, py] = await page.evaluate(() => { const p = new DOMPoint(0, fake.FLOOR + 1.2, 0), m = scanNow.lens, v = new DOMMatrix([...m.matrix]).inverse().transformPoint(p), c = new DOMMatrix([...m.projection]).transformPoint(v); return [(c.x / c.w + 1) / 2 * innerWidth, (1 - c.y / c.w) / 2 * innerHeight]; });
       await page.mouse.click(px + by, py); await page.waitForFunction(n => scanNow.sent > n, n, { timeout: 4000 }); await calm(); await settle(page);
     };
+    // While one waits for a second tap, an upright line stands there, and it goes away by itself when the person has moved on.
+    await page.evaluate(() => { const { eye, way } = (e => ({ eye: e, way: Math.atan2(0.6 - e.x, e.z - 0.1) }))({ x: scanNow.camera.x, z: scanNow.camera.z }); scanNow.survey.active.sights.push({ eye, way, done: false, away: 1.6 }); }); await settle(page); assert.match(await text('#step'), /blue upright line/); await go(1.9, 1.4, 0.6, 0.1, -0.1); await settle(page); await shot('half');
+    await page.evaluate(() => { scanNow.halfSince.time -= 41000; }); await settle(page); assert.doesNotMatch(await text('#step'), /blue upright line/); await page.evaluate(() => { scanNow.survey.active.sights = []; });
     await tapIt(1.9, 1.4, 14); await shot('tap');
     const { corners, closed, tip } = await page.evaluate(() => ({ corners: scanNow.survey.rooms[0].corners.map(c => [c.x, c.z]), closed: !!scanNow.survey.rooms[0].outline(), tip: scanNow.tip })); assert.equal(tip, null);
     assert.equal(corners.length, 4, JSON.stringify([corners, await text('#toast')])); const off = Math.min(...corners.map(([x, z]) => Math.hypot(x, z))); assert.ok(off < 0.12, `off by ${off}`); assert.ok(closed); assert.match(await text('#toast'), /Corner placed/);
@@ -102,7 +105,7 @@ async function run(trouble, drift = '') {
     assert.deepEqual(page.errors, []); return `spin: ${JSON.stringify(fixes)}, corners off by ${off.toFixed(3)} m`;
   }
   if (drift) return drifting();
-  await turn(1.9, 1.4); await shot('one'); await go(1.9, 1.4, 3.8, 0, 0.9); await turn(1, 1.9, 6, 0.4); await calm(); await settle(page); await shot('room');
+  await turn(1.9, 1.4); await shot('one'); await go(1.9, 1.4, 3.8, 0, 0.9); await turn(1, 1.9, 6, 0.4); await go(1.9, 0.6, 1.92, 2.88, 0.4); await calm(); await settle(page); await shot('room');
   assert.deepEqual((await state()).closed, [true], JSON.stringify(await state())); assert.match(await text('#title'), /living room \(\d+ pictures, about \$0\.\d\d\)/);
   await go(3.3, 1.6, 5.5, 1.6); await go(4.6, 1.6, 6.5, 0.1); await calm(); assert.equal((await state()).active, 2);
   await turn(5.2, 1.4); await go(5.2, 1.4, 6.6, 2.88, 0.9); await turn(5.6, 1.9, 6, 0.3); await calm(); await settle(page); await shot('two');
@@ -112,6 +115,7 @@ async function run(trouble, drift = '') {
   assert.equal(r.mode, 'walk'); assert.equal(JSON.stringify(r).includes('sk-ant'), false); assert.deepEqual(r.rooms.map(k => [k.name, k.closed, k.corners.length]), [['living room', true, 4], ['office', true, 4]]);
   for (const [k, want] of [[0, W * D], [1, 2.66 * D]]) assert.ok(Math.abs(r.rooms[k].floorArea - want) < 0.4, `area ${r.rooms[k].floorArea} should be ${want}`);
   assert.deepEqual(r.rooms[0].openings.map(o => [o.type, o.leadsTo]).sort(), [['door', 2], ['stairs', null], ['window', null]], JSON.stringify(r.rooms[0].openings));
+  assert.ok(Math.abs(r.rooms[0].openings.find(o => o.type === 'stairs').header - 2.05) < 0.06, 'the stairs are behind a doorway, with wall above it');
   assert.deepEqual(page.errors, []); return `${s.sent} pictures, ${r.rooms.map(k => k.floorArea)} m2, $${r.ai.dollars}`;
 }
 process.on('unhandledRejection', () => {});
