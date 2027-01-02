@@ -26,7 +26,7 @@ button:focus-visible, input:focus-visible { outline: 3px solid #9cc4ff; outline-
 .main { background: var(--blue); font-weight: 600; font-size: 18px; min-height: 60px; width: 100%; }
 .row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
 canvas.model { background: var(--panel); border-radius: 12px; display: block; }
-#home2 { width: auto; min-height: 44px; padding: 8px 18px 8px 14px; margin: 0 0 8px; }
+#home2, #relive { width: auto; min-height: 44px; padding: 8px 18px 8px 14px; margin: 0 0 8px; }
 #result canvas.model { width: 100%; height: 340px; background: #1a222b; touch-action: none; }
 #viewer p { font-size: 14px; margin: 8px 0 0; }
 #viewer .row { grid-template-columns: 1fr 1fr 2fr; }
@@ -39,6 +39,9 @@ th, td { text-align: left; padding: 8px 4px; border-bottom: 1px solid var(--line
 #gl { position: fixed; inset: 0; width: 100%; height: 100%; display: none; }
 #overlay { position: fixed; z-index: 1; inset: 0; pointer-events: none; padding: max(44px, env(safe-area-inset-top)) 12px max(10px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; justify-content: space-between; }
 #overlay button, #overlay input, .dialog { pointer-events: auto; }
+/* The result of a scan that can still go on lies over the camera view. */
+#overlay.reviewing > :not(#result) { display: none !important; }
+#overlay > #result { position: absolute; inset: 0; z-index: 5; margin: 0; max-width: none; overflow-y: auto; pointer-events: auto; background: var(--bg); padding: max(44px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom)); }
 #pad { position: absolute; inset: 0; pointer-events: auto; touch-action: none; }
 #tags { position: absolute; inset: 0; }
 #tags span { position: absolute; left: 0; top: 0; width: 26px; height: 26px; margin: -13px; border-radius: 50%; background: #40e673; color: #11161c; font-weight: 700; text-align: center; line-height: 26px; }
@@ -160,6 +163,7 @@ summary { padding: 14px 0; font-weight: 600; }
 </main>
 
 <main id="result" hidden>
+  <button id="relive" hidden>‹ Back to the live view</button>
   <button id="home2">‹ Back</button>
   <h1 id="resultTitle">Your room</h1>
   <div id="viewer">
@@ -227,6 +231,6 @@ summary { padding: 14px 0; font-weight: 600; }
   <button class="main" id="drawUse">Use this drawing</button>
 </div>
 <canvas id="gl"></canvas>
-<script type="module" src="app.js?v=40"></script>
+<script type="module" src="app.js?v=41"></script>
 </body>
 </html>

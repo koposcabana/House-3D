@@ -29,7 +29,7 @@ export function install(options = {}) {
   // A space that can be turned: at is where its origin sits in the real room.
   const space = at => ({ at, getOffsetReferenceSpace: t => space(at.multiply(new DOMMatrix([...t.matrix]))) });
   const within = (s, m) => { const k = s.at.inverse().multiply(m instanceof DOMMatrix ? m : state.drift.multiply(new DOMMatrix([...m]))).toFloat32Array(); return new XRRigidTransform({ x: k[12], y: k[13], z: k[14] }, k); };
-  const session = new (class extends EventTarget {
+  const Session = class extends EventTarget {
     enabledFeatures = ['hit-test', 'dom-overlay', 'local', ...(options.bare ? [] : ['anchors', 'depth-sensing'])];
     depthType = 'raw';
     updateRenderState() {}
@@ -37,7 +37,8 @@ export function install(options = {}) {
     async requestHitTestSource() { return {}; }
     requestAnimationFrame(cb) { if (!this.over) requestAnimationFrame(t => { if (this.over) return; cb(t, frame(t)); const n = window.scanNow?.sent; if (n > 0 && !state.took[n]) state.took[n] = { eye: state.eye, at: state.at }; }); }
     async end() { this.over = true; this.dispatchEvent(new Event('end')); }
-  })();
+  };
+  let session = new Session();
   if (options.camera) {
     // The camera picture: each surface in its own shade of red, which test/fake-ort.js reads back.
     session.enabledFeatures.push('camera-access');
@@ -80,5 +81,5 @@ export function install(options = {}) {
     }
     return f;
   }
-  Object.defineProperty(navigator, 'xr', { configurable: true, value: { isSessionSupported: async () => true, requestSession: async (mode, init) => { state.init = init; return session; } } });
+  Object.defineProperty(navigator, 'xr', { configurable: true, value: { isSessionSupported: async () => true, requestSession: async (mode, init) => { state.init = init; if (session.over) { const { enabledFeatures } = session; session = Object.assign(new Session(), { enabledFeatures }); } return session; } } });
 }

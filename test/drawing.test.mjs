@@ -45,3 +45,12 @@ test('a corner that is not in the drawing is left out', () => {
 test('corners without wall directions also fit, and another room does not', () => {
   const { real, seen } = see(HOME, 0.25, [0, 1, 2, 4, 5], { ways: false }), f = fitDrawing(toDrawing(L), seen); assert.ok(f); for (const r of real) assert.ok(Math.min(...f.at.map(k => Math.hypot(k.x - r[0], k.z - r[1]))) < 0.1, JSON.stringify(f.at));
 });
+
+test('a recess that was drawn stays when a corner seen once would flatten it, and goes when it was seen well', () => {
+  const drawing = toDrawing([[0, 0], [300, 0], [300, 100], [360, 100], [360, 200], [300, 200], [300, 300], [0, 300]], Array(8).fill('wall')), at = (x, z, views = 3) => ({ x, z, views, weight: views });
+  const base = [at(0, 0), at(5, 0), at(5, 1.67), at(5, 3.33), at(5, 5), at(0, 5)];
+  for (const views of [1, 3]) {
+    const to = fitDrawing(drawing, [...base, at(5.06, 1.67, views)]), deep = Math.max(...to.at.map(p => p.x)); assert.ok(views === 1 ? Math.abs(deep - 6) < 0.25 : deep < 5.2, `${views} ${JSON.stringify(to.at)}`);
+    if (views === 1) { assert.equal(to.of.at(-1), null); assert.ok(to.at.some(p => p.from === 'guess')); }
+  }
+});

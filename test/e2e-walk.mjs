@@ -60,7 +60,7 @@ async function run(trouble, drift = '') {
     await page.click("#main"); await settle(page); await page.evaluate(() => { scanNow.limit = scanNow.sent; }); await settle(page); assert.match(await text('#step'), /Take up to 40 more/); const full = (await state()).sent; await go(0.6, 2.2, 3.8, 0); assert.equal((await state()).sent, full);
     await page.click('#main'); await go(0.6, 2.2, 3.8, 0); assert.ok((await state()).sent > full); await calm(); await settle(page);
     // By hand: a corner, and Undo.
-    await page.click('#alts button:has-text("Place a corner myself")'); await settle(page); assert.match(await text('#title'), /Mark the corner yourself/); await page.click('#alts button:has-text("Go on without it")'); await settle(page); assert.match(await text('#title'), /^Walkthrough/);
+    await page.click('#main'); await settle(page); await page.click('#alts button:has-text("Something is off")'); await settle(page); await page.click('#alts button:has-text("Place a corner myself")'); await settle(page); assert.match(await text('#title'), /Mark the corner yourself/); await page.click('#alts button:has-text("Go on without it")'); await settle(page); assert.match(await text('#title'), /^Walkthrough/);
     return `trouble, ${(await state()).sent} pictures`;
   }
   if (drift === 'tap') {
@@ -90,7 +90,7 @@ async function run(trouble, drift = '') {
   if (drift === 'spin') {
     // Far off, and only the spin says so: nothing else is looked at in between.
     await turn(1.9, 1.4); await calm(); await settle(page); await page.evaluate(() => fake.slip(24, 0.9, -0.6)); await settle(page); assert.equal(await page.getAttribute('#stepTag', 'data-state'), 'off');
-    await page.click('#alts button:has-text("Spin to resync")'); await settle(page); assert.match(await text('#title'), /^Spin to resync: \d of 9/); await shot('spin');
+    await page.click('#alts button:has-text("Something is off")'); await settle(page); await page.click('#alts button:has-text("Spin to resync")'); await settle(page); assert.match(await text('#title'), /^Spin to resync: \d of 9/); await shot('spin');
     for (let i = 0; i < 24 && await page.evaluate(() => !!scanNow.walk.spin && !scanNow.walk.spin.last); i++) { const a = 0.3 + i * 2 * Math.PI / 9; await go(1.9, 1.5, 1.9 + 2 * Math.sin(a), 1.5 - 2 * Math.cos(a)); }
     await calm(); await settle(page); assert.equal(await page.getAttribute('#stepTag', 'data-state'), 'ok', await text('#step'));
     const { corners, fixes } = await page.evaluate(() => ({ corners: scanNow.survey.rooms.map(r => r.corners.length), fixes: scanNow.fixed })); assert.deepEqual(corners, [4]); assert.equal(fixes.length, 1); assert.ok(Math.abs(fixes[0].degrees - 24) < 2, JSON.stringify(fixes));
@@ -98,7 +98,7 @@ async function run(trouble, drift = '') {
     const off = await page.evaluate(() => { const back = fake.drift.inverse(); return Math.max(...scanNow.survey.rooms[0].corners.map(c => { const p = back.transformPoint(new DOMPoint(c.x, 0, c.z)); return Math.min(...[[0, 0], [fake.W, 0], [fake.W, fake.D], [0, fake.D]].map(([x, z]) => Math.hypot(p.x - x, p.z - z))); })); });
     assert.ok(off < 0.1, `off by ${off}`);
     // Again when nothing is wrong, and called off halfway.
-    const n = (await state()).sent; await page.click('#alts button:has-text("Spin to resync")'); await go(1.9, 1.5, 3.8, 0); await page.click('#alts button:has-text("Cancel")'); await calm(); await settle(page); assert.equal(await page.evaluate(() => scanNow.held.length), 0); assert.ok((await state()).sent > n);
+    const n = (await state()).sent; await page.click('#alts button:has-text("Something is off")'); await settle(page); await page.click('#alts button:has-text("Spin to resync")'); await go(1.9, 1.5, 3.8, 0); await page.click('#alts button:has-text("Cancel")'); await calm(); await settle(page); assert.equal(await page.evaluate(() => scanNow.held.length), 0); assert.ok((await state()).sent > n);
     assert.deepEqual(page.errors, []); return `spin: ${JSON.stringify(fixes)}, corners off by ${off.toFixed(3)} m`;
   }
   if (drift) return drifting();

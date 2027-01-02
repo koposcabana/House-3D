@@ -4,6 +4,7 @@ import { Survey } from '../survey.js';
 import { shoot } from './survey.test.mjs';
 import { describe } from './house.js';
 import { toDrawing } from '../drawing.js';
+import { direction } from '../core.js';
 const FLOOR = -1.4, poly = [[0, 0], [5, 0], [5, 2], [3.2, 2], [3.2, 4], [0, 4]], L = { height: 2.5, openings: [], rooms: [{ name: 'kitchen', poly }] };
 const DRAWN = toDrawing([[0, 0], [300, 0], [300, 130], [170, 130], [170, 260], [0, 260]]);
 /** Turns around in the room and takes pictures, as in a walkthrough. */
@@ -74,4 +75,29 @@ test('filling in from the drawing works from any starting corner, and moving a f
     const c = s.active.corners.find(c => c.est && c.x > 2); s.decide({ move: { id: c.id, x: 3.84, z: 2.88 } });
     const r = s.toResult().rooms[0]; assert.ok(r.closed && has(r, [[0, 0], [3.84, 0], [3.84, 2.88], [0, 2.88]], 0.02), `${start} ${JSON.stringify(r.corners)}`);
   }
+});
+test('an open room shows how it would close, the result closes it that way, and it stays once the person agrees', () => {
+  const two = { ...L, rooms: [{ name: 'kitchen', poly }] }, s = live(), hide = [[3.2, 2], [5, 2]], drop = k => k;
+  const turn = (at, n = 12) => { for (let k = 0; k < n; k++) { const a = k * 2 * Math.PI / n, photo = shoot(at, { x: at.x + 2 * Math.sin(a), y: FLOOR + 0.9, z: at.z - 2 * Math.cos(a) }), seen = drop(describe(photo, two, FLOOR)); seen.corners = seen.corners.filter(c => { if (!c.floor) return true; const q = s.floorAtPicture(photo, c.floor); return !hide.some(h => Math.hypot(q.x - h[0], q.z - h[1]) < 0.2); }); s.apply({ photo, seen, spots: {}, live: true, path: k, wanted: 'walk' }); } };
+  s.floorAtPicture = (photo, f) => { const d = direction(photo.matrix, photo.projection, f.x, f.y), t = (FLOOR - photo.camera.y) / d.y; return { x: photo.camera.x + d.x * t, z: photo.camera.z + d.z * t }; };
+  turn({ x: 1.6, z: 1.3 }); const open = !s.active.outline(), before = JSON.stringify(s.active.corners);
+  const r = s.toResult().rooms[0]; assert.ok(r.closed, JSON.stringify(r)); if (open) { assert.ok(s.idea(s.active).length); assert.ok(r.dashed.length); }
+  assert.equal(JSON.stringify(s.active.corners), before, 'looking changes nothing');
+  s.decide({ accept: true }); const own = s.toResult().rooms[0]; assert.ok(s.active.settled); assert.deepEqual(own.corners, r.corners); assert.ok(!own.dashed); assert.ok(own.fromDrawing === undefined || own.fromDrawing.every(k => !k));
+  turn({ x: 1.2, z: 2.2 }); const later = s.toResult().rooms[0]; assert.ok(later.closed); assert.equal(later.corners.length, own.corners.length); assert.equal(s.rooms.length, 1);
+  const again = Survey.replay(s.record()).toResult().rooms[0]; assert.ok(again.closed); assert.equal(again.corners.length, own.corners.length);
+});
+test('two walls that the person lines up end on one line, and stay there when more pictures come', () => {
+  // The cabinets end at 4.4, and the wall on the other side of a post is at 5.
+  const house = { ...L, rooms: [{ name: 'kitchen', poly: [[0, 0], [4.4, 0], [4.4, 1.4], [3.8, 1.4], [3.8, 2.2], [5, 2.2], [5, 4], [0, 4]] }] }, s = live(), all = q => { for (const at of [{ x: 1.8, z: 2 }, { x: 2.6, z: 0.9 }, { x: 2.8, z: 3.2 }]) scan(q, house, 14, at); };
+  all(s); const find = (q, x, z) => q.active.corners.find(c => Math.hypot(c.x - x, c.z - z) < 0.3), a = find(s, 4.4, 0), to = find(s, 5, 2.2); assert.ok(s.active.outline() && a && to, JSON.stringify(s.active.corners.map(c => [c.x, c.z])));
+  assert.ok(Math.abs(s.offLine(s.active, a.id, to.id) - 0.6) < 0.06); assert.equal(s.offLine(s.active, a.id, s.active.prev(a).id), null);
+  s.decide({ align: { id: a.id, to: to.id } }); const on = q => Math.abs(q.offLine(q.active, a.id, to.id)) < 1e-3; assert.ok(on(s)); assert.ok(Math.abs(s.active.corner(a.id).x - 5) < 0.06); assert.equal(s.active.outline().length, 8);
+  scan(s, house, 14, { x: 2.2, z: 2.2 }); assert.ok(on(s)); assert.ok(s.active.outline()); assert.ok(on(Survey.replay(s.record())));
+});
+test('lining up a wall with the one right beside it takes the step away', () => {
+  const house = { ...L, rooms: [{ name: 'kitchen', poly: [[0, 0], [5, 0], [5, 1.3], [4.4, 1.3], [4.4, 2.7], [5, 2.7], [5, 4], [0, 4]] }] }, s = live(); for (const at of [{ x: 1.8, z: 2 }, { x: 2.6, z: 1 }, { x: 2.6, z: 3 }]) scan(s, house, 14, at);
+  const c = (x, z) => s.active.corners.find(c => Math.hypot(c.x - x, c.z - z) < 0.3), before = JSON.stringify(s.active.corners.map(c => [c.x, c.z]));
+  s.decide({ align: { id: c(4.4, 1.3).id, to: c(5, 2.7).id } }); assert.equal(s.active.outline()?.length, 4, JSON.stringify(s.active.corners.map(c => [c.x, c.z]))); assert.ok(has(s.toResult().rooms[0], [[0, 0], [5, 0], [5, 4], [0, 4]], 0.07));
+  scan(s, house, 14, { x: 2.2, z: 2.2 }); assert.equal(s.active.outline()?.length, 4); for (let i = 0; i < 15; i++) s.undo(); assert.equal(JSON.stringify(s.active.corners.map(c => [c.x, c.z])), before);
 });

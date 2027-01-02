@@ -1,10 +1,10 @@
 // Walkthrough: the person just walks. Pictures are taken on their own whenever the view is steady and new, Claude reads
 // them in the background, and the parts of the house appear and get corrected along the way.
-import * as C from './core.js?v=40';
-import { inPicture } from './survey.js?v=40';
-import { FLOOR, CEILING } from './corner.js?v=40';
-import { moveBy, movePhoto, about, part, between, agree, leapt } from './drift.js?v=40';
-import { PhotoScan } from './photo.js?v=40';
+import * as C from './core.js?v=41';
+import { inPicture } from './survey.js?v=41';
+import { FLOOR, CEILING } from './corner.js?v=41';
+import { moveBy, movePhoto, about, part, between, agree, leapt } from './drift.js?v=41';
+import { PhotoScan } from './photo.js?v=41';
 
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 export const BATCH = 40, AT_ONCE = 4;
@@ -19,11 +19,12 @@ export function fresh(view, views, now) {
 export class Walk extends PhotoScan {
   constructor(session, gl, tools) { super(session, gl, tools); this.blank = 0; this.taken = []; this.paused = false; this.limit = BATCH; this.quietFor = 0; this.next = false; this.ending = false; this.lastShot = -9999;
     // path is how far the phone has gone, where turning counts too. good is the path up to which the model is known to fit.
-    this.path = 0; this.good = 0; this.unsure = null; this.held = []; this.trips = []; this.lastGlance = 0; this.pins = []; this.lastPins = 0; this.fixed = []; this.gone = false; this.track = []; this.signs = []; this.spin = null; this.leap = null; this.tip = null; this.lately = []; this.glimpses = []; }
+    this.path = 0; this.good = 0; this.unsure = null; this.held = []; this.trips = []; this.lastGlance = 0; this.pins = []; this.lastPins = 0; this.fixed = []; this.gone = false; this.track = []; this.signs = []; this.spin = null; this.leap = null; this.tip = null; this.lately = []; this.glimpses = []; this.off = null; this.probe = null; this.query = null; this.slip = null; this.reviewing = false; this.atDone = null; }
   async begin() { await super.begin(); this.space.addEventListener?.('reset', () => this.doubt('The phone lost its place.')); }
   frame(time, f) { this.xrFrame = f; if (this.lostAt != null && time - this.lostAt > 400) this.gone = true; super.frame(time, f); }
   /** From here on nothing is added to the model until a picture shows that it still fits, or how far it is off. */
   doubt(why, jump = true) {
+    if (this.reviewing) { this.moved = why; return; }
     if (jump && this.spin?.parts.size) { this.held.push(...this.spin.items); this.startSpin(); this.toast('The view jumped, so the turn starts over.'); }
     this.signs.push([why, Math.round(this.path * 10) / 10]);
     if (!this.survey || this.survey.active.corners.length + this.survey.rooms.length < 3 || this.unsure) { if (this.unsure) this.unsure.lone = 0; if (this.unsure && jump) { this.unsure.jump = this.path; this.path += 0.001; } return; }
@@ -50,7 +51,7 @@ export class Walk extends PhotoScan {
   }
   /** The corners seen on the last few meters, but none from before a jump. */
   recent(list, path, most) { const from = this.unsure?.jump ?? -1; return list.filter(k => k.path > from && Math.abs(path - k.path) < most); }
-  settled() { this.good = this.path; this.unsure = null; this.trips = []; this.leap = null; }
+  settled() { this.slip = null; this.good = this.path; this.unsure = null; this.trips = []; this.leap = null; }
   /** Nothing known was in view for a while, so nothing says that the model is off. The pictures come in rather than being lost, and a later check can still move them. */
   trust() { const { good, unsure } = this; this.settled(); this.good = good; this.leap = unsure.jump; this.release(false); }
   /** Moves what was seen up to each point of the walk. how gets a path and returns a move or null. */
@@ -130,28 +131,61 @@ export class Walk extends PhotoScan {
   /** Shows all the time whether the model still fits what the phone sees. */
   publish() {
     super.publish();
-    const n = this.survey?.rooms.reduce((s, r) => s + r.corners.length, 0) || 0, far = this.path - this.good, state = this.unsure ? 'off' : far > 14 ? 'due' : 'ok';
+    const n = this.survey?.rooms.reduce((s, r) => s + r.corners.length, 0) || 0, far = this.path - this.good, state = this.unsure ? 'off' : far > 14 || this.slip ? 'due' : 'ok';
     this.stepTag.hidden = n < 3; this.stepTag.dataset.state = state;
-    const text = { off: 'Finding my place', due: 'Check due: look back', ok: 'In step' }[state]; if (this.stepTag.textContent !== text) this.stepTag.textContent = text;
+    const text = { off: 'Finding my place', due: this.slip ? 'Lines may be off' : 'Check due: look back', ok: 'In step' }[state]; if (this.stepTag.textContent !== text) this.stepTag.textContent = text;
   }
   busyReading() { return false; }
   /** Adds the pictures that were waiting, oldest first. */
   release(all = true) { for (const k of this.held.splice(0)) if (all || !k.off) this.add(k); this.replan(); this.save(this.result()); }
-  add({ shot, answer: { seen, spots }, newRoom, path }) { this.survey.apply({ photo: shot.photo, seen, spots, live: true, newRoom, path, wanted: 'walk' }); }
+  add({ shot, answer: { seen, spots }, newRoom, path }, redo) { this.survey.apply({ photo: shot.photo, seen, spots, live: true, newRoom, path, wanted: 'walk', ...(redo ? { redo } : {}) }); }
   decidePath() { for (const e of this.survey.log) e.path ??= this.path; }
 
   begun(y) { super.begun(y); this.survey.live = true; this.replan(); }
   /** What to look at next is only advice here, so nothing waits for it. */
   replan() { super.replan(); if (this.plan.mark && !this.plan.begin) this.plan = { ...this.plan, mark: null }; this.plan = { ...this.plan, stand: null }; }
   /** Whether the person is changing something by hand. The room holds still meanwhile. */
-  get busy() { return !!(this.marking || this.grab || this.moves.length || this.picked || this.choosing || this.tracing || this.lining || this.moving || this.sizing); }
+  get busy() { return !!(this.aligning || this.off || this.query || this.reviewing || this.marking || this.grab || this.moves.length || this.picked || this.choosing || this.tracing || this.lining || this.moving || this.sizing); }
   /** How many pictures this room has while it is still open and was not drawn. */
   get open() { const r = this.survey?.active; return !r || r.drawing || r.outline() ? 0 : this.survey.photos.filter(k => k.room === r.id).length; }
   /** What the prompt shows about the walk. */
   get walk() {
     const p = this.plan;
-    return { paused: this.paused, sent: this.sent, dollars: this.claude.cost, reading: this.reading.length, full: this.sent >= this.limit, behind: this.reading.length >= AT_ONCE, ending: this.ending, unsure: this.unsure?.why, stuck: !!this.unsure?.stuck, spin: this.spin && { done: this.spin.parts.size, of: PARTS, last: this.spin.last }, done: p?.kind === 'done', rooms: this.survey?.rooms.length || 0,
-      hint: this.survey?.halfTold ? 'Take a few steps to the side, then tap the same corner again. It lies on the blue line.' : this.path - this.good > 14 && this.survey?.rooms.length + this.survey?.active.corners.length > 3 ? 'Look back at two corners you already have, or tap Spin to resync, so I can check that I am still in step.' : p?.guess ? 'The dashed corner is only my guess. Look at it, or tap it, so I know where it really is.' : this.open > 11 ? 'I cannot close this room yet. Tap Pause, then Draw this room, and I fit the corners to your drawing.' : p?.kind === 'corner' && p.corner ? 'Next, look along the wall from the yellow line. If I miss a corner, tap it.' : p?.kind === 'ceiling' ? 'Tilt up to where the walls meet the ceiling.' : p?.kind === 'wall' ? 'I have not seen all the walls of this room yet.' : p?.kind === 'door' ? 'This room is done. Walk on to the next one.' : p?.kind === 'done' ? 'Every room I know about is mapped.' : 'Look at where the walls meet the floor.' };
+    return { off: this.off, query: this.query, probing: !!this.probe, dashed: this.dashed, paused: this.paused, sent: this.sent, dollars: this.claude.cost, reading: this.reading.length, full: this.sent >= this.limit, behind: this.reading.length >= AT_ONCE, ending: this.ending, unsure: this.unsure?.why, stuck: !!this.unsure?.stuck, spin: this.spin && { done: this.spin.parts.size, of: PARTS, last: this.spin.last }, done: p?.kind === 'done', rooms: this.survey?.rooms.length || 0,
+      hint: this.survey?.halfTold ? 'Take a few steps to the side, then tap the same corner again. It lies on the blue line.' : this.path - this.good > 14 && this.survey?.rooms.length + this.survey?.active.corners.length > 3 ? 'Look back at two corners you already have, or tap Something is off, so I can check that I am still in step.' : this.slip ? 'The windows and doors here are not where I drew them. Point at them and tap Something is off.' : this.dashed ? 'If the dashed lines are right, tap the button that says so. If not, look at those corners, or tap one where it really is.' : p?.guess ? 'The dashed corner is only my guess. Look at it, or tap it, so I know where it really is.' : this.open > 11 ? 'I cannot close this room yet. Tap Pause, then Draw this room, and I fit the corners to your drawing.' : p?.kind === 'corner' && p.corner ? 'Next, look along the wall from the yellow line. If I miss a corner, tap it.' : p?.kind === 'ceiling' ? 'Tilt up to where the walls meet the ceiling.' : p?.kind === 'wall' ? 'I have not seen all the walls of this room yet.' : p?.kind === 'door' ? 'This room is done. Walk on to the next one.' : p?.kind === 'done' ? 'Every room I know about is mapped.' : 'Look at where the walls meet the floor.' };
+  }
+
+  /** Whether dashed lines are shown that the person can agree with. */
+  get dashed() { const s = this.survey, r = s?.active; return !!r && (r.outline() ? r.bridged || r.corners.some(c => c.est) : !!s.idea(r)); }
+  /** Compares one view that the person says is wrong with the lines, and sets right what is off. */
+  judge(item, { state, move }) {
+    const s = this.survey, { shot: { photo }, answer: { seen }, path } = item; this.probe = null;
+    if (state === 'off') { this.fix(move, path); this.release(); this.add(item); return; }
+    const slip = s.slipped(photo, seen);
+    if (state === 'unknown' && slip) { this.query = { ...slip, item, inches: Math.round(Math.abs(slip.by) * 39.37) }; navigator.vibrate?.(60); return; }
+    this.redraw(item, state);
+  }
+  /** Lets this one picture say where the windows, doors and corners in it are. */
+  redraw(item, state = 'unknown') {
+    const s = this.survey, spots = () => s.active.openings.filter(o => o.mid).map(o => ({ type: o.type, a: o.a, b: o.b })), corners = () => s.active.corners.map(c => ({ id: c.id, x: c.x, z: c.z })), was = spots(), had = corners();
+    if (this.unsure) { this.settled(); this.release(false); } else if (state === 'good') this.settled();
+    this.slip = null; this.add(item, true);
+    const now = spots(), moved = now.filter(o => !was.some(k => k.type === o.type && flat(k.a, o.a) < 0.04 && flat(k.b, o.b) < 0.04)).length, gone = Math.max(0, was.length - now.length), turned = corners().filter(c => { const k = had.find(k => k.id === c.id); return !k || flat(k, c) > 0.03; }).length;
+    const say = [moved && `${moved} window${moved > 1 ? 's or doors' : ' or door'}`, turned && `${turned} corner${turned > 1 ? 's' : ''}`].filter(Boolean).join(' and ');
+    if (say || gone) this.toast(`${say ? `Redrew ${say} from this view.` : ''}${gone ? ` Took away ${gone} that ${gone > 1 ? 'are' : 'is'} not there.` : ''} Undo takes it back.`.trim());
+    else this.off = 'same';
+  }
+  /** Done, or Finish early: what was on the screen is what the result shows, also when the last pictures would open the room again. */
+  wrapUp() {
+    const s = this.survey, whole = () => s.rooms.filter(r => r.outline() || s.idea(r)).length, before = this.atDone || { log: s.log.slice(), whole: whole() };
+    this.atDone = null; this.ending = false;
+    if (!this.spin) { this.unsure = this.held.length ? null : this.unsure; this.release(false); }
+    if (whole() < before.whole) {
+      s.restore(before.log);
+      for (let n = this.history.filter(h => h.log).length - s.log.length; n > 0; n--) this.history.splice(this.history.findLastIndex(h => h.log), 1);
+      this.replan(); this.save(this.result());
+    }
+    this.finished();
   }
 
   guess(view, aspect, time) {
@@ -182,13 +216,13 @@ export class Walk extends PhotoScan {
     this.quietFor = turned < 25 && speed < 0.8 ? this.quietFor + 1 : 0;
     // The first answer shows whether the camera picture arrives upside down, so nothing else goes out before it.
     const atOnce = this.spin ? PARTS : this.taken.some(k => k.answered) ? AT_ONCE : 1;
-    const tip = this.tip && !this.tip.item && this.tip;
+    const tip = this.tip && !this.tip.item && this.tip, probe = this.probe && !this.probe.item && this.probe, asked = tip || probe;
     if (tip && time - tip.time > 5000) { this.tip = null; this.toast('Hold the phone still after you tap a corner. Tap it again.'); return; }
-    if (this.paused || this.ending || this.problem || this.busy || this.sent >= this.limit || this.reading.length >= atOnce + (tip ? 1 : 0) || this.eye.status === 'ready' && !this.eye.idle && time - this.lastShot < 4000 || this.quietFor < (tip ? 2 : 4) || time - this.lastShot < (tip ? 300 : 900) || dir.y < -0.9 || dir.y > (this.spin ? 0.35 : 0.6) || this.spin?.last) return;
+    if (this.paused && !probe || this.ending || this.problem || this.busy || this.sent >= this.limit || this.reading.length >= atOnce + (asked ? 1 : 0) || this.eye.status === 'ready' && !this.eye.idle && time - this.lastShot < 4000 || this.quietFor < (asked ? 2 : 4) || time - this.lastShot < (asked ? 300 : 900) || dir.y < -0.9 || dir.y > (this.spin ? 0.35 : 0.6) || this.spin?.last) return;
     const look = { eye: { ...this.camera }, dir: { ...dir }, at: time, path: this.path };
     // To find its place again it may look at the same things once more, but standing still costs nothing.
     const part = this.spin && this.partOf(dir);
-    if (this.spin ? !part : !tip && !this.next && !fresh(look, this.unsure ? this.taken.filter(k => k.path >= this.unsure.from) : this.taken, time)) return;
+    if (this.spin ? !part : !asked && !this.next && !fresh(look, this.unsure ? this.taken.filter(k => k.path >= this.unsure.from) : this.taken, time)) return;
     const shot = this.eye.capture(view, aspect);
     // The camera picture can take a moment to arrive at the start.
     if (!shot) { if (++this.blank > 60) this.problem = { message: 'This phone is not sharing its camera picture, so Walkthrough cannot work. Finish, then choose Trace.', fix: 'camera' }; return; }
@@ -201,6 +235,7 @@ export class Walk extends PhotoScan {
     const photo = { camera: look.eye, matrix: view.transform.matrix.slice(), projection: view.projectionMatrix.slice(), view: view.transform.inverse.matrix.slice() }, item = { look, newRoom: this.next, path: this.path, spin: this.spin, part: part?.k };
     // The phone moved a little since the tap.
     if (tip) { const q = inPicture(photo, tip.at); if (q && q.x > 0 && q.x < 1 && q.y > 0 && q.y < 1) { item.tap = q; tip.item = item; } else { this.tip = null; this.toast('The corner went out of view. Tap it again.'); } }
+    if (probe) { item.probe = true; probe.item = item; }
     if (part) { this.spin.from ??= part.way; this.spin.eye ||= { ...this.camera }; this.spin.parts.add(part.k); if (this.spin.parts.size === PARTS) this.spin.last = true; }
     this.next = false; this.pin(this.path); if (this.unsure && !this.spin && ++this.unsure.tries > 8) this.unsure.stuck = true;
     this.sendAlong({ ...shot, photo, spots, flip: this.eye.flip }, item);
@@ -212,7 +247,7 @@ export class Walk extends PhotoScan {
     catch (e) {
       if (item.stop.signal.aborted) return;
       // The view counts as not seen, so it is taken again when the person looks there.
-      this.reading = this.reading.filter(k => k !== item); this.taken = this.taken.filter(k => k !== item.look); if (this.tip?.item === item) this.tip = null; if (item.spin) { item.spin.parts.delete(item.part); item.spin.last = false; }
+      this.reading = this.reading.filter(k => k !== item); this.taken = this.taken.filter(k => k !== item.look); if (this.tip?.item === item) this.tip = null; if (this.probe?.item === item) this.probe = null; if (item.spin) { item.spin.parts.delete(item.part); item.spin.last = false; }
       if (item.newRoom) { const after = this.reading.find(k => k.look.at > item.look.at); if (after) after.newRoom = true; else this.next = true; }
       if (e.fix !== 'retake') this.problem = { message: e.message.replace(/,? (then )?send (it|the picture) again\.?/i, ', then carry on.').replace(/\. Send the picture again\./, '.'), fix: e.fix || 'resend' };
     }
@@ -225,6 +260,9 @@ export class Walk extends PhotoScan {
     while (this.reading[0]?.answer) {
       const item = this.reading.shift(), s = this.survey, before = tally(s), { shot, answer: { seen, spots }, path } = item, u = this.unsure, early = u?.jump != null && path <= u.jump, { state, move, count, seen: corners } = s.check(shot.photo, seen, spots, early ? [] : this.recent(this.lately, path, 6));
       if (item.spin) { item.seen = corners; if (item.spin === this.spin) this.spin.items.push(item); else this.held.push(item); some = true; continue; }
+      if (item.probe) { this.judge(item, { state, move }); some = true; if (this.query) break; continue; }
+      // Windows and doors that are all off by the same amount are a sign too, where no corner is in view.
+      const slip = state === 'unknown' && !u && !early && s.slipped(shot.photo, seen); if (slip?.count > 1 && Math.abs(slip.by) > 0.2) this.slip = slip; else if (state === 'good') this.slip = null;
       if (!early) this.lately = [...this.recent(this.lately, path, 6), ...corners.map(k => ({ ...k, path }))].slice(-16);
       some = true;
       const rough = seen.told?.rough; if (this.tip?.item === item) this.tip = null; s.said = null;
@@ -252,7 +290,7 @@ export class Walk extends PhotoScan {
     // Nothing waits on after a turn that was called off.
     if (!this.spin && !this.unsure && this.held.length) this.release(false);
     if (some) { this.replan(); this.save(this.result()); }
-    if (this.ending && !this.reading.length) { this.release(false); this.session.end(); }
+    if (this.ending && !this.reading.length) this.wrapUp();
   }
   more(action) {
     if (action === 'pause') this.paused = true;
@@ -262,14 +300,21 @@ export class Walk extends PhotoScan {
     else if (action === 'spinDone') this.spin.last = true;
     else if (action === 'spinCancel') { this.held.push(...this.spin.items); this.spin = null; }
     else if (action === 'newRoom') { this.next = true; this.toast('The next picture starts a new room.'); }
-    else if (action === 'end') { if (this.ending || !this.reading.length) { if (!this.spin && this.held.length) { this.unsure = null; this.release(false); } this.session.end(); } else { this.ending = true; } }
-    else if (action === 'corner') { const p = this.survey.plan(this.camera, this.lens), next = p.kind === 'corner' && p.corner; this.problem = null; this.plan = { ...p, corner: next ? p.corner : undefined, mark: next ? 'next' : 'first', join: next ? p.join : null, stand: null, aim: null, text: next ? '' : 'Where is a corner of this room?' }; }
+    else if (action === 'end') { const s = this.survey; this.probe = null; if (this.ending || !this.reading.length) this.wrapUp(); else { this.ending = true; this.atDone = { log: s.log.slice(), whole: s.rooms.filter(r => r.outline() || s.idea(r)).length }; } }
+    else if (action === 'off') this.off = 'ask';
+    else if (action === 'offCheck') { this.off = null; this.problem = null; this.probe = { item: null }; this.limit = Math.max(this.limit, this.sent + 1); }
+    else if (action === 'offSpin') { this.off = null; this.paused = false; this.startSpin(); }
+    else if (action === 'offLine') { this.off = null; if (this.survey.active.corners.length) this.startLining(); else this.toast('There are no lines to move yet.'); }
+    else if (action === 'offClose') this.off = null;
+    else if (action === 'moveAll') { const { move, item, inches } = this.query, before = this.survey.log.slice(); this.query = null; this.bend(() => move); const after = this.survey.log.slice(); this.note({ undo: () => this.survey.restore(before), redo: () => this.survey.restore(after) }); this.fixed.push({ inches, degrees: 0, pictures: 0, asked: true }); this.settled(); for (const k of this.pins) k.base = null; this.release(); this.add(item); this.toast(`Moved everything by ${inches} inch${inches === 1 ? '' : 'es'}. Undo takes it back.`); this.replan(); this.save(this.result()); }
+    else if (action === 'moveThese') { const { item } = this.query; this.query = null; this.redraw(item); this.replan(); this.save(this.result()); }
+    else if (action === 'corner') { this.off = null; const p = this.survey.plan(this.camera, this.lens), next = p.kind === 'corner' && p.corner; this.problem = null; this.plan = { ...p, corner: next ? p.corner : undefined, mark: next ? 'next' : 'first', join: next ? p.join : null, stand: null, aim: null, text: next ? '' : 'Where is a corner of this room?' }; }
     else if (action === 'noCorner') this.replan();
     else return false;
     return true;
   }
   /** Undo closes what is open, or takes back the last step, also while pictures are being read. */
-  back() { if (this.plan?.begin && !this.problem && !(this.grab || this.picked || this.lining || this.choosing)) this.undoStep(); else if (this.busy || this.problem) { this.problem = null; if (this.marking) this.replan(); else super.back(); } else this.undoStep(); }
+  back() { if (this.off || this.query) { this.off = this.query = null; return; } if (this.probe && !this.probe.item) { this.probe = null; return; } if (this.plan?.begin && !this.problem && !(this.grab || this.picked || this.lining || this.choosing)) this.undoStep(); else if (this.busy || this.problem) { this.problem = null; if (this.marking) this.replan(); else super.back(); } else this.undoStep(); }
   result() { return { ...super.result(), mode: 'walk', driftFixes: this.fixed, driftSigns: this.signs, leftOut: this.held.length }; }
 }
 const tally = s => { const n = {}; for (const r of s.rooms) { if (r.corners.length) n.corner = (n.corner || 0) + r.corners.length; for (const o of r.openings) if (o.mid) { const t = o.type === 'wide opening' ? 'opening' : o.type.startsWith('stairs') ? 'stairs' : o.type; n[t] = (n[t] || 0) + 1; } } return n; };

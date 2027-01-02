@@ -81,3 +81,27 @@ test('a tapped corner behind cabinets is where the walls that lead to it cross t
 test('with no wall leading to it, a second tap from the side settles it', () => {
   const s = start(); assert.equal(tapped(s, 2.5, 3.4, [0, 0]), 'again'); s.rooms[0].corners = []; assert.ok(s.halfTold); assert.equal(tapped(s, 3.6, 1, [0, 0]), 'placed'); assert.equal(s.halfTold, undefined); near(s.rooms[0].corners.find(c => c.told), [0, 0], 0.05);
 });
+test('windows that are drawn in the wrong place are noticed, and one new picture puts them right', () => {
+  const house = { height: 2.5, rooms: [{ name: 'kitchen', poly: [[0, 0], [5, 0], [5, 4], [0, 4]] }], openings: [{ type: 'window', rooms: [0], at: [[[1.2, 0], [2, 0]]] }, { type: 'window', rooms: [0], at: [[[2.6, 0], [3.4, 0]]] }] };
+  const s = start(), pic = (x, z, ax, az, y = -0.3) => { const photo = shoot({ x, y: 0, z }, { x: ax, y, z: az }); return { photo, seen: describe(photo, house, FLOOR) }; }, put = (p, more) => s.apply({ ...p, spots: {}, live: true, wanted: 'walk', ...more });
+  for (let i = 0; i < 10; i++) put(pic(2.3, 2.2, 2.3 + 2 * Math.sin(i * 0.628), 2.2 - 2 * Math.cos(i * 0.628), -0.7)); assert.ok(s.active.outline());
+  const wins = () => s.active.openings.filter(o => o.type === 'window' && o.mid).map(o => o.mid.x).sort((a, b) => a - b), off = pic(2.3, 3.4, 2.3, 0), good = pic(2.3, 3.4, 2.3, 0);
+  assert.equal(off.seen.openings.length, 2); off.seen.corners = []; for (const o of off.seen.openings) for (const k of ['left', 'right', 'top']) if (o[k]) o[k] = { ...o[k], x: o[k].x - 0.1 };
+  for (const x of [2, 2.3, 2.6]) { const k = pic(x, 3.4, 2.3, 0); k.seen.corners = []; put(k); }
+  const right = wins(); put(off); assert.ok(wins().every((x, i) => Math.abs(x - right[i]) < 0.1), 'one look that is off changes little');
+  for (let i = 0; i < 9; i++) put(off); const wrong = wins(); assert.ok(wrong[0] < 1.45, JSON.stringify(wrong)); good.seen.corners = [];
+  const slip = s.slipped(good.photo, good.seen); assert.equal(slip.count, 2); assert.ok(Math.abs(slip.by - (1.6 - wrong[0])) < 0.05, JSON.stringify(slip));
+  put(good, { redo: true }); const now = wins(); assert.equal(now.length, 2); assert.ok(Math.abs(now[0] - 1.6) < 0.03 && Math.abs(now[1] - 3) < 0.03, JSON.stringify(now)); assert.equal(s.slipped(good.photo, good.seen), null);
+  assert.deepEqual(Survey.replay(s.record()).active.openings.filter(o => o.type === 'window' && o.mid).length, 2);
+  // One that is not there any more goes away when its place is read again.
+  put({ photo: good.photo, seen: { ...good.seen, openings: good.seen.openings.slice(0, 1) } }, { redo: true }); assert.equal(wins().length, 1); s.undo(); assert.equal(wins().length, 2);
+});
+test('two windows side by side stay two when some pictures took them for one, and cut off looks help', () => {
+  const house = { height: 2.5, rooms: [{ name: 'kitchen', poly: [[0, 0], [5, 0], [5, 4], [0, 4]] }], openings: [{ type: 'window', rooms: [0], at: [[[1.2, 0], [1.9, 0]]] }, { type: 'window', rooms: [0], at: [[[2.05, 0], [2.75, 0]]] }] };
+  const s = start(), put = (x, z, ax, change = k => k) => { const photo = shoot({ x, y: 0, z }, { x: ax, y: -0.3, z: 0 }), seen = describe(photo, house, FLOOR); s.apply({ photo, seen: change(seen), spots: {}, live: true, wanted: 'walk' }); };
+  for (let i = 0; i < 10; i++) { const a = i * 0.628, photo = shoot({ x: 2.3, y: 0, z: 2.2 }, { x: 2.3 + 2 * Math.sin(a), y: -0.7, z: 2.2 - 2 * Math.cos(a) }); s.apply({ photo, seen: { ...describe(photo, house, FLOOR), openings: [] }, spots: {}, live: true, wanted: 'walk' }); }
+  const one = k => { const [p, q] = [...k.openings].sort((a, b) => a.left.x - b.left.x); return { ...k, corners: [], openings: [{ ...p, right: q.right }] }; }, cut = k => ({ ...k, corners: [], openings: k.openings.map((o, i) => i ? { ...o, right: null } : { ...o, left: null }) });
+  put(2, 3.4, 2, one); put(2, 3.4, 2); put(2.4, 3.2, 2, one); put(1.6, 3, 2, cut); put(2.2, 3.5, 2, one);
+  const all = s.active.openings.filter(o => o.type === 'window' && o.mid).map(o => [Math.min(o.a.x, o.b.x), Math.max(o.a.x, o.b.x)]).sort((a, b) => a[0] - b[0]); assert.equal(all.length, 2, JSON.stringify(all));
+  [[1.2, 1.9], [2.05, 2.75]].forEach((w, i) => assert.ok(Math.abs(all[i][0] - w[0]) < 0.05 && Math.abs(all[i][1] - w[1]) < 0.05, JSON.stringify(all)));
+});

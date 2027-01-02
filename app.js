@@ -1,23 +1,23 @@
-import * as C from './core.js?v=40';
-import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=40';
-import { drawModel } from './model.js?v=40';
-import { Tilt } from './tilt.js?v=40';
-import { Painter, ring, nameWall } from './draw.js?v=40';
-import { PhotoScan } from './photo.js?v=40';
-import { View } from './view.js?v=40';
-import { drawPlan } from './plan.js?v=40';
-import { drawSolid } from './solid.js?v=40';
-import { asBuilt, parts, level } from './parts.js?v=40';
-import { SIDES, isStairs, typeName } from './extras.js?v=40';
-import { DragTrace } from './trace.js?v=40';
-import { Walk } from './walk.js?v=40';
-import { CornerShots } from './shots.js?v=40';
-import { Survey } from './survey.js?v=40';
-import { Claude, MODELS, saved } from './ask.js?v=40';
-import { Eye } from './eye.js?v=40';
-import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=40';
-import { Sketch, paint, kept } from './sketch.js?v=40';
-import { Gesture, Arc } from './gesture.js?v=40';
+import * as C from './core.js?v=41';
+import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=41';
+import { drawModel } from './model.js?v=41';
+import { Tilt } from './tilt.js?v=41';
+import { Painter, ring, nameWall } from './draw.js?v=41';
+import { PhotoScan } from './photo.js?v=41';
+import { View } from './view.js?v=41';
+import { drawPlan } from './plan.js?v=41';
+import { drawSolid } from './solid.js?v=41';
+import { asBuilt, parts, level } from './parts.js?v=41';
+import { SIDES, isStairs, typeName } from './extras.js?v=41';
+import { DragTrace } from './trace.js?v=41';
+import { Walk } from './walk.js?v=41';
+import { CornerShots } from './shots.js?v=41';
+import { Survey } from './survey.js?v=41';
+import { Claude, MODELS, saved } from './ask.js?v=41';
+import { Eye } from './eye.js?v=41';
+import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=41';
+import { Sketch, paint, kept } from './sketch.js?v=41';
+import { Gesture, Arc } from './gesture.js?v=41';
 
 const $ = id => document.getElementById(id);
 const GREEN = [0.25, 0.9, 0.45, 1], AMBER = [1, 0.75, 0.2, 1], WHITE = [1, 1, 1, 0.95], FAINT = [1, 1, 1, 0.45], BLUE = [0.35, 0.7, 1, 1];
@@ -28,7 +28,7 @@ const REACH = { auto: 7, assist: 12, manual: 0 };
 // Corners this close to the cross are offered as choices when there are several.
 const PICK = { auto: 10, assist: 14, manual: 0 };
 const HOLD = 1500; // Milliseconds the cross must rest on a found corner before it is marked.
-const VERSION = 'web-0.31';
+const VERSION = 'web-0.32';
 const LINE = 0.0035, SAVED = 'room-scan-last';
 
 const tilt = new Tilt();
@@ -760,10 +760,29 @@ function fill(on) { $('viewer').classList.toggle('full', on); $('full').textCont
 $('full').onclick = () => fill(!$('viewer').classList.contains('full'));
 addEventListener('keydown', e => { if (e.key === 'Escape' && $('viewer').classList.contains('full')) fill(false); });
 addEventListener('resize', () => { if (!$('result').hidden) drawFinal(); });
+/** A scan whose camera is still on behind the result. */
+const live = () => scan?.reviewing ? scan : null;
+/** Puts the result over the camera view, so that the scan can go on from it. */
+function review(s) {
+  const r = s.result();
+  save(r); closeMap();
+  $('overlay').append($('result')); $('overlay').classList.add('reviewing');
+  showResult(r);
+}
+function leaveReview() { $('overlay').classList.remove('reviewing'); if ($('result').parentNode === $('overlay')) document.body.insertBefore($('result'), $('overlay')); fill(false); }
+/** Back to the camera with the earlier lines: at once while it is still on, or else in a new session that the person lines up. */
+$('relive').onclick = () => {
+  const s = live();
+  if (!s) { start(result); return; }
+  leaveReview(); $('result').hidden = true; s.reopen();
+};
 function showResult(r) {
   result = r;
-  show('result'); scrollTo(0, 0);
-  if (!history.state?.result) history.pushState({ result: true }, '');
+  const on = live();
+  if (on) $('result').hidden = false; else show('result');
+  $('result').scrollTop = 0; scrollTo(0, 0);
+  if (!on && !history.state?.result) history.pushState({ result: true }, '');
+  $('home2').hidden = !!on; $('relive').hidden = !on && !(supported && saved.key && ['walk', 'photo'].includes(r.mode) && r.log && r.rooms?.some(k => k.corners.length > 1));
   $('shared').textContent = '';
   $('share').disabled = !navigator.share;
   $('found').replaceChildren();
@@ -822,8 +841,8 @@ function showHouse(r, cell) {
     for (const [what, color] of [['Walls', k.wallColor], ['Floor', k.floorColor]]) if (color) { const i = document.createElement('i'); i.className = 'swatch'; i.style.background = color; i.title = i.ariaLabel = `${what} ${color}`; i.role = 'img'; td.append(i); }
     return tr;
   }));
-  const guesses = r.rooms.flatMap(k => k.fromDrawing || []).filter(k => k === 'guess').length, doors = r.rooms.flatMap(k => k.openings), windows = doors.filter(o => o.type === 'window').length, area = r.rooms.reduce((s, k) => s + (k.floorArea || 0), 0);
-  $('summary').textContent = `${r.rooms.length} room${r.rooms.length === 1 ? '' : 's'} from ${r.photos} pictures, ${Math.round(area * 10.7639)} sq ft in all, ${windows} window${windows === 1 ? '' : 's'}. ${r.finished ? 'Every room it knew about is mapped. ' : 'Some parts are still missing. '}${guesses ? `${guesses} corner${guesses > 1 ? 's were' : ' was'} never seen, so ${guesses > 1 ? 'their places are guesses' : 'its place is a guess'}: see the yellow lines under Lines. ` : ''}${r.again ? 'This version worked the scan out again. ' : ''}Sizes are the phone’s own estimate. Claude cost about $${r.ai.dollars.toFixed(2)}.`;
+  const dashes = r.rooms.some(k => k.dashed), guesses = dashes ? 0 : r.rooms.flatMap(k => k.fromDrawing || []).filter(k => k === 'guess').length, doors = r.rooms.flatMap(k => k.openings), windows = doors.filter(o => o.type === 'window').length, area = r.rooms.reduce((s, k) => s + (k.floorArea || 0), 0);
+  $('summary').textContent = `${r.rooms.length} room${r.rooms.length === 1 ? '' : 's'} from ${r.photos} pictures, ${Math.round(area * 10.7639)} sq ft in all, ${windows} window${windows === 1 ? '' : 's'}. ${r.finished ? 'Every room it knew about is mapped. ' : r.rooms.every(k => k.closed) ? `${r.rooms.length > 1 ? 'Every room is' : 'The room is'} closed all the way around. ` : 'Some walls are still missing. '}${guesses ? `${guesses} corner${guesses > 1 ? 's were' : ' was'} never seen, so ${guesses > 1 ? 'their places are guesses' : 'its place is a guess'}: see the yellow lines under Lines. ` : ''}${dashes ? 'I closed it along the dashed lines, which are yellow under Lines. If they are right, go back to the live view and tap The dashed lines are right. ' : ''}${r.again ? 'This version worked the scan out again. ' : ''}Sizes are the phone’s own estimate. Claude cost about $${r.ai.dollars.toFixed(2)}.`;
   const corners = [], walls = [], fills = [];
   for (const k of r.rooms) {
     const first = corners.length, n = k.corners.length;
@@ -832,7 +851,7 @@ function showHouse(r, cell) {
     for (const [a, b] of k.joined || []) walls.push({ ends: [first + a, first + b], state: 1, side: k.sides?.[a], color: k.wallColor, label: '' });
     if (!k.closed) continue;
     fills.push({ corners: k.corners, color: k.floorColor || '#56616c' });
-    k.corners.forEach((c, i) => { const d = k.corners[(i + 1) % n]; walls.push({ ends: [first + i, first + (i + 1) % n], state: [i, (i + 1) % n].some(q => k.fromDrawing?.[q] === 'guess') ? 0 : 1, side: k.sides?.[i], color: k.wallColor, label: r.rooms.length < 4 ? C.feet(Math.hypot(c[0] - d[0], c[1] - d[1])) : '' }); });
+    k.corners.forEach((c, i) => { const d = k.corners[(i + 1) % n]; walls.push({ ends: [first + i, first + (i + 1) % n], state: k.dashed?.includes(i) || [i, (i + 1) % n].some(q => k.fromDrawing?.[q] === 'guess') ? 0 : 1, side: k.sides?.[i], color: k.wallColor, label: r.rooms.length < 4 ? C.feet(Math.hypot(c[0] - d[0], c[1] - d[1])) : '' }); });
   }
   showFinal({ corners, walls, fills, openings: r.rooms.flatMap(k => k.openings), names: r.rooms.filter(k => k.closed).map(k => k.name), height: r.rooms[0]?.height ?? C.DEFAULT_HEIGHT });
 }
@@ -851,7 +870,7 @@ function openSketch(options) { ($('overlay').hidden ? document.body : $('overlay
 $('drawRoom').onclick = () => openSketch({ drawing, done: keepDrawing });
 $('drawnOff').onclick = () => keepDrawing(null);
 
-const photoTools = () => ({ eye, drawing, openSketch, claude: new Claude(saved.key, saved.model), toast, save, version: VERSION, map: showMap, wallTag: $('wallTag'), stepTag: $('stepTag'), askKey, askLength, tilt, saved, details: addDetails,
+const photoTools = () => ({ review, eye, drawing, openSketch, claude: new Claude(saved.key, saved.model), toast, save, version: VERSION, map: showMap, wallTag: $('wallTag'), stepTag: $('stepTag'), askKey, askLength, tilt, saved, details: addDetails,
   show: (p, canUndo = false, { turn = false, redo = false, lineUp = false, square = null, arrows = null } = {}) => { showPrompt(p); $('back').textContent = 'Undo'; $('back').disabled = !canUndo; $('redo').hidden = false; $('redo').disabled = !redo; $('turn').hidden = !turn; $('lineUp').hidden = !lineUp; $('side').hidden = !turn && !lineUp && square === null; $('arrows').hidden = !arrows; $('arrows').dataset.show = arrows; $('square').hidden = square === null; $('square').setAttribute('aria-pressed', !!square); } });
 
 /** Carries a finished trace over to Photo mode in the same AR session, so both share one set of positions. */
@@ -868,7 +887,7 @@ function closeKey() { $('keyLater').blur(); $('keyDialog').hidden = true; $('con
 
 // The first version of Trace, which aims with the cross, is still there for comparing: add ?trace=old to the address.
 const oldTrace = new URL(location.href).searchParams.get('trace') === 'old';
-async function start() {
+async function start(again = null) {
   $('start').disabled = true;
   $('support').textContent = '';
   let session;
@@ -884,17 +903,20 @@ async function start() {
     show('overlay');
     closeDialog(); closeKey();
     $('mode').hidden = !oldTrace || kind !== 'trace'; $('redo').hidden = oldTrace && kind === 'trace'; $('redo').disabled = true; $('back').textContent = $('redo').hidden ? 'Back' : 'Undo';
-    clearMarks();
-    scan = kind === 'photo' ? new PhotoScan(session, gl, photoTools()) 
-      : kind === 'walk' ? new Walk(session, gl, photoTools()) : kind === 'corners' ? new CornerShots(session, gl, photoTools()) : oldTrace ? new Scan(session, gl) : new DragTrace(session, gl, photoTools());
+    clearMarks(); $('toast').hidden = true;
+    const as = again?.mode || kind;
+    scan = as === 'photo' ? new PhotoScan(session, gl, photoTools()) 
+      : as === 'walk' ? new Walk(session, gl, photoTools()) : kind === 'corners' ? new CornerShots(session, gl, photoTools()) : oldTrace ? new Scan(session, gl) : new DragTrace(session, gl, photoTools());
+    if (again) { scan.again = again; scan.drawing = null; }
     session.addEventListener('end', () => {
-      const s = scan;
+      const s = scan, home = s?.goHome;
+      leaveReview();
       scan = null;
       ready();
       s?.waiting?.stop.abort(); s?.reading?.forEach(k => k.stop.abort());
       sketch.close();
       // A drawing is for one room, so it is used up with the scan.
-      if (s?.hasResult) { const r = s.result(); save(r); if (drawing && s.survey?.rooms.some(k => k.drawing)) keepDrawing(null); showResult(r); } else show('home');
+      if (s?.hasResult) { const r = s.result(); save(r); if (drawing && s.survey?.rooms.some(k => k.drawing)) keepDrawing(null); if (home) goHome(); else showResult(r); } else if (again) showResult(again); else show('home');
     });
     await scan.begin();
   } catch (e) {
@@ -1009,7 +1031,7 @@ function setKind(k) {
 }
 $('kinds').onchange = e => setKind(e.target.value);
 try { setMode(localStorage.getItem('room-scan-mode')); } catch { setMode('manual'); }
-$('finish').onclick = () => scan?.session.end();
+$('finish').onclick = () => { const s = scan; if (!s) return; if (s.wrapUp && !s.lining?.again) s.actions.push(() => s.wrapUp()); else if (s.finished && !s.lining?.again) s.finished(); else s.session.end(); };
 $('cancel').onclick = closeDialog;
 $('dialog').onsubmit = e => {
   e.preventDefault();
@@ -1019,7 +1041,7 @@ $('dialog').onsubmit = e => {
   if (problem) { $('problem').textContent = problem; return; }
   closeDialog();
 };
-$('start').onclick = start;
+$('start').onclick = () => start();
 
 // Photo mode needs the person's own Anthropic key, which stays in this browser.
 $('model').replaceChildren(...Object.entries(MODELS).map(([id, m]) => new Option(m.name, id)));
@@ -1054,7 +1076,7 @@ function ready() {
 }
 // Also the phone's own back button and swipe lead home, and out of the full screen model first.
 history.replaceState(null, '');
-$('again').onclick = $('home2').onclick = () => { if (history.state?.result) history.back(); else goHome(); };
+$('again').onclick = $('home2').onclick = () => { const s = live(); if (s) { s.goHome = true; s.session.end(); return; } if (history.state?.result) history.back(); else goHome(); };
 function goHome() { fill(false); show('home'); refreshLast(); scrollTo(0, 0); }
 addEventListener('popstate', () => {
   if ($('result').hidden) return;

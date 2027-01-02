@@ -1,6 +1,6 @@
 // A quick drawing of a room: turns a finger stroke into straight walls, and fits them to the corners a scan finds. No browser dependencies.
 // A drawing is { corners: [[x, y], ...], sides: [...] }, clockwise as seen from above, with its longest extent as 1. sides[i] runs from corner i to the next.
-import { mainTurn } from './core.js?v=40';
+import { mainTurn } from './core.js?v=41';
 
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 const area = p => p.reduce((s, a, i) => { const b = p[(i + 1) % p.length]; return s + a[0] * b[1] - b[0] * a[1]; }, 0) / 2;
@@ -116,6 +116,15 @@ export function fitDrawing({ corners }, seen) {
   const flat = corners.map((_, t) => [0, 1].map(k => coordinate(t, k)));
   // A wall that came out backward means that the corners were taken for the wrong ones.
   if (corners.some((a, i) => { const j = (i + 1) % n, b = corners[j], d = [0, 1].map(k => (b[k] - a[k]) * (flat[j][k].v - flat[i][k].v)); return d[0] + d[1] <= 0; })) return null;
+  // A step in the wall that was drawn but came out nearly flat hangs on a corner that was seen once: often the edge of something in front of it, such as
+  // a cabinet. The drawing says more than that, so the step keeps its drawn depth, as a guess, until it is seen better.
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n, ends = [of.indexOf(i), of.indexOf(j)], drawn = Math.hypot(...[0, 1].map(k => (corners[j][k] - corners[i][k]) * size[k])), made = Math.hypot(...[0, 1].map(k => flat[j][k].v - flat[i][k].v));
+    if (ends.includes(-1) || drawn < 0.4 || made > 0.3 * drawn) continue;
+    const s = ends.filter(s => !((seen[s].views || 1) > 1) && seen[s].at == null && !seen[s].sure).sort((p, q) => (seen[p].weight || 0) - (seen[q].weight || 0))[0];
+    const again = s !== undefined && m > 2 && fitDrawing({ corners }, seen.filter((_, k) => k !== s));
+    if (again) return { ...again, of: [...again.of.slice(0, s), null, ...again.of.slice(s)] };
+  }
   const cos = Math.cos(turn), sin = Math.sin(turn);
   return { of, at: flat.map(([x, y], t) => ({ x: cos * x.v - sin * y.v, z: sin * x.v + cos * y.v, from: of.includes(t) ? 'seen' : x.sure && y.sure ? 'crossed' : 'guess' })) };
 }
