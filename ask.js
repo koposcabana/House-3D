@@ -25,7 +25,9 @@ export const SCHEMA = object({
     wall_left: maybe(point, 'A second point on the edge of the wall to the left of this corner.'),
     wall_right: maybe(point, 'A second point on the edge of the wall to the right of this corner.'),
     right_side: { type: 'string', enum: ['wall', 'stairs', 'stairs down', 'wide opening', 'railing', 'unclear'], description: 'What the side of the room to the right of this corner is.' },
+    line: maybe(point, 'Only when floor and ceiling are both null: a place on its upright line that you can see clearly, as low as possible.'),
   }) },
+  edges: { type: 'array', items: object({ on: { type: 'string', enum: ['floor', 'ceiling'] }, start: point, end: point }), description: 'Long straight pieces where one wall meets the floor or the ceiling, at most 4.' },
   openings: { type: 'array', items: object({
     type: { type: 'string', enum: ['door', 'framed opening', 'wide opening', 'window', 'stairs', 'stairs down'] },
     left: maybe(point, 'Left side, or null when cut off or hidden.'),
@@ -38,7 +40,9 @@ export const SCHEMA = object({
 });
 
 /** The questions for one picture of one corner. */
-const SIDE = { type: 'string', enum: ['wall', 'stairs', 'stairs down', 'wide opening', 'railing', 'unclear'] }, { corners, ...REST } = SCHEMA.properties;
+const SIDE = { type: 'string', enum: ['wall', 'stairs', 'stairs down', 'wide opening', 'railing', 'unclear'] }, { corners, edges, ...REST } = SCHEMA.properties;
+// A schema may only hold so many places that can be null, so a traced room, which has its corners and its floor, goes without these.
+const { line, ...PLAIN } = corners.items.properties;
 export const CORNER = object({ ...REST, corner: maybe(object({
   floor: maybe(point, 'Where its upright line meets the floor. Null when furniture hides that place or it is outside the picture.'),
   ceiling: maybe(point, 'Where its upright line meets the ceiling. Null when out of view.'),
@@ -64,7 +68,7 @@ This time the person tapped the picture to point out a corner of the room that i
 - Report all other corners in corners as usual, but not this one again.`;
 
 /** The extra questions for a room that is already traced. */
-export const DETAILS = object({ ...SCHEMA.properties,
+export const DETAILS = object({ ...REST, corners: { type: 'array', items: object(PLAIN) },
   fixtures: { type: 'array', items: object({ type: { type: 'string', enum: ['outlet', 'light switch', 'thermostat', 'vent', 'network jack'] }, at: point }) },
   half_walls: { type: 'array', items: object({
     left: maybe(point, 'Where its left end meets the floor.'),
@@ -94,9 +98,10 @@ Corners
 - floor is where that line meets the floor itself, not the top of a baseboard. ceiling is where it meets the ceiling itself.
 - Always give ceiling when the place where the walls meet the ceiling is in the picture. It settles where the corner is, also when a couch, bed or cabinet hides the floor.
 - When furniture hides the floor point, use null for floor. Only when the ceiling is outside the picture too, and the wall edges on both sides show where the floor point must be, give that point. Use null when a point is outside the picture.
-- Leave out a corner when neither its floor nor its ceiling point can be placed.
+- When furniture or the edge of the picture hides both its floor and its ceiling point, but you can clearly see part of the upright line where the two walls meet, still report the corner, with null for both and a point on that line in line. The same line seen from another place then settles where it is. Leave the corner out when you cannot see that line either.
 - wall_left and wall_right show which way each wall runs. Give a point where that wall meets the floor, as far from the corner as the wall runs straight and stays in the picture. If the floor edge cannot be seen on either side, use the ceiling edge for both and set edge to ceiling. Use null for a wall that faces away from the camera, is hidden or is outside the picture.
 - Report only this room. Leave out corners seen through a doorway.
+- edges are places where one wall meets the floor or the ceiling, also when no corner of that wall is in the picture. Give two points on the same straight edge, as far apart as you can see it, exactly where the wall or its baseboard touches the floor, or where the wall touches the ceiling. Report only edges that you can see, never where one must run behind furniture, and not the bottom of cabinets, doors or stairs.
 
 Openings
 - Report doors, doorways, wide openings to other rooms, windows and stairs. Report each one once. Use door only when you can see the door itself, open or closed, or its hinges. A doorway with trim around it and no door in it is a framed opening. Where stairs begin right behind a doorway, report only the stairs, with the top of that doorway as their top. Do not report cabinet doors, appliances, mirrors, pictures or screens.
@@ -128,6 +133,7 @@ export function answer(message, width, height) {
   const at = p => p && p.x >= 0 && p.x <= width && p.y >= 0 && p.y <= height ? { x: p.x / width, y: p.y / height } : null;
   const c = a.corner && { ...a.corner, floor: at(a.corner.floor), ceiling: at(a.corner.ceiling), line: at(a.corner.line) };
   return { ...a, corner: c && (c.floor || c.ceiling || c.line) ? c : null, corners: (a.corners || []).map(c => ({ ...c, floor: at(c.floor), ceiling: at(c.ceiling), wall_left: at(c.wall_left), wall_right: at(c.wall_right) })).filter(c => c.floor || c.ceiling),
+    lines: (a.corners || []).filter(c => !at(c.floor) && !at(c.ceiling) && at(c.line)).map(c => ({ line: at(c.line), right_side: c.right_side })), edges: (a.edges || []).map(e => ({ on: e.on, start: at(e.start), end: at(e.end) })).filter(e => e.start && e.end),
     openings: a.openings.map(o => ({ ...o, ...(o.type === 'framed opening' ? { type: 'door', open: true } : o.type === 'door' ? { open: false } : {}), left: at(o.left), right: at(o.right), top: at(o.top) })).filter(o => o.left || o.right || o.top && o.type !== 'window'),
     fixtures: (a.fixtures || []).map(f => ({ ...f, at: at(f.at) })).filter(f => f.at), half_walls: (a.half_walls || []).map(w => ({ left: at(w.left), right: at(w.right), top: at(w.top) })).filter(w => w.left || w.right),
     ceiling_lines: (a.ceiling_lines || []).map(l => ({ start: at(l.start), end: at(l.end) })).filter(l => l.start || l.end) };
@@ -151,7 +157,7 @@ export class Claude {
   /** Switches to another key. */
   use(key) { this.key = key; this.client = null; }
   /** The library is only downloaded when this mode is used. */
-  load() { return this.loading ||= import('./claude/anthropic.js?v=50').catch(e => { this.loading = null; throw e; }); }
+  load() { return this.loading ||= import('./claude/anthropic.js?v=51').catch(e => { this.loading = null; throw e; }); }
   async describe(picture, signal) {
     const sdk = await this.load().catch(() => { throw new AskError('Claude’s connection code did not load. Check the connection, then send the picture again.', 'resend'); });
     this.client ||= new sdk.default({ apiKey: this.key, dangerouslyAllowBrowser: true, timeout: 90000, maxRetries: 2 });

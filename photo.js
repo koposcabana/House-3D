@@ -1,12 +1,12 @@
 // Photo mode: one picture at a time. Claude finds the corners, and a light shows where to take the next picture.
-import * as C from './core.js?v=50';
-import { Survey, markNext } from './survey.js?v=50';
-import { triangles } from './parts.js?v=50';
-import { crossing, cornerAhead } from './seam.js?v=50';
-import { FIXTURES, SIDES, isStairs, isOpen, typeName, steps, topEdge, topAt, say, lookAt, halfWallEnd, counts, footprint, thickness, usualThickness } from './extras.js?v=50';
-import { Painter, ring, dot, nameWall } from './draw.js?v=50';
-import { turnTo, lostText } from './guide.js?v=50';
-import { FLOOR, CEILING } from './corner.js?v=50';
+import * as C from './core.js?v=51';
+import { Survey, markNext } from './survey.js?v=51';
+import { triangles } from './parts.js?v=51';
+import { crossing, cornerAhead } from './seam.js?v=51';
+import { FIXTURES, SIDES, isStairs, isOpen, typeName, steps, topEdge, topAt, say, lookAt, halfWallEnd, counts, footprint, thickness, usualThickness } from './extras.js?v=51';
+import { Painter, ring, dot, nameWall } from './draw.js?v=51';
+import { turnTo, lostText } from './guide.js?v=51';
+import { FLOOR, CEILING } from './corner.js?v=51';
 
 /** For how long the drawing shows over the camera view, in milliseconds. */
 const FADE = 500;
@@ -42,10 +42,10 @@ export function photoPrompt(s) {
   if (s.sizing) return { title: `Resizing: ${(s.sizing.by * 100).toFixed(1)}%`, text: s.sizing.corner ? 'Spread your fingers for bigger, pinch for smaller. The marked corner stays where it is.' : 'Spread your fingers for bigger, pinch for smaller.', main: null, alts: [] };
   if (s.moving) return { title: 'Turning the room', text: `Slide up or down until the lines sit on the real walls.${s.moving.corner ? ' It turns around the ringed corner.' : ''}`, main: null, alts: [] };
   if (s.flooring) {
-    const { by, off, mode } = s.flooring, inches = m => { const n = Math.round(Math.abs(m) * 39.37 * 4) / 4; return `${n} inch${n === 1 ? '' : 'es'}`; }, near = off !== null && Math.abs(off) < 0.015, top = mode === 'ceiling', name = { all: 'Floor and ceiling', floor: 'Only the floor', ceiling: 'Only the ceiling' }, hand = 'You can also drag up or down, or use the arrows.';
+    const { by, off, mode, phone, seen } = s.flooring, inches = m => { const n = Math.round(Math.abs(m) * 39.37 * 4) / 4; return `${n} inch${n === 1 ? '' : 'es'}`; }, near = off !== null && Math.abs(off) < 0.015, top = mode === 'ceiling', name = { all: 'Floor and ceiling', floor: 'Only the floor', ceiling: 'Only the ceiling' }, hand = 'You can also drag up or down, or use the arrows.', where = m => Math.abs(m) < 0.015 ? 'right at the blue grid' : `${inches(m)} ${m < 0 ? 'lower' : 'higher'} than the blue grid`, two = seen !== null && phone && Math.abs(seen - off) > 0.05;
     return { title: `${name[mode]}${Math.abs(by) < 0.003 ? '' : `: ${inches(by)} ${by < 0 ? 'lower' : 'higher'}`}`,
-      text: top ? `Put the cross where a wall meets the ceiling, and tap Move it to the cross. ${hand}` : off === null ? `Put the cross on bare floor and hold still, so the phone can measure it. ${hand}` : near ? 'The phone measures the real floor right at the blue grid. So the floor is right. Where lines float above the floor and hang below the ceiling, that wall is really closer: tap Done, then Pause, and drag its line to the wall.' : `The phone measures the real floor here ${inches(off)} ${off < 0 ? 'lower' : 'higher'} than the blue grid.`,
-      main: button('floorDone', top ? 'Done: the ceiling is right' : 'Done: the grid lies on the floor'), alts: [button('floorHere', top ? 'Move it to the cross' : 'Move to the measured floor', off !== null && !near), button('floorCancel', 'Put it back'), ...Object.keys(name).filter(k => k !== mode).map(k => button(`floor:${k}`, k === 'all' ? 'Move floor and ceiling' : `Move o${name[k].slice(1)}`))] };
+      text: top ? `Put the cross where a wall meets the ceiling, and tap Move it to the cross. ${hand}` : off === null ? `Put the cross on bare floor and hold still, so the phone can measure it. ${hand}` : !phone ? `My pictures put the floor ${where(seen)}. Put the cross on bare floor and hold still, so the phone can measure it too. ${hand}` : two ? `The phone measures the floor ${where(off)}. My pictures put it ${where(seen)}. Go by what you see: the grid should lie on the real floor.` : near ? 'The phone measures the real floor right at the blue grid. So the floor is right. Where lines float above the floor and hang below the ceiling, that wall is really closer: tap Done, then Pause, and drag its line to the wall.' : `The phone measures the real floor here ${inches(off)} ${off < 0 ? 'lower' : 'higher'} than the blue grid.`,
+      main: button('floorDone', top ? 'Done: the ceiling is right' : 'Done: the grid lies on the floor'), alts: [button('floorHere', top ? 'Move it to the cross' : phone || off === null ? 'Move to the measured floor' : 'Move to the floor in my pictures', off !== null && !near), button('floorCancel', 'Put it back'), ...Object.keys(name).filter(k => k !== mode).map(k => button(`floor:${k}`, k === 'all' ? 'Move floor and ceiling' : `Move o${name[k].slice(1)}`))] };
   }
   if (s.lining) {
     const { pivot, lit } = s.lining, title = 'Line up the room', other = s.survey.active.corners.length > 1 ? [button('lineNext', 'Select the next corner')] : [], cross = button('lineCross', 'Bring the yellow corner to the cross', !!s.onFloor);
@@ -272,10 +272,10 @@ export class PhotoScan {
    * The person moves the floor, in one of three ways. all: the phone's idea of height slid while walking, so the whole house moves and keeps its sizes. floor:
    * something else was taken for the floor at the start, so everything that was measured with it is worked out again. ceiling: only the height of this room.
    */
-  startFloor(mode = Math.abs(this.early || 0) > 0.04 ? 'floor' : 'all') {
+  startFloor(mode = Math.abs(this.early || 0) > 0.04 || this.askew !== null ? 'floor' : 'all') {
     if (!this.ray || !this.survey || this.trace || this.blind || this.waiting || this.steady || this.lining || this.tracing || this.moving) return;
     this.commitPick(); this.choosing = this.aligning = this.grab = null;
-    this.flooring = { mode, was: this.survey.footing, space: this.space, tall: this.survey.tall(this.survey.active), by: 0, set: 0, time: 0 };
+    const seen = this.survey.floorCheck(); this.flooring = { mode, seen: seen && this.survey.floorY + seen.off, error: seen?.error, was: this.survey.footing, space: this.space, tall: this.survey.tall(this.survey.active), by: 0, set: 0, time: 0 };
   }
   moveFloor(by) {
     const k = this.flooring; if (k.mode === 'ceiling') { k.by = Math.min(6 - k.tall, Math.max(1.2 - k.tall, by)); return; }
@@ -299,9 +299,11 @@ export class PhotoScan {
     else { s.refloor(k.was.floorY, k.was); s.decide({ markHeight: k.tall + k.by }); }
     if (mode !== 'ceiling') this.warned = true; fresh(); this.toast({ all: `Everything is ${moved} Sizes stayed the same.`, floor: `The floor is ${moved} Corners and sizes changed with it.`, ceiling: `The ceiling is ${moved}` }[mode]); this.replan(); this.save(this.result());
   }
+  /** How much higher the floor is in the pictures than where the phone put it, when that is clearly not the same, or null. */
+  get askew() { const f = this.trace || this.hand ? null : this.survey?.floorCheck(); return f && Math.abs(f.off) > Math.max(0.05, 1.3 * f.error) ? f.off : null; }
   /** What the phone or the cross says about how far to go, from where it started, or null. */
   get floorGoal() {
-    const k = this.flooring; if (k.mode !== 'ceiling') return this.measured === null ? null : this.measured - k.was.floorY;
+    const k = this.flooring; if (k.mode !== 'ceiling') return this.measured !== null ? this.measured - k.was.floorY : k.mode === 'floor' && k.seen !== null ? k.seen - k.was.floorY : null;
     const w = this.ray.dir.y > 0 && this.survey.onWall(this.survey.active, this.camera, this.ray.dir), h = w && w.y - this.survey.floorY; return h > 1.2 && h < 6 ? h - k.tall : null;
   }
   /** How high the real floor is under the cross, as the phone measured it in the last second, or null. */
@@ -769,7 +771,11 @@ export class PhotoScan {
   stepped(h) { if (h.log) this.replan(); else this.replanAfterMove(); if (this.survey) this.save(this.result()); }
   /** Whether something is open that Undo would close first. */
   get unfinished() { return !!(this.flooring || this.seam || this.hidden || this.aligning || this.off || this.query || this.lining || this.picked || this.putting || this.choosing || this.tracing || this.waiting || this.problem || this.steady || this.moving || this.sizing || this.reading.length); }
-  replan() { this.plan = this.survey.plan(this.camera, this.lens); }
+  replan() {
+    this.plan = this.survey.plan(this.camera, this.lens);
+    // The phone and the pictures each say how high the floor is. When they clearly differ, the person decides.
+    if (!this.warned && !this.flooring && this.survey.photos.length > 5 && this.askew !== null) { const off = this.askew; this.warned = true; this.toast(`My pictures put the floor about ${Math.round(Math.abs(off) * 39.37)} inches ${off < 0 ? 'lower' : 'higher'} than my lines. Tap the button with the two arrows to compare.`); }
+  }
   /** Remembers the aim from when a finger landed, because tapping nudges the phone. */
   touched() { this.touch = this.ray && { ray: this.ray, camera: { ...this.camera }, marker: this.marker && { ...this.marker }, tall: this.tall, line: this.onLine }; }
   /** Marks the corner or ceiling under the cross. Returns what is wrong, or null. */
@@ -861,7 +867,7 @@ export class PhotoScan {
       this.survey.addPhoto(shot.photo, seen, spots);
       this.last = null;
       const more = count(this.survey) - corners;
-      this.toast(more > 0 ? `Added ${more} corner${more > 1 ? 's' : ''}.` : seen.corners.length ? 'No new corner in that one. It still helps.' : 'Claude saw no corner in that picture.');
+      this.toast(more > 0 ? `Added ${more} corner${more > 1 ? 's' : ''}.` : seen.corners.length ? 'No new corner in that one. It still helps.' : seen.lines?.length ? 'I see the corner, but not its floor.' : 'Claude saw no corner in that picture.');
       navigator.vibrate?.([40, 60, 40]);
       this.replan();
       this.save(this.result());
@@ -1100,7 +1106,7 @@ export class PhotoScan {
   publish() {
     if (!this.ray) return;
     const s = this.survey, now = this.now = photoPrompt({ survey: s, drawing: this.drawing, plan: this.plan, camera: this.camera, dir: this.ray.dir, shots: s?.photos.length || 0, steadying: !!this.steady,
-      busy: this.waiting ? Math.floor((performance.now() - this.waiting.since) / 1000) : null, problem: this.problem, tracing: this.tracing, moving: this.moving, sizing: this.sizing, lining: this.lining, flooring: this.flooring && { mode: this.flooring.mode, by: this.flooring.by, off: this.floorGoal === null ? null : this.floorGoal - this.flooring.by }, aligning: this.aligning, putting: this.putting, walk: this.walk, picked: this.picked && { square: s.isSquare(s.active, s.active.corner(this.picked.id)) }, blind: this.blind, hand: this.hand ? this.about() : null, views: this.views, free: !this.tallSet, onFloor: !!(s && C.hitHorizontal(this.ray, s.floorY, 9)), choosing: this.choosing, side: this.side, markerAt: this.markerAt, ceilingShows: this.ceilingShows, details: !!this.trace, found: summary(s),
+      busy: this.waiting ? Math.floor((performance.now() - this.waiting.since) / 1000) : null, problem: this.problem, tracing: this.tracing, moving: this.moving, sizing: this.sizing, lining: this.lining, flooring: this.flooring && { mode: this.flooring.mode, by: this.flooring.by, off: this.floorGoal === null ? null : this.floorGoal - this.flooring.by, phone: this.measured !== null, seen: this.flooring.seen === null || this.flooring.mode !== 'floor' ? null : this.flooring.seen - this.flooring.was.floorY - this.flooring.by }, aligning: this.aligning, putting: this.putting, walk: this.walk, picked: this.picked && { square: s.isSquare(s.active, s.active.corner(this.picked.id)) }, blind: this.blind, hand: this.hand ? this.about() : null, views: this.views, free: !this.tallSet, onFloor: !!(s && C.hitHorizontal(this.ray, s.floorY, 9)), choosing: this.choosing, side: this.side, markerAt: this.markerAt, ceilingShows: this.ceilingShows, details: !!this.trace, found: summary(s),
       hint: this.checking && s?.waiting[0], reading: this.reading.length, marker: this.marking ? this.marker : null, upright: this.upright, online: !!this.onLine, seam: !!this.seam, hidden: !!this.hidden, dragging: !!this.grab, aimed: this.marking && this.marker ? true : this.tracing ? !this.tracing.type || !!this.spot() : this.plan?.mark === 'height' || !!(s && C.hitHorizontal(this.ray, s.floorY, 12)), slowFloor: performance.now() - this.started > 10000 });
     this.sync(); this.turnView = this.turnedDrawing(); this.clear = this.orient?.(!!this.turnView?.open) || this.clear;
     // The question waits while there is something more urgent to say.
@@ -1234,7 +1240,7 @@ export class PhotoScan {
       }
       // A corner the person tapped, and an upright line about where it is until it was tapped from another spot.
       if (this.tip) dot(mesh, this.tip.at, C.distance(this.camera, this.tip.at) * 2, BLUE);
-      const half = this.seam || this.walk && this.half;
+      const half = this.seam || (this.walk ? this.half : !this.waiting && p?.side);
       if (half) { const at = { x: half.eye.x + Math.sin(half.way) * half.away, z: half.eye.z - Math.cos(half.way) * half.away }; mesh.dashed({ ...at, y }, { ...at, y: y + s.tall(s.active) }, LINE * 2, BLUE); }
       if (this.onLine) { const { x, z } = this.onLine; mesh.dashed({ x, y, z }, { x, y: y + s.tall(s.active), z }, LINE * 3, GREEN); dot(mesh, { x, y, z }, C.distance(this.camera, { x, y, z }) * 2, GREEN); }
       this.layDrawing(y);

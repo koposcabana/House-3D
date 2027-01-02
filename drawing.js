@@ -1,6 +1,6 @@
 // A quick drawing of a room: turns a finger stroke into straight walls, and fits them to the corners a scan finds. No browser dependencies.
 // A drawing is { corners: [[x, y], ...], sides: [...] }, clockwise as seen from above, with its longest extent as 1. sides[i] runs from corner i to the next.
-import { mainTurn } from './core.js?v=50';
+import { mainTurn } from './core.js?v=51';
 
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 const area = p => p.reduce((s, a, i) => { const b = p[(i + 1) % p.length]; return s + a[0] * b[1] - b[0] * a[1]; }, 0) / 2;

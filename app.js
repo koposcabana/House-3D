@@ -1,24 +1,24 @@
-import * as C from './core.js?v=50';
-import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=50';
-import { drawModel } from './model.js?v=50';
-import { Tilt } from './tilt.js?v=50';
-import { Painter, ring, nameWall } from './draw.js?v=50';
-import { PhotoScan } from './photo.js?v=50';
-import { View } from './view.js?v=50';
-import { Editor, drawMarks } from './editor.js?v=50';
-import { drawPlan } from './plan.js?v=50';
-import { drawSolid } from './solid.js?v=50';
-import { asBuilt, parts, level } from './parts.js?v=50';
-import { SIDES, isStairs, typeName } from './extras.js?v=50';
-import { DragTrace } from './trace.js?v=50';
-import { Walk } from './walk.js?v=50';
-import { CornerShots } from './shots.js?v=50';
-import { Survey } from './survey.js?v=50';
-import { Claude, MODELS, saved } from './ask.js?v=50';
-import { Eye } from './eye.js?v=50';
-import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=50';
-import { Sketch, paint, kept } from './sketch.js?v=50';
-import { Gesture, Arc } from './gesture.js?v=50';
+import * as C from './core.js?v=51';
+import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=51';
+import { drawModel } from './model.js?v=51';
+import { Tilt } from './tilt.js?v=51';
+import { Painter, ring, nameWall } from './draw.js?v=51';
+import { PhotoScan } from './photo.js?v=51';
+import { View } from './view.js?v=51';
+import { Editor, drawMarks } from './editor.js?v=51';
+import { drawPlan } from './plan.js?v=51';
+import { drawSolid } from './solid.js?v=51';
+import { asBuilt, parts, level } from './parts.js?v=51';
+import { SIDES, isStairs, typeName } from './extras.js?v=51';
+import { DragTrace } from './trace.js?v=51';
+import { Walk } from './walk.js?v=51';
+import { CornerShots } from './shots.js?v=51';
+import { Survey } from './survey.js?v=51';
+import { Claude, MODELS, saved } from './ask.js?v=51';
+import { Eye } from './eye.js?v=51';
+import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=51';
+import { Sketch, paint, kept } from './sketch.js?v=51';
+import { Gesture, Arc } from './gesture.js?v=51';
 
 const $ = id => document.getElementById(id);
 const GREEN = [0.25, 0.9, 0.45, 1], AMBER = [1, 0.75, 0.2, 1], WHITE = [1, 1, 1, 0.95], FAINT = [1, 1, 1, 0.45], BLUE = [0.35, 0.7, 1, 1];
@@ -29,7 +29,7 @@ const REACH = { auto: 7, assist: 12, manual: 0 };
 // Corners this close to the cross are offered as choices when there are several.
 const PICK = { auto: 10, assist: 14, manual: 0 };
 const HOLD = 1500; // Milliseconds the cross must rest on a found corner before it is marked.
-const VERSION = 'web-0.41';
+const VERSION = 'web-0.42';
 const LINE = 0.0035, SAVED = 'room-scan-last';
 
 const tilt = new Tilt();
