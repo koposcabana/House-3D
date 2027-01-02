@@ -1,23 +1,23 @@
-import * as C from './core.js?v=39';
-import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=39';
-import { drawModel } from './model.js?v=39';
-import { Tilt } from './tilt.js?v=39';
-import { Painter, ring, nameWall } from './draw.js?v=39';
-import { PhotoScan } from './photo.js?v=39';
-import { View } from './view.js?v=39';
-import { drawPlan } from './plan.js?v=39';
-import { drawSolid } from './solid.js?v=39';
-import { asBuilt, parts, level } from './parts.js?v=39';
-import { SIDES, isStairs, typeName } from './extras.js?v=39';
-import { DragTrace } from './trace.js?v=39';
-import { Walk } from './walk.js?v=39';
-import { CornerShots } from './shots.js?v=39';
-import { Survey } from './survey.js?v=39';
-import { Claude, MODELS, saved } from './ask.js?v=39';
-import { Eye } from './eye.js?v=39';
-import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=39';
-import { Sketch, paint, kept } from './sketch.js?v=39';
-import { Gesture, Arc } from './gesture.js?v=39';
+import * as C from './core.js?v=40';
+import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=40';
+import { drawModel } from './model.js?v=40';
+import { Tilt } from './tilt.js?v=40';
+import { Painter, ring, nameWall } from './draw.js?v=40';
+import { PhotoScan } from './photo.js?v=40';
+import { View } from './view.js?v=40';
+import { drawPlan } from './plan.js?v=40';
+import { drawSolid } from './solid.js?v=40';
+import { asBuilt, parts, level } from './parts.js?v=40';
+import { SIDES, isStairs, typeName } from './extras.js?v=40';
+import { DragTrace } from './trace.js?v=40';
+import { Walk } from './walk.js?v=40';
+import { CornerShots } from './shots.js?v=40';
+import { Survey } from './survey.js?v=40';
+import { Claude, MODELS, saved } from './ask.js?v=40';
+import { Eye } from './eye.js?v=40';
+import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=40';
+import { Sketch, paint, kept } from './sketch.js?v=40';
+import { Gesture, Arc } from './gesture.js?v=40';
 
 const $ = id => document.getElementById(id);
 const GREEN = [0.25, 0.9, 0.45, 1], AMBER = [1, 0.75, 0.2, 1], WHITE = [1, 1, 1, 0.95], FAINT = [1, 1, 1, 0.45], BLUE = [0.35, 0.7, 1, 1];
@@ -28,7 +28,7 @@ const REACH = { auto: 7, assist: 12, manual: 0 };
 // Corners this close to the cross are offered as choices when there are several.
 const PICK = { auto: 10, assist: 14, manual: 0 };
 const HOLD = 1500; // Milliseconds the cross must rest on a found corner before it is marked.
-const VERSION = 'web-0.30';
+const VERSION = 'web-0.31';
 const LINE = 0.0035, SAVED = 'room-scan-last';
 
 const tilt = new Tilt();
@@ -703,12 +703,14 @@ function showMap(model) {
   // It fades when something to drag is behind it.
   if (model.clear) { const l = $('live'), { top, bottom } = l.getBoundingClientRect(), [x, y] = model.clear; l.classList.toggle('see', x > 0.5 && y * innerHeight > top - 30 && y * innerHeight < bottom + 30); } else $('live').classList.remove('see');
   map = model;
+  // Before the first corner, it shows where the drawing begins.
+  if (model.drawing) { $('live').classList.remove('see'); paint($('live'), model.drawing, { edge: 20 }); return; }
   drawModel($('live'), { ...model, walls: model.walls.map((w, i) => i === model.active && w.name ? { ...w, label: w.name } : w) });
   if (!mapView) return;
   drawModel($('mapCanvas'), { ...model, ...mapView.state, walls: model.walls.map(w => ({ ...w, label: [w.name, w.label].filter(Boolean).join(': ') })) });
 }
 function openMap() {
-  if (!map?.corners.length) return toast('The wireframe opens once there is a corner on it.');
+  if (map?.drawing || !map?.corners.length) return toast(map?.drawing ? 'This is your drawing. The scan begins at its green corner.' : 'The wireframe opens once there is a corner on it.');
   mapHand.home = map.heading; mapHand.reset({ heading: map.heading }); mapView = mapHand;
   $('map').hidden = false; $('controls').hidden = true;
   showMap(map);
@@ -843,10 +845,10 @@ let drawing = kept.drawing;
 const keepDrawing = d => { drawing = kept.drawing = d; showDrawing(); };
 function showDrawing() {
   $('drawn').hidden = !drawing; $('drawWhy').hidden = !!drawing; $('drawRoom').textContent = drawing ? 'Change the drawing' : 'Draw the room first (optional)';
-  if (drawing) { $('drawnText').textContent = `Drawing ready: ${drawing.corners.length} corners. The next scan uses it.`; paint($('drawnSmall'), drawing, { edge: 10 }); }
+  if (drawing) { $('drawnText').textContent = `Drawing ready: ${drawing.corners.length} corners. The scan begins at the green one.`; paint($('drawnSmall'), drawing, { edge: 10 }); }
 }
 function openSketch(options) { ($('overlay').hidden ? document.body : $('overlay')).append($('draw')); sketch.open(options); }
-$('drawRoom').onclick = () => openSketch({ drawing, first: ['trace', 'corners'].includes(kind), done: keepDrawing });
+$('drawRoom').onclick = () => openSketch({ drawing, done: keepDrawing });
 $('drawnOff').onclick = () => keepDrawing(null);
 
 const photoTools = () => ({ eye, drawing, openSketch, claude: new Claude(saved.key, saved.model), toast, save, version: VERSION, map: showMap, wallTag: $('wallTag'), stepTag: $('stepTag'), askKey, askLength, tilt, saved, details: addDetails,

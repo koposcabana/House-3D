@@ -1,10 +1,10 @@
 // Walkthrough: the person just walks. Pictures are taken on their own whenever the view is steady and new, Claude reads
 // them in the background, and the parts of the house appear and get corrected along the way.
-import * as C from './core.js?v=39';
-import { inPicture } from './survey.js?v=39';
-import { FLOOR, CEILING } from './corner.js?v=39';
-import { moveBy, movePhoto, about, part, between, agree, leapt } from './drift.js?v=39';
-import { PhotoScan } from './photo.js?v=39';
+import * as C from './core.js?v=40';
+import { inPicture } from './survey.js?v=40';
+import { FLOOR, CEILING } from './corner.js?v=40';
+import { moveBy, movePhoto, about, part, between, agree, leapt } from './drift.js?v=40';
+import { PhotoScan } from './photo.js?v=40';
 
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 export const BATCH = 40, AT_ONCE = 4;
@@ -142,7 +142,7 @@ export class Walk extends PhotoScan {
 
   begun(y) { super.begun(y); this.survey.live = true; this.replan(); }
   /** What to look at next is only advice here, so nothing waits for it. */
-  replan() { super.replan(); if (this.plan.mark) this.plan = { ...this.plan, mark: null }; this.plan = { ...this.plan, stand: null }; }
+  replan() { super.replan(); if (this.plan.mark && !this.plan.begin) this.plan = { ...this.plan, mark: null }; this.plan = { ...this.plan, stand: null }; }
   /** Whether the person is changing something by hand. The room holds still meanwhile. */
   get busy() { return !!(this.marking || this.grab || this.moves.length || this.picked || this.choosing || this.tracing || this.lining || this.moving || this.sizing); }
   /** How many pictures this room has while it is still open and was not drawn. */
@@ -269,7 +269,7 @@ export class Walk extends PhotoScan {
     return true;
   }
   /** Undo closes what is open, or takes back the last step, also while pictures are being read. */
-  back() { if (this.busy || this.problem) { this.problem = null; if (this.marking) this.replan(); else super.back(); } else this.undoStep(); }
+  back() { if (this.plan?.begin && !this.problem && !(this.grab || this.picked || this.lining || this.choosing)) this.undoStep(); else if (this.busy || this.problem) { this.problem = null; if (this.marking) this.replan(); else super.back(); } else this.undoStep(); }
   result() { return { ...super.result(), mode: 'walk', driftFixes: this.fixed, driftSigns: this.signs, leftOut: this.held.length }; }
 }
 const tally = s => { const n = {}; for (const r of s.rooms) { if (r.corners.length) n.corner = (n.corner || 0) + r.corners.length; for (const o of r.openings) if (o.mid) { const t = o.type === 'wide opening' ? 'opening' : o.type.startsWith('stairs') ? 'stairs' : o.type; n[t] = (n[t] || 0) + 1; } } return n; };

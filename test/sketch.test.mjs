@@ -39,7 +39,7 @@ test('in Trace, two corners and the drawing make a room to check', () => {
   const t = s.toResult().rooms[0]; assert.ok(has(t, [[0, 0], [5, 0], [3.2, 4], [0, 4]], 0.02), JSON.stringify(t)); assert.equal(s.plan(eye).kind, 'check'); s.decide({ accept: true }); assert.equal(s.plan(eye).kind, 'ceiling'); assert.ok(has(s.toResult().rooms[0], [[3.2, 4]], 0.01));
 });
 test('Photos asks for a guessed corner instead of calling the room done', () => {
-  const s = new Survey(FLOOR); s.decide({ sketch: DRAWN }); const photo = shoot({ x: 2, z: 1.5 }, { x: 2, y: FLOOR + 0.9, z: -1 }); s.addPhoto(photo, describe(photo, L, FLOOR));
+  const s = new Survey(FLOOR); s.decide({ sketch: DRAWN }); s.decide({ begin: false }); const photo = shoot({ x: 2, z: 1.5 }, { x: 2, y: FLOOR + 0.9, z: -1 }); s.addPhoto(photo, describe(photo, L, FLOOR));
   const p = s.plan(photo.camera, photo); if (s.active.outline()) assert.ok(p.kind === 'corner' && p.guess && p.stand && p.aim); else assert.equal(p.kind, 'corner');
 });
 test('past an opening, a drawn room stays one room, and looking back into a room is not entering another', () => {
@@ -50,5 +50,28 @@ test('past an opening, a drawn room stays one room, and looking back into a room
     const step = (at, aim, seen) => { const photo = shoot(at, { ...aim, y: FLOOR + 0.9 }); s.apply({ photo, seen: seen ?? describe(photo, house, FLOOR), spots: {}, live: true, path: 20, wanted: 'walk' }); }, none = { room_name: '', corners: [], openings: [] };
     step({ x: 4.6, z: 1 }, { x: 7, z: 1 }, none); if (draw) step({ x: 5.6, z: 1 }, { x: 8, z: 1 }, none); step({ x: 4.2, z: 1 }, { x: 0, z: 0 }); scan(s, house, 6);
     assert.equal(s.rooms.length, 1); assert.ok(s.toResult().rooms[0].closed);
+  }
+});
+test('a scan starts at the first corner of the drawing, which settles which corner is which', () => {
+  // A plain room drawn the other way around, where nothing but the first corner can tell the long wall from the opposite one.
+  const box = [[0, 0], [5, 0], [5, 4], [0, 4]], house = { height: 2.5, openings: [], rooms: [{ name: 'den', poly: box }] }, drawn = { ...toDrawing([[0, 0], [300, 0], [300, 240], [0, 240]], ['stairs down', 'wall', 'wall', 'wall']), start: 2 };
+  for (const begin of [0, 1, 2, 3]) {
+    const s = live(); s.decide({ sketch: drawn }); const p = s.plan({ x: 2, y: 0, z: 2 }); assert.ok(p.begin && p.mark === 'first');
+    const [x, z] = box[begin]; s.decide({ mark: { x: x + 0.03, z, eye: { x: 2, y: 0, z: 2 } }, from: null, begin: true }); assert.ok(!s.plan({ x: 2, y: 0, z: 2 }).begin);
+    scan(s, { ...house, blind: box[(begin + 1) % 4] }, 12, { x: 2.4, z: 2 }); const r = s.toResult().rooms[0]; assert.ok(r.closed && has(r, box, 0.1), JSON.stringify(r.corners));
+    // The stairs start two corners after the first one.
+    const at = r.sides.indexOf('stairs down'), want = box[(begin + 2) % 4]; assert.ok(Math.hypot(r.corners[at][0] - want[0], r.corners[at][1] - want[1]) < 0.1, `${begin} ${JSON.stringify(r)}`);
+    // A record is rounded, so the corners come back to within a few millimeters.
+    const again = Survey.replay(s.record()).toResult().rooms[0]; assert.deepEqual(again.sides, r.sides); again.corners.forEach(([x, z], i) => assert.ok(Math.hypot(x - r.corners[i][0], z - r.corners[i][1]) < 0.005));
+  }
+  const s = live(); s.decide({ sketch: drawn }); s.decide({ begin: false }); assert.ok(!s.plan({ x: 2, y: 0, z: 2 }).begin); s.undo(); assert.ok(s.plan({ x: 2, y: 0, z: 2 }).begin);
+});
+test('filling in from the drawing works from any starting corner, and moving a filled in corner keeps the room closed', () => {
+  const box = [[0, 0], [1, 0], [1, 0.67], [0, 0.67]], eye = { x: 1.9, y: 0, z: 1.4 };
+  for (const start of [0, 1, 2, 3]) {
+    const s = new Survey(FLOOR); s.hand = true; s.decide({ mark: { x: 0, z: 0, eye }, from: null }); s.decide({ mark: { x: 3.84, z: 0, eye }, from: 'C1' });
+    s.decide({ sketch: { ...toDrawing(box.map((_, i) => box[(i + 4 - start) % 4])), start } });
+    const c = s.active.corners.find(c => c.est && c.x > 2); s.decide({ move: { id: c.id, x: 3.84, z: 2.88 } });
+    const r = s.toResult().rooms[0]; assert.ok(r.closed && has(r, [[0, 0], [3.84, 0], [3.84, 2.88], [0, 2.88]], 0.02), `${start} ${JSON.stringify(r.corners)}`);
   }
 });

@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { tidy, toDrawing, pull, fitDrawing } from '../drawing.js';
+import { tidy, begins, toDrawing, pull, fitDrawing } from '../drawing.js';
 let seed = 3; const rnd = () => { seed = seed * 16807 % 2147483647; return seed / 2147483647 - 0.5; };
 /** A shaky finger that goes around these corners and does not quite close. */
 const stroke = (p, shake, back = false) => { const out = [], list = back ? [...p].reverse() : p; list.forEach((a, i) => { const b = list[(i + 1) % list.length]; for (let t = 0; t < (i === list.length - 1 ? 0.95 : 1); t += 0.04) out.push([a[0] + (b[0] - a[0]) * t + rnd() * shake, a[1] + (b[1] - a[1]) * t + rnd() * shake]); }); return out; };
 const L = [[0, 0], [300, 0], [300, 120], [180, 120], [180, 260], [0, 260]], BOX = [[0, 0], [200, 0], [200, 150], [0, 150]];
 test('a shaky line becomes straight walls, whichever way it was drawn', () => {
   for (const back of [false, true]) for (const shape of [BOX, L]) for (let i = 0; i < 20; i++) {
-    const p = tidy(stroke(shape, 12, back)); assert.equal(p?.length, shape.length, JSON.stringify(p));
+    const line = stroke(shape, 12, back), p = tidy(line), first = (back ? shape.at(-1) : shape[0]), c0 = p && p[begins(p, line[0])]; assert.ok(c0 && Math.hypot(c0[0] - first[0], c0[1] - first[1]) < 25); assert.equal(p?.length, shape.length, JSON.stringify(p));
     p.forEach((a, k) => { const b = p[(k + 1) % p.length]; assert.ok(Math.abs(a[0] - b[0]) < 1e-9 || Math.abs(a[1] - b[1]) < 1e-9); });
     for (const c of shape) assert.ok(Math.min(...p.map(k => Math.hypot(k[0] - c[0], k[1] - c[1]))) < 25);
   }
