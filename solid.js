@@ -1,7 +1,7 @@
 // Draws a model as solid parts in 3D. The walls between the viewer and the room turn to glass, so the inside stays in view.
-import { asBuilt, parts, pieces, triangles, THICK } from './parts.js?v=46';
-import { FIXTURES, isStairs } from './extras.js?v=46';
-import { feet } from './core.js?v=46';
+import { asBuilt, parts, pieces, triangles, THICK } from './parts.js?v=47';
+import { FIXTURES, isStairs } from './extras.js?v=47';
+import { feet } from './core.js?v=47';
 
 const TREAD = 0.26, RISE = 0.18, STEPS = 6, rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
 const WALL = '#e9e6df', FLOOR = '#8d8a83', DOOR = '#b07a45', GLASS = '#8fc7ee', STAIR = '#d9b48c', RAIL = '#7f8b98', EDGE = '#1b2430';

@@ -1,24 +1,24 @@
-import * as C from './core.js?v=46';
-import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=46';
-import { drawModel } from './model.js?v=46';
-import { Tilt } from './tilt.js?v=46';
-import { Painter, ring, nameWall } from './draw.js?v=46';
-import { PhotoScan } from './photo.js?v=46';
-import { View } from './view.js?v=46';
-import { Editor, drawMarks } from './editor.js?v=46';
-import { drawPlan } from './plan.js?v=46';
-import { drawSolid } from './solid.js?v=46';
-import { asBuilt, parts, level } from './parts.js?v=46';
-import { SIDES, isStairs, typeName } from './extras.js?v=46';
-import { DragTrace } from './trace.js?v=46';
-import { Walk } from './walk.js?v=46';
-import { CornerShots } from './shots.js?v=46';
-import { Survey } from './survey.js?v=46';
-import { Claude, MODELS, saved } from './ask.js?v=46';
-import { Eye } from './eye.js?v=46';
-import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=46';
-import { Sketch, paint, paintTurned, kept } from './sketch.js?v=46';
-import { Gesture, Arc } from './gesture.js?v=46';
+import * as C from './core.js?v=47';
+import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=47';
+import { drawModel } from './model.js?v=47';
+import { Tilt } from './tilt.js?v=47';
+import { Painter, ring, nameWall } from './draw.js?v=47';
+import { PhotoScan } from './photo.js?v=47';
+import { View } from './view.js?v=47';
+import { Editor, drawMarks } from './editor.js?v=47';
+import { drawPlan } from './plan.js?v=47';
+import { drawSolid } from './solid.js?v=47';
+import { asBuilt, parts, level } from './parts.js?v=47';
+import { SIDES, isStairs, typeName } from './extras.js?v=47';
+import { DragTrace } from './trace.js?v=47';
+import { Walk } from './walk.js?v=47';
+import { CornerShots } from './shots.js?v=47';
+import { Survey } from './survey.js?v=47';
+import { Claude, MODELS, saved } from './ask.js?v=47';
+import { Eye } from './eye.js?v=47';
+import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=47';
+import { Sketch, paint, kept } from './sketch.js?v=47';
+import { Gesture, Arc } from './gesture.js?v=47';
 
 const $ = id => document.getElementById(id);
 const GREEN = [0.25, 0.9, 0.45, 1], AMBER = [1, 0.75, 0.2, 1], WHITE = [1, 1, 1, 0.95], FAINT = [1, 1, 1, 0.45], BLUE = [0.35, 0.7, 1, 1];
@@ -29,7 +29,7 @@ const REACH = { auto: 7, assist: 12, manual: 0 };
 // Corners this close to the cross are offered as choices when there are several.
 const PICK = { auto: 10, assist: 14, manual: 0 };
 const HOLD = 1500; // Milliseconds the cross must rest on a found corner before it is marked.
-const VERSION = 'web-0.37';
+const VERSION = 'web-0.38';
 const LINE = 0.0035, SAVED = 'room-scan-last';
 
 const tilt = new Tilt();
@@ -891,9 +891,9 @@ $('drawnOff').onclick = () => keepDrawing(null);
 const photoTools = () => ({ review, eye, drawing, openSketch, orient, claude: new Claude(saved.key, saved.model), toast, save, version: VERSION, map: showMap, wallTag: $('wallTag'), stepTag: $('stepTag'), askKey, askLength, tilt, saved, details: addDetails,
   show: (p, canUndo = false, { turn = false, redo = false, lineUp = false, square = null, arrows = null } = {}) => { showPrompt(p); $('back').textContent = 'Undo'; $('back').disabled = !canUndo; $('redo').hidden = false; $('redo').disabled = !redo; $('turn').hidden = !turn; $('lineUp').hidden = !lineUp; $('side').hidden = !turn && !lineUp && square === null; $('arrows').hidden = !arrows; $('arrows').dataset.show = arrows; $('square').hidden = square === null; $('square').setAttribute('aria-pressed', !!square); } });
 
-/** Shows the drawing turned the way the person looks, for as long as the scan gives something to show. */
+/** The buttons for the outline of the drawing on the floor. */
 let turnedAt = 0;
-function orient(k) { const el = $('turned'); if (k && el.hidden) turnedAt = performance.now(); el.hidden = !k; if (k) paintTurned($('turnedCanvas'), k.drawing, k); }
+function orient(on) { const el = $('turned'); if (on && el.hidden) turnedAt = performance.now(); el.hidden = !on; }
 for (const [id, action] of [['turnIt', 'turnDrawing'], ['turnFine', 'turnFine']]) $(id).onclick = () => { if (performance.now() - turnedAt > QUIET) scan?.press?.(action); };
 
 /** Carries a finished trace over to Photo mode in the same AR session, so both share one set of positions. */
@@ -938,8 +938,8 @@ async function start(again = null) {
       ready();
       s?.waiting?.stop.abort(); s?.reading?.forEach(k => k.stop.abort());
       sketch.close();
-      // A drawing is for one room, so it is used up with the scan.
-      if (s?.hasResult) { const r = s.result(); save(r); if (drawing && s.survey?.rooms.some(k => k.drawing)) keepDrawing(null); if (home) goHome(); else showResult(r); } else if (again) showResult(again); else show('home');
+      // A drawing is for one room, so it is used up once that room is closed.
+      if (s?.hasResult) { const r = s.result(); save(r); if (drawing && s.survey?.rooms.some(k => k.drawing && k.outline())) keepDrawing(null); if (home) goHome(); else showResult(r); } else if (again) showResult(again); else show('home');
     });
     await scan.begin();
   } catch (e) {
@@ -1114,7 +1114,7 @@ $('share').onclick = () => navigator.share({ title: 'Room scan', text: JSON.stri
 function refreshLast() { $('last').hidden = !load(); }
 refreshLast();
 // Browsers can keep an old copy of this page for several minutes, so ask the site which version is current.
-$('version').textContent = `Version ${VERSION.replace('web-', '')}`;
+$('version').textContent = `Version ${VERSION.replace('web-', '')}`; $('scanVersion').textContent = VERSION.replace('web-', 'v');
 /** Whether this runs from its own icon instead of in a browser tab. */
 function installed() { return matchMedia('(display-mode: standalone)').matches; }
 let offer = null;

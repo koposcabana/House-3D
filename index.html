@@ -81,7 +81,9 @@ th, td { text-align: left; padding: 8px 4px; border-bottom: 1px solid var(--line
 #picks .faded { min-height: 44px; font-size: 18px; opacity: .75; }
 #prompt { background: var(--panel); border-radius: 12px; padding: 10px 14px; }
 #step { font-size: 18px; line-height: 1.3; }
-#title { font-size: 14px; color: var(--soft); }
+#title { font-size: 14px; color: var(--soft); padding-right: 46px; }
+#prompt { position: relative; }
+#scanVersion { position: absolute; right: 12px; top: 10px; font-size: 13px; color: var(--soft); }
 /* Nothing here changes place when the choices do. Up to four choices fit under the main button. A longer list takes its place. */
 #panel { position: relative; height: 184px; pointer-events: auto; touch-action: none; }
 #panel .main { height: 64px; }
@@ -107,13 +109,12 @@ input[type=radio] { min-height: 0; width: 20px; height: 20px; flex: none; accent
 #claude button { width: 100%; margin: 8px 0; }
 .swatch { display: inline-block; width: 26px; height: 26px; margin-right: 6px; border-radius: 6px; border: 1px solid var(--line); vertical-align: middle; }
 summary { padding: 14px 0; font-weight: 600; }
-#turned { position: absolute; left: 12px; top: calc(34% + 4px); width: 180px; padding: 10px; border-radius: 12px; background: var(--panel); font-size: 15px; line-height: 1.25; pointer-events: auto; touch-action: none; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+#turned { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; position: absolute; left: 0; right: 162px; bottom: 8px; pointer-events: auto; touch-action: none; }
 #turned[hidden] { display: none; }
-#turned div, #turned canvas { grid-column: span 2; }
-#turned canvas { width: 160px; height: 150px; }
-#turned button { min-height: 48px; padding: 2px 6px; font-size: 15px; line-height: 1.2; }
+#turned button { min-height: 64px; padding: 2px 6px; font-size: 16px; line-height: 1.2; background: var(--panel); }
+#turned #turnFine { border: 2px solid #59b3ff; color: #8fcaff; }
 #live { width: 150px; height: 150px; margin: 0 0 8px auto; }
-#dock { display: flex; align-items: flex-end; }
+#dock { position: relative; display: flex; align-items: flex-end; }
 #live.see { opacity: .3; pointer-events: none; }
 #arrows { display: grid; grid-template: repeat(3, 50px) / repeat(3, 50px); margin-bottom: 8px; pointer-events: auto; touch-action: none; }
 #arrows[hidden] { display: none; }
@@ -209,7 +210,7 @@ summary { padding: 14px 0; font-weight: 600; }
   <div id="tags" aria-hidden="true"></div>
   <div id="wallTag" aria-hidden="true" hidden></div>
   <div>
-    <div id="prompt"><div id="title"></div><div id="step" aria-live="polite">Starting the camera.</div></div>
+    <div id="prompt"><div id="scanVersion" aria-hidden="true"></div><div id="title"></div><div id="step" aria-live="polite">Starting the camera.</div></div>
     <div id="toast" role="status" hidden></div>
   </div>
   <div id="stepTag" role="status" hidden></div>
@@ -224,9 +225,8 @@ summary { padding: 14px 0; font-weight: 600; }
     <text x="-62" y="162" font-size="17">Clockwise</text>
     <g id="knob" transform="translate(-150 0)"><circle r="17" fill="#2f7df6" stroke="#fff" stroke-width="3"/><text id="degrees" x="-50" y="8" font-size="24">0°</text></g>
   </svg>
-  <div id="turned" role="group" aria-label="Your drawing" hidden><div>Your drawing. Up is the way you are looking.</div><canvas id="turnedCanvas" aria-hidden="true"></canvas><button id="turnIt">Turn it</button><button id="turnFine">Looks right</button></div>
   <div id="controls">
-    <div id="dock"><div id="arrows" hidden><button type="button" class="" data-step="0,1" aria-label="Move up" style="grid-area: 1 / 2"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 15l7-7 7 7"/></svg></button><button type="button" class="side" data-step="-1,0" aria-label="Move left" style="grid-area: 2 / 1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button><button type="button" class="side" data-step="1,0" aria-label="Move right" style="grid-area: 2 / 3"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></button><button type="button" class="" data-step="0,-1" aria-label="Move down" style="grid-area: 3 / 2"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9l7 7 7-7"/></svg></button></div><canvas class="model" id="live" role="button" tabindex="0" aria-label="Open the wireframe full screen"></canvas></div>
+    <div id="dock"><div id="turned" role="group" aria-label="Your drawing" hidden><button id="turnIt">Turn it</button><button id="turnFine">Looks right</button></div><div id="arrows" hidden><button type="button" class="" data-step="0,1" aria-label="Move up" style="grid-area: 1 / 2"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 15l7-7 7 7"/></svg></button><button type="button" class="side" data-step="-1,0" aria-label="Move left" style="grid-area: 2 / 1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button><button type="button" class="side" data-step="1,0" aria-label="Move right" style="grid-area: 2 / 3"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></button><button type="button" class="" data-step="0,-1" aria-label="Move down" style="grid-area: 3 / 2"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9l7 7 7-7"/></svg></button></div><canvas class="model" id="live" role="button" tabindex="0" aria-label="Open the wireframe full screen"></canvas></div>
     <div id="picks" hidden></div>
     <div id="panel"><button class="main" id="main" hidden></button><div id="alts"></div></div>
     <div class="row small"><button id="back">Undo</button><button id="redo">Redo</button><button id="mode"></button><button id="finish">Finish early</button></div>
@@ -257,6 +257,6 @@ summary { padding: 14px 0; font-weight: 600; }
   <button class="main" id="drawUse">Use this drawing</button>
 </div>
 <canvas id="gl"></canvas>
-<script type="module" src="app.js?v=46"></script>
+<script type="module" src="app.js?v=47"></script>
 </body>
 </html>

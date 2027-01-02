@@ -137,3 +137,12 @@ test('the first picture of the first corner turns the drawing, and the person ca
     assert.ok(f.sure && off(f.turn) < 0.1, `${q} ${JSON.stringify(f.turn)}`); s.decide({ turned: f.turn + Math.PI / 2 }); assert.ok(s.lies().hand && off(s.lies().turn - Math.PI / 2) < 0.1); assert.ok(off(Survey.replay(s.record()).lies().turn - Math.PI / 2) < 0.1); s.undo(); assert.ok(!s.lies().hand);
   }
 });
+
+test('an opening on the floor tells how the drawing lies when furniture hides the walls, also without its first corner', () => {
+  const eye = { x: 2.5, y: 0, z: 2 }, drawn = { ...toDrawing([[0, 0], [300, 0], [300, 240], [0, 240]]), start: 0 }, photo = shoot(eye, { x: 4.9, y: FLOOR + 0.3, z: 2 }), house = { height: 2.5, openings: [{ type: 'wide opening', rooms: [0], at: [[[5, 1.5], [5, 2.5]]] }], rooms: [{ name: 'den', poly: [[0, 0], [5, 0], [5, 4], [0, 4]] }] };
+  for (const skip of [false, true]) {
+    const s = live(); s.decide({ sketch: drawn }); s.decide(skip ? { begin: false, looking: 0.3 } : { mark: { x: 0, z: 0, eye }, from: null, begin: true }); assert.equal(s.lies().sure, false);
+    const seen = { ...describe(photo, house, FLOOR), corners: [] }; assert.ok(seen.openings[0]?.left && seen.openings[0]?.right); s.apply({ photo, seen, spots: {}, live: true, wanted: 'walk' }); assert.ok(Math.abs(s.lies().turn) < 0.03, JSON.stringify(s.lies())); assert.equal(s.lies().sure, !skip);
+    s.decide({ turned: 1.3 }); assert.ok(Math.abs(s.lies().turn - Math.PI / 2) < 0.03 && s.lies().hand); assert.ok(Math.abs(Survey.replay(s.record()).lies().turn - Math.PI / 2) < 0.03);
+  }
+});

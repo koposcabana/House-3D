@@ -1,10 +1,10 @@
 // Walkthrough: the person just walks. Pictures are taken on their own whenever the view is steady and new, Claude reads
 // them in the background, and the parts of the house appear and get corrected along the way.
-import * as C from './core.js?v=46';
-import { inPicture } from './survey.js?v=46';
-import { FLOOR, CEILING } from './corner.js?v=46';
-import { moveBy, movePhoto, about, part, between, agree, leapt } from './drift.js?v=46';
-import { PhotoScan } from './photo.js?v=46';
+import * as C from './core.js?v=47';
+import { inPicture } from './survey.js?v=47';
+import { FLOOR, CEILING } from './corner.js?v=47';
+import { moveBy, movePhoto, about, part, between, agree, leapt } from './drift.js?v=47';
+import { PhotoScan } from './photo.js?v=47';
 
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 export const BATCH = 40, AT_ONCE = 4;
@@ -151,12 +151,12 @@ export class Walk extends PhotoScan {
   /** What the prompt shows about the walk. */
   get walk() {
     const p = this.plan;
-    return { off: this.off, turnable: !!this.survey?.lies() && !this.survey.active.corners.every(c => !c.est && c.next), query: this.query, probing: !!this.probe, dashed: this.dashed, paused: this.paused, sent: this.sent, dollars: this.claude.cost, reading: this.reading.length, full: this.sent >= this.limit, behind: this.reading.length >= AT_ONCE, ending: this.ending, unsure: this.unsure?.why, stuck: !!this.unsure?.stuck, spin: this.spin && { done: this.spin.parts.size, of: PARTS, last: this.spin.last }, done: p?.kind === 'done', rooms: this.survey?.rooms.length || 0,
+    return { off: this.off, turnable: !!this.survey?.lies() && !(this.survey.active.outline() && this.survey.active.corners.every(c => !c.est)), bare: !!this.survey && !this.survey.active.drawing && this.survey.active.corners.length < 3, query: this.query, probing: !!this.probe, dashed: this.dashed, paused: this.paused, sent: this.sent, dollars: this.claude.cost, reading: this.reading.length, full: this.sent >= this.limit, behind: this.reading.length >= AT_ONCE, ending: this.ending, unsure: this.unsure?.why, stuck: !!this.unsure?.stuck, spin: this.spin && { done: this.spin.parts.size, of: PARTS, last: this.spin.last }, done: p?.kind === 'done', rooms: this.survey?.rooms.length || 0,
       hint: this.half ? 'Take a few steps to the side, then tap the same corner again. The blue upright line is my guess of where it is.' : this.unturned ? this.survey.lies().corner.guessed ? 'Look up at the ceiling above your green corner, with both walls in view, so I can turn your drawing the right way.' : 'Look at your green corner again with both of its walls in view, so I can turn your drawing the right way.' : this.path - this.good > 14 && this.survey?.rooms.length + this.survey?.active.corners.length > 3 ? 'Look back at two corners you already have, or tap Something is off, so I can check that I am still in step.' : this.slip ? 'The windows and doors here are not where I drew them. Point at them and tap Something is off.' : this.dashed ? 'If the dashed lines are right, tap the button that says so. If not, look at those corners, or tap one where it really is.' : p?.guess ? 'The dashed corner is only my guess. Look at it, or tap it, so I know where it really is.' : this.open > 11 ? 'I cannot close this room yet. Tap Pause, then Draw this room, and I fit the corners to your drawing.' : p?.kind === 'corner' && p.corner ? 'Next, look along the wall from the yellow line. If I miss a corner, tap it.' : p?.kind === 'ceiling' ? 'Tilt up to where the walls meet the ceiling.' : p?.kind === 'wall' ? 'I have not seen all the walls of this room yet.' : p?.kind === 'door' ? 'This room is done. Walk on to the next one.' : p?.kind === 'done' ? 'Every room I know about is mapped.' : 'Look at where the walls meet the floor.' };
   }
 
   /** Whether pictures came after the first corner of the drawing, and none showed yet how its walls run. */
-  get unturned() { const f = this.survey?.lies(); return !!f && !f.sure && this.survey.photos.some(k => k.room === this.survey.active.id) && !this.reading.length; }
+  get unturned() { const f = this.survey?.lies(); return !!f?.corner && !f.sure && this.survey.photos.some(k => k.room === this.survey.active.id) && !this.reading.length; }
   /** A corner that waits for a second tap. After a while, or from far away, the person has moved on, so it no longer shows. */
   get half() {
     const k = this.survey?.halfTold, now = performance.now(); if (!k) return null;
@@ -312,7 +312,7 @@ export class Walk extends PhotoScan {
     else if (action === 'off') this.off = 'ask';
     else if (action === 'offCheck') { this.off = null; this.problem = null; this.probe = { item: null }; this.limit = Math.max(this.limit, this.sent + 1); }
     else if (action === 'offSpin') { this.off = null; this.paused = false; this.startSpin(); }
-    else if (action === 'offTurn') { this.off = null; this.turnShown = { room: this.survey.active.id, drawing: this.survey.active.drawing, until: 0 }; this.press('turnDrawing'); }
+    else if (action === 'offTurn') { this.off = null; this.turnShown = { room: this.survey.active.id, drawing: this.survey.active.drawing, open: true }; this.press('turnDrawing'); }
     else if (action === 'offLine') { this.off = null; if (this.survey.active.corners.length) this.startLining(); else this.toast('There are no lines to move yet.'); }
     else if (action === 'offClose') this.off = null;
     else if (action === 'moveAll') { const { move, item, inches } = this.query, before = this.survey.log.slice(); this.query = null; this.bend(() => move); const after = this.survey.log.slice(); this.note({ undo: () => this.survey.restore(before), redo: () => this.survey.restore(after) }); this.fixed.push({ inches, degrees: 0, pictures: 0, asked: true }); this.settled(); for (const k of this.pins) k.base = null; this.release(); this.add(item); this.toast(`Moved everything by ${inches} inch${inches === 1 ? '' : 'es'}. Undo takes it back.`); this.replan(); this.save(this.result()); }

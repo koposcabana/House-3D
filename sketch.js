@@ -1,6 +1,6 @@
 // The page where a room is drawn with a finger. The line becomes straight walls, whose corners and sides can be changed.
-import { tidy, begins, toDrawing, pull } from './drawing.js?v=46';
-import { SIDES } from './extras.js?v=46';
+import { tidy, begins, toDrawing, pull } from './drawing.js?v=47';
+import { SIDES } from './extras.js?v=47';
 
 const SPACE = 46, COLOR = { wall: '#fff', stairs: SIDES.stairs.color, 'stairs down': SIDES['stairs down'].color, 'wide opening': SIDES['wide opening'].color, railing: SIDES.railing.color };
 const KEY = 'room-scan-drawing';
@@ -19,15 +19,6 @@ export function paint(canvas, { corners = [], sides = [], start = 0 }, { lit = n
   p.forEach((a, i) => { const t = sides[i]; if (!t || t === 'wall') return; const b = p[(i + 1) % p.length]; g.lineWidth = 6; g.strokeStyle = '#11161c'; g.fillStyle = COLOR[t]; const q = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; g.strokeText(SIDES[t].label, ...q); g.fillText(SIDES[t].label, ...q); });
   p.forEach((a, i) => { const go = i === start; g.fillStyle = go ? '#40e673' : '#fff'; g.beginPath(); g.arc(...a, go ? 13 : 8, 0, 7); g.fill(); });
   return p;
-}
-
-/** Draws a drawing as it lies in the house, with the way the person looks at the top, and the person in it. turn and heading are directions, and eye is the one from its first corner to the person. */
-export function paintTurned(canvas, drawing, { turn, heading, eye }) {
-  const { corners, start = 0 } = drawing, W = canvas.clientWidth, H = canvas.clientHeight, cos = Math.cos(turn - heading), sin = Math.sin(turn - heading), mid = [0, 1].map(k => Math.max(...corners.map(c => c[k])) / 2), k = (Math.min(W, H) / 2 - 12) / Math.max(...corners.map(c => Math.hypot(c[0] - mid[0], c[1] - mid[1])));
-  const at = corners.map(([x, y]) => [W / 2 + k * ((x - mid[0]) * cos - (y - mid[1]) * sin), H / 2 + k * ((x - mid[0]) * sin + (y - mid[1]) * cos)]); paint(canvas, drawing, { edge: 12, at });
-  // The size of the room is not known yet, so only the side on which the person stands is right.
-  const within = ([x, y]) => at.reduce((odd, a, i) => { const b = at[(i + 1) % at.length]; return (a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0] ? !odd : odd; }, false), spot = [0.45, 0.35, 0.25, 0.15].map(d => [at[start][0] + d * k * Math.sin(eye - heading), at[start][1] - d * k * Math.cos(eye - heading)]).find(within); if (!spot) return;
-  const g = canvas.getContext('2d'), [x, y] = spot; g.fillStyle = '#59b3ff'; g.beginPath(); g.moveTo(x, y - 15); g.lineTo(x + 9, y + 8); g.lineTo(x, y + 3); g.lineTo(x - 9, y + 8); g.fill();
 }
 
 export class Sketch {
