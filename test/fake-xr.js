@@ -77,7 +77,7 @@ export function install(options = {}) {
       f.createAnchor = async (t, at) => { const a = { anchorSpace: at ? { p: t.position, at: at.at.multiply(new DOMMatrix([...t.matrix])) } : { p: t.position }, delete() { anchors.delete(a); } }; anchors.add(a); return a; };
       // Two of the four walls are blank: no depth at all from them.
       f.getDepthInformation = () => ({ getDepthInMeters: (x, y) => { const d = dir(x, y), h = cast(o, d); if (!h) return 0;
-        const px = o.x + h.t * d.x, blank = h.normal === 'side' && (px < 0.01 || px > W - 0.01); return blank ? 0 : h.t; } });
+        const px = o.x + h.t * d.x, blank = h.normal === 'side' && (px < 0.01 || px > W - 0.01); return blank && !state.textured ? 0 : h.t; } });
     }
     return f;
   }

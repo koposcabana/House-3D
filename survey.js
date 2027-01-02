@@ -1,11 +1,11 @@
 // Builds a house from pictures. Each picture comes with the phone's exact position and a list of what Claude saw in
 // it. This file turns those into rooms and picks the next place to stand. No browser dependencies.
-import { direction, hitHorizontal, heightAtVertical, transform, squareUp, mainTurn } from './core.js?v=45';
-import { fitDrawing, facing } from './drawing.js?v=45';
-import { compare, moveBy, movePhoto } from './drift.js?v=45';
-import { along, stairWall } from './parts.js?v=45';
-import { edit, hold, release } from './edits.js?v=45';
-import { SIDES, isStairs, isOpen, suggestions, topAt, moved, footprint } from './extras.js?v=45';
+import { direction, hitHorizontal, heightAtVertical, transform, squareUp, mainTurn } from './core.js?v=46';
+import { fitDrawing, facing } from './drawing.js?v=46';
+import { compare, moveBy, movePhoto } from './drift.js?v=46';
+import { along, stairWall } from './parts.js?v=46';
+import { edit, hold, release } from './edits.js?v=46';
+import { SIDES, isStairs, isOpen, suggestions, topAt, moved, footprint } from './extras.js?v=46';
 
 /** What to do when the person points out the next corner, after a side of this kind. */
 export const markNext = side => `Where does ${SIDES[side].the} to the right of the yellow line end?`;
@@ -100,7 +100,7 @@ export class Survey {
    */
   addPhoto(photo, seen, spots = {}) { const p = this.plan(photo.camera, photo); this.apply({ photo, seen, spots, through: p.kind === 'door', wanted: p.kind + (p.door || p.corner || '') }); }
   /** The person's own decisions: { mark: { x, z, eye }, from: id or null, side }, where eye is where the phone was and side is what lies between, { kind: { id, type } } for what the side after a corner is, { markHeight: meters, real: the typed height or nothing }, { square: true or false },
-   * { move: { id, x, z } }, { moveWall: { id, by } } with id where the wall starts and by in meters out of the room, { resize: { by, x, z } } to make everything by times as big around a place that stays, { sketch: a drawing for drawing.js, or null to take it away }, { begin: true } with a mark for the corner where the drawing starts, or { begin: false } to go on without it, { accept: true } when the dashed lines are right, { turned } when the person says how the drawing is turned in the house, { add: an item for extras.js }, { hints: [ids], yes }, { opening: { type, a, b, low, high } }, { join: [from, to] }, { align: { id, to } } to put one wall on the line of another, { angle: { id, deg, turn } } and { size: { id, length, end } }, see edits.js, { retype: { x, z, type } } for what a door or window at a place really is, or 'nothing', { skipWall: id }, { skipDoor: id }, { skipHeight: true }. */
+   * { move: { id, x, z } }, { moveWall: { id, by } } with id where the wall starts and by in meters out of the room, { resize: { by, x, z } } to make everything by times as big around a place that stays, { sketch: a drawing for drawing.js, or null to take it away }, { begin: true } with a mark for the corner where the drawing starts, and rough when it was worked out from where the walls meet above furniture, or { begin: false } to go on without it, { accept: true } when the dashed lines are right, { turned } when the person says how the drawing is turned in the house, { add: an item for extras.js }, { hints: [ids], yes }, { opening: { type, a, b, low, high } }, { join: [from, to] }, { align: { id, to } } to put one wall on the line of another, { angle: { id, deg, turn } } and { size: { id, length, end } }, see edits.js, { retype: { x, z, type } } for what a door or window at a place really is, or 'nothing', { skipWall: id }, { skipDoor: id }, { skipHeight: true }. */
   decide(what) { this.apply({ room: this.active.id, ...what }); }
   apply(entry) { this.log.push(entry); if (!this.hand && !this.trace && !entry.photo) entry.places ||= this.placesOf(entry); this.run(entry); if (!this.redoing) this.level(); }
   /** How high the ceiling is, or most likely is while this room has not shown it: a house mostly has one ceiling height. */
@@ -112,7 +112,7 @@ export class Survey {
   /** When the ceiling turns out higher or lower than was assumed, the corners that were placed by it move. */
   level() {
     for (let i = 0; i < 3; i++) {
-      const off = this.rooms.filter(r => { const own = r.height, want = Number.isNaN(own) ? middleOf(this.rooms.filter(k => k.height > 0).map(k => k.height)) : own; return want && r.used.some(h => Math.abs(h - want) > 0.03) && this.ceilings.set(r.id, want); });
+      const off = this.rooms.filter(r => { const own = r.height, want = Number.isNaN(own) ? middleOf(this.rooms.filter(k => k.height > 0).map(k => k.height)) ?? this.ceilings.get(r.id) : own; return want && r.used.some(h => Math.abs(h - want) > 0.03) && this.ceilings.set(r.id, want); });
       if (!off.length || this.redoing) return;
       this.restore(this.log);
     }
@@ -182,7 +182,7 @@ export class Survey {
       if (e.turned !== undefined) r.turned = e.turned;
       // What is pointed out adds to what was seen, and the drawing is fitted again afterward.
       if (e.mark || e.join) this.unfit(r);
-      if (e.mark) { const c = this.mark(r, e.mark, r.corner(e.from), e.side, !!e.picked); if (e.begin && r.drawing) { c.anchor = r.begun = true; c.drawn = r.drawing.start || 0; } if (e.after && !c.side) c.side = e.after; }
+      if (e.mark) { const c = e.rough ? this.roughly(r, e.mark) : this.mark(r, e.mark, r.corner(e.from), e.side, !!e.picked); if (e.begin && r.drawing) { c.anchor = r.begun = true; c.drawn = r.drawing.start || 0; } if (e.after && !c.side) c.side = e.after; }
       // What pictures of this one corner also showed.
       for (const k of e.looks || []) {
         r.name ||= k.name; r.wallColor = k.wallColor || r.wallColor; r.floorColor = k.floorColor || r.floorColor;
@@ -474,6 +474,15 @@ export class Survey {
     return { ...step, kind: 'done', text: '' };
   }
 
+  /** Places a corner of which the person could not see the floor. It is only about there, so pictures may still move it, and one that was seen already stays. */
+  roughly(room, p) {
+    const near = room.corners.filter(c => !c.est && far(c, p) < 0.5).sort((a, b) => far(a, p) - far(b, p))[0], c = near || { id: `C${++this.count}`, x: p.x, z: p.z, weight: 0.3, guessed: 'told', sighted: true, next: null, leftWay: null, rightWay: null, leftEye: null, rightEye: null, eyes: [] };
+    if (!near) room.corners.push(c);
+    Object.assign(c, { told: true, left: true, right: true }); c.eyes.push(p.eye);
+    // Depth also shows how the walls run there. Pictures say it better.
+    if (p.leftWay != null && c.leftWay === null && c.rightWay === null) Object.assign(c, { leftWay: p.leftWay, rightWay: p.rightWay, leftSure: 0.1, rightSure: 0.1 });
+    return c;
+  }
   /** Places a corner the person pointed at. It is the right end of the wall that starts at from. */
   mark(room, p, from, side = null, picked = false) {
     const near = room.corners.filter(c => c !== from && c.next !== from?.id && far(c, p) < (this.hand ? 0.03 : 0.35)).sort((a, b) => far(a, p) - far(b, p))[0];
@@ -591,9 +600,10 @@ export class Survey {
       if (!at && high) {
         // In a small room the floor and ceiling do not fit in one picture. Above a corner that is already placed, the
         // ceiling alone gives the height.
-        const above = room.corners.filter(k => !k.guessed && (!c.id || !room.corner(c.id) || k.id === c.id)).map(k => ({ ...heightAtVertical(ray(high), k.x, k.z, this.floorY), away: far(photo.camera, k) }))
+        const above = room.corners.filter(k => (!k.guessed || k.sighted) && (!c.id || !room.corner(c.id) || k.id === c.id)).map(k => ({ ...heightAtVertical(ray(high), k.x, k.z, this.floorY), k, away: far(photo.camera, k) }))
           .filter(h => h.height > 1.9 && h.height < 6 && Math.abs(h.side) < 0.08 * h.away + 0.03).sort((a, b) => Math.abs(a.side) - Math.abs(b.side))[0];
-        if (above) room.heights.push(above.height);
+        // Above one that is only roughly placed it is a rough height, until the room shows its own.
+        if (above?.k.sighted && above.k.guessed) { if (!this.ceilings.has(room.id)) this.ceilings.set(room.id, above.height); } else if (above) room.heights.push(above.height);
       }
       const tall = this.tall(room), guessed = !at && !!high && !this.trace && !room.heights.length;
       if (!at && high) at = hitHorizontal(ray(high), this.floorY + tall, 9);
@@ -616,7 +626,7 @@ export class Survey {
 
   /** Tracking drifts. When two or more known corners all appear moved the same way, the whole model follows. */
   straighten(room, found) {
-    const taken = new Set(), pairs = found.flatMap(f => { const c = this.match(room, f, taken); if (!c) return []; taken.add(c); return [[c, f]]; });
+    const taken = new Set(), pairs = found.flatMap(f => { const c = this.match(room, f, taken); if (!c || c.guessed === 'told') return []; taken.add(c); return [[c, f]]; });
     if (pairs.length < 2) return;
     const mean = i => ({ x: pairs.reduce((s, p) => s + p[i].x, 0) / pairs.length, z: pairs.reduce((s, p) => s + p[i].z, 0) / pairs.length }), a = mean(0), b = mean(1);
     let dot = 0, cross = 0;
@@ -637,6 +647,8 @@ export class Survey {
   merge(room, f) {
     this.taken = this.taken && this.taken.photo === this.photos.length ? this.taken : { photo: this.photos.length, set: new Set() };
     let c = this.match(room, f, this.taken.set);
+    // The first corner may have been placed roughly. One in the same direction from where the person stood then is that one.
+    if (!c) c = room.corners.find(k => k.anchor && k.guessed === 'told' && !this.taken.set.has(k) && k.eyes[0] && far(k, f) < 1.2 && Math.abs(wrap(bearing(k.eyes[0], f) - bearing(k.eyes[0], k))) < 0.08);
     if (!c && room.sure && !f.told) return; // The person said that this room is complete.
     if (!c) { c = { id: `C${++this.count}`, x: f.x, z: f.z, weight: 0, guessed: true, next: null, left: false, right: false, leftWay: null, rightWay: null, leftEye: null, rightEye: null, eyes: [] }; room.corners.push(c); }
     // Once the floor of a corner is seen, that says where it is.

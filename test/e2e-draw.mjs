@@ -55,16 +55,36 @@ async function trace() {
   const id = await page.evaluate(() => { const c = scanNow.survey.active.corners.find(c => c.est && c.x > 2); scanNow.survey.decide({ move: { id: c.id, x: fake.W, z: fake.D } }); scanNow.replan(); return c.id; }); assert.ok(id); await settle(page); await next();
   has(await corners(page), [[0, 0], [W, 0], [W, D], [0, D]], 0.05); assert.match(await page.textContent('#title'), /ceiling/); assert.deepEqual(page.errors, []); return 'trace: filled in from the drawing';
 }
+/** A couch hides the floor at the first corner. The line where the walls meet is enough, with depth in one look, and without it in two. */
+async function hidden(deep) {
+  const page = await open(browser, url, { camera: 'upright' }, { query: '', first: 'green in your drawing', before: async page => {
+    await claude(page, { ...ROOM, height: 2.8, couches: true }, FLOOR, {}); await page.check('[name=kind][value=walk]'); await page.fill('#key', KEY); await page.click('#keyForm button'); await page.click('#drawRoom'); await stroke(page, ROUGH); await page.click('#drawUse'); await page.evaluate(d => { fake.textured = d; fake.sofa = false; }, deep);
+  } }), text = () => page.textContent('#step'), tap = async what => { await page.waitForTimeout(450); await page.click(what); await settle(page); }, name = deep ? 'deep' : 'side';
+  const line = (x, z, y = -0.1) => aim(page, { x: 0, y, z: 0 }, { x, y: 0, z });
+  await line(1.5, 1.4); await page.waitForTimeout(900); await shot(page, `line-${name}`); assert.ok(await page.isEnabled('#main')); const rest = await page.locator('#main').boundingBox();
+  // Aimed lower, at the couch, the person says that the floor is hidden.
+  if (!deep) { await line(1.5, 1.4, -0.5); await tap('#alts button:has-text("Furniture hides")'); assert.match(await text(), /at any height/); await shot(page, 'line-told'); }
+  await tap('#main');
+  if (!deep) {
+    assert.match(await text(), /two steps to the side/); await tap('#main'); assert.match(await page.textContent('#toast'), /too close/); await aim(page, { x: 0.4, y: -0.2, z: 0 }, { x: 1.9, y: 0, z: 0.9 }); await shot(page, 'line-second'); assert.deepEqual(await page.locator('#main').boundingBox(), rest);
+    await page.click('#back'); await settle(page); assert.match(await text(), /at any height/); await line(1.5, 1.4, -0.5); await tap('#main'); await line(2.1, 0.9, 0.2); await tap('#main');
+  }
+  assert.match(await page.textContent('#title'), /^Walkthrough/); const c = await page.evaluate(() => { const { x, z } = scanNow.survey.active.corners[0]; return { x, z, by: scanNow.beganBy }; }); assert.ok(Math.hypot(c.x, c.z) < 0.08, JSON.stringify(c)); assert.equal(c.by, deep ? 'depth' : 'sights');
+  await page.waitForSelector('#turned:not([hidden])', { timeout: 6000 }); await shot(page, `line-turned-${name}`);
+  for (const [x, z] of [[1.3, 1.1], [1.2, 1.8]]) for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4 + x, n = await page.evaluate(() => scanNow.sent); await aim(page, { x: x + 2 * Math.sin(a), y: 1, z: z - 2 * Math.cos(a) }, { x, y: 0, z }); await page.waitForFunction(n => scanNow.sent > n, n, { timeout: 1500 }).catch(() => {}); await page.waitForTimeout(60); }
+  await page.waitForFunction(() => !scanNow.reading.length, null, { timeout: 6000 }); await settle(page); await shot(page, `line-room-${name}`); const list = await corners(page); assert.equal(list.length, 6, JSON.stringify(list)); has(list, POLY, 0.2); assert.deepEqual(page.errors, []);
+  return `the first corner behind a couch, by ${c.by}: off by ${Math.hypot(c.x, c.z).toFixed(3)} m`;
+}
 /** A scan from an older version that left walls open shows more when it is opened again. */
 async function again() {
   const context = await browser.newContext({ viewport: { width: 412, height: 915 } }), page = await context.newPage(), errors = []; page.on('pageerror', e => errors.push(e.message)); await page.goto(url);
   await page.evaluate(async () => {
-    const { Survey } = await import('./survey.js?v=45'), { look } = await import('./test/math.js'), { describe } = await import('./test/house.js'), s = new Survey(-1.4); s.live = true; const poly = [[0, 0], [4, 0], [4, 3], [0, 3]];
+    const { Survey } = await import('./survey.js?v=46'), { look } = await import('./test/math.js'), { describe } = await import('./test/house.js'), s = new Survey(-1.4); s.live = true; const poly = [[0, 0], [4, 0], [4, 3], [0, 3]];
     for (let i = 0; i < 10; i++) { const a = i * 0.63, o = { x: 1.8, y: 0, z: 1.4 }, { pose, view, projection } = look(o, { x: o.x + 2 * Math.sin(a), y: -0.7, z: o.z - 2 * Math.cos(a) }, true), photo = { camera: o, matrix: pose, view, projection }; s.apply({ photo, seen: describe(photo, { height: 2.4, openings: [], blind: poly[2], rooms: [{ name: 'den', poly }] }, -1.4), spots: {}, live: true, wanted: 'walk' }); }
     const r = s.toResult({ version: 'web-0.29', mode: 'walk', finished: false, ai: { dollars: 0.5 }, log: s.record() }); r.rooms[0].corners = r.rooms[0].corners.slice(0, 3); r.rooms[0].closed = false; const key = (await (await fetch('app.js')).text()).match(/SAVED = '([^']+)'/)[1]; localStorage.setItem(key, JSON.stringify(r));
   });
   await page.reload(); await page.click('#last'); assert.match(await page.textContent('#summary'), /worked the scan out again/); assert.match(await page.textContent('#walls'), /sq ft/); assert.match(await page.textContent('#summary'), /1 corner was never seen/); await page.click('#looks [data-look=lines]'); await shot(page, 'again'); assert.deepEqual(errors, []); return 'an older scan closes when it is opened again';
 }
-const part = process.argv[3], all = { home: () => walk(true), mid: () => walk(false), trace, again };
+const part = process.argv[3], all = { home: () => walk(true), mid: () => walk(false), side: () => hidden(false), deep: () => hidden(true), trace, again };
 for (const r of await Promise.allSettled(Object.entries(all).filter(([k]) => !part || k === part).map(([, f]) => f()))) if (r.status === 'rejected') { console.error(r.reason); process.exitCode = 1; } else console.log(r.value);
 await browser.close(); server.close();
