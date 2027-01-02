@@ -26,7 +26,7 @@ test('taking the drift out again puts the corners back, and what was moved by ha
   const m = slip(8, 0.4, 0.1); see(2.5, 2.2, 5, 4, m, 5); see(2, 2, 0, 4, m, 6); const n = s.log.length;
   s.correct(e => e.path < 5 ? m : null); assert.equal(s.log.length, n);
   const at = (x, z) => { const p = moveBy(m, { x, z }); return Math.min(...s.active.corners.map(k => Math.hypot(k.x - p.x, k.z - p.z))); };
-  assert.ok(at(4.9, 0.05) < 1e-6); assert.ok(at(5, 4) < 0.05 && at(0, 4) < 0.05); assert.equal(s.active.corners.length, 3);
+  assert.ok(at(4.9, 0.05) < 1e-6); assert.ok(at(5, 4) < 0.05 && at(0, 4) < 0.05); assert.equal(s.active.corners.filter(k => !k.est).length, 3);
 });
 test('a stutter while turning is no jump, but a real one is', () => {
   const at = (time, x, a) => ({ time, eye: { x, y: 0, z: 0 }, dir: { x: Math.sin(a), y: 0, z: -Math.cos(a) } });

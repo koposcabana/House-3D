@@ -1,0 +1,54 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Survey } from '../survey.js';
+import { shoot } from './survey.test.mjs';
+import { describe } from './house.js';
+import { toDrawing } from '../drawing.js';
+const FLOOR = -1.4, poly = [[0, 0], [5, 0], [5, 2], [3.2, 2], [3.2, 4], [0, 4]], L = { height: 2.5, openings: [], rooms: [{ name: 'kitchen', poly }] };
+const DRAWN = toDrawing([[0, 0], [300, 0], [300, 130], [170, 130], [170, 260], [0, 260]]);
+/** Turns around in the room and takes pictures, as in a walkthrough. */
+function scan(s, house, n = 12, at = { x: 1.6, z: 1.3 }) { for (let k = 0; k < n; k++) { const a = k * 2 * Math.PI / n, photo = shoot(at, { x: at.x + 2 * Math.sin(a), y: FLOOR + 0.9, z: at.z - 2 * Math.cos(a) }); s.apply({ photo, seen: describe(photo, house, FLOOR), spots: {}, live: true, path: k, wanted: 'walk' }); } }
+const has = (r, want, e = 0.05) => want.every(w => r.corners.some(c => Math.hypot(c[0] - w[0], c[1] - w[1]) < e)), live = () => { const s = new Survey(FLOOR); s.live = true; return s; };
+test('a corner that is never seen no longer keeps a room open', () => {
+  for (const blind of poly) for (const first of [true, false]) {
+    const house = { ...L, blind }, s = live(); if (first) s.decide({ sketch: DRAWN }); scan(s, house); if (!first) { assert.ok(!s.rooms[0].settled); s.decide({ sketch: DRAWN }); }
+    const r = s.toResult().rooms[0]; assert.ok(r.closed, `${blind}`); assert.equal(r.corners.length, 6); assert.ok(has(r, poly), JSON.stringify([blind, r.corners, r.fromDrawing]));
+    assert.deepEqual(r.fromDrawing.filter(Boolean), ['crossed']); assert.equal(s.rooms.length, 1);
+  }
+});
+test('the drawing gives way when the scan finds every corner, and when the corner is seen later', () => {
+  const s = live(); s.decide({ sketch: DRAWN }); scan(s, { ...L, blind: [5, 2] }); assert.ok(s.active.corners.some(c => c.est));
+  scan(s, L, 12, { x: 2.6, z: 1 }); const r = s.toResult().rooms[0]; assert.ok(r.closed && has(r, poly)); assert.deepEqual(r.fromDrawing.filter(Boolean), []);
+});
+test('undo takes the drawing back, and a recorded scan replays the same', () => {
+  const s = live(); scan(s, { ...L, blind: [0, 4] }); const before = JSON.stringify(s.toResult()); s.decide({ sketch: DRAWN }); const after = JSON.stringify(s.toResult());
+  assert.equal(JSON.stringify(Survey.replay(s.record()).toResult()), after); s.undo(); assert.equal(JSON.stringify(s.toResult()), before);
+});
+test('a dashed corner that the person moves is theirs, and sides named in the drawing stay', () => {
+  const s = live(); s.decide({ sketch: { ...DRAWN, sides: ['wall', 'stairs down', 'wall', 'wall', 'wall', 'wall'] } }); scan(s, { ...L, blind: [0, 4] });
+  const c = s.active.corners.find(k => k.est); s.decide({ move: { id: c.id, x: -0.2, z: 4.1 } });
+  const k = s.active.corner(c.id); assert.ok(!k.est && Math.abs(k.x + 0.2) < 1e-6); scan(s, { ...L, blind: [0, 4] }); const r = s.toResult().rooms[0];
+  assert.ok(r.closed && has(r, [[-0.2, 4.1]], 0.02)); assert.equal(r.sides.filter(x => x === 'stairs down').length, 1); assert.equal(r.fromDrawing.filter(Boolean).length, 0);
+  s.decide({ kind: { id: s.active.corners[0].id, type: 'railing' } }); scan(s, L, 3); assert.equal(s.toResult().rooms[0].sides.filter(x => x === 'railing').length, 1);
+});
+test('in Trace, two corners and the drawing make a room to check', () => {
+  const s = new Survey(FLOOR); s.hand = true; const eye = { x: 1, y: 0, z: 1 };
+  s.decide({ mark: { x: 0, z: 0, eye }, from: null }); s.decide({ mark: { x: 5, z: 0, eye }, from: 'C1' }); s.decide({ sketch: DRAWN });
+  const r = s.toResult().rooms[0]; assert.ok(r.closed); assert.equal(r.fromDrawing.filter(k => k === 'guess').length, 4); assert.ok(has(r, [[0, 0], [5, 0]], 0.01));
+  const far = s.active.corners.find(c => c.est && c.drawn === 4); s.decide({ move: { id: far.id, x: 3.2, z: 4 } });
+  const t = s.toResult().rooms[0]; assert.ok(has(t, [[0, 0], [5, 0], [3.2, 4], [0, 4]], 0.02), JSON.stringify(t)); assert.equal(s.plan(eye).kind, 'check'); s.decide({ accept: true }); assert.equal(s.plan(eye).kind, 'ceiling'); assert.ok(has(s.toResult().rooms[0], [[3.2, 4]], 0.01));
+});
+test('Photos asks for a guessed corner instead of calling the room done', () => {
+  const s = new Survey(FLOOR); s.decide({ sketch: DRAWN }); const photo = shoot({ x: 2, z: 1.5 }, { x: 2, y: FLOOR + 0.9, z: -1 }); s.addPhoto(photo, describe(photo, L, FLOOR));
+  const p = s.plan(photo.camera, photo); if (s.active.outline()) assert.ok(p.kind === 'corner' && p.guess && p.stand && p.aim); else assert.equal(p.kind, 'corner');
+});
+test('past an opening, a drawn room stays one room, and looking back into a room is not entering another', () => {
+  const house = { ...L, rooms: [{ ...L.rooms[0], sides: ['wall', 'wide opening', 'wall', 'wall', 'wall', 'wall'] }] };
+  for (const draw of [true, false]) {
+    const s = live(); if (draw) s.decide({ sketch: DRAWN }); scan(s, house);
+    // Two steps out through the opening and back in, with a picture of the room on the way back.
+    const step = (at, aim, seen) => { const photo = shoot(at, { ...aim, y: FLOOR + 0.9 }); s.apply({ photo, seen: seen ?? describe(photo, house, FLOOR), spots: {}, live: true, path: 20, wanted: 'walk' }); }, none = { room_name: '', corners: [], openings: [] };
+    step({ x: 4.6, z: 1 }, { x: 7, z: 1 }, none); if (draw) step({ x: 5.6, z: 1 }, { x: 8, z: 1 }, none); step({ x: 4.2, z: 1 }, { x: 0, z: 0 }); scan(s, house, 6);
+    assert.equal(s.rooms.length, 1); assert.ok(s.toResult().rooms[0].closed);
+  }
+});

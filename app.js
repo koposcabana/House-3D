@@ -1,22 +1,23 @@
-import * as C from './core.js?v=38';
-import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=38';
-import { drawModel } from './model.js?v=38';
-import { Tilt } from './tilt.js?v=38';
-import { Painter, ring, nameWall } from './draw.js?v=38';
-import { PhotoScan } from './photo.js?v=38';
-import { View } from './view.js?v=38';
-import { drawPlan } from './plan.js?v=38';
-import { drawSolid } from './solid.js?v=38';
-import { asBuilt, parts, level } from './parts.js?v=38';
-import { SIDES, isStairs, typeName } from './extras.js?v=38';
-import { DragTrace } from './trace.js?v=38';
-import { Walk } from './walk.js?v=38';
-import { CornerShots } from './shots.js?v=38';
-import { Survey } from './survey.js?v=38';
-import { Claude, MODELS, saved } from './ask.js?v=38';
-import { Eye } from './eye.js?v=38';
-import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=38';
-import { Gesture, Arc } from './gesture.js?v=38';
+import * as C from './core.js?v=39';
+import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=39';
+import { drawModel } from './model.js?v=39';
+import { Tilt } from './tilt.js?v=39';
+import { Painter, ring, nameWall } from './draw.js?v=39';
+import { PhotoScan } from './photo.js?v=39';
+import { View } from './view.js?v=39';
+import { drawPlan } from './plan.js?v=39';
+import { drawSolid } from './solid.js?v=39';
+import { asBuilt, parts, level } from './parts.js?v=39';
+import { SIDES, isStairs, typeName } from './extras.js?v=39';
+import { DragTrace } from './trace.js?v=39';
+import { Walk } from './walk.js?v=39';
+import { CornerShots } from './shots.js?v=39';
+import { Survey } from './survey.js?v=39';
+import { Claude, MODELS, saved } from './ask.js?v=39';
+import { Eye } from './eye.js?v=39';
+import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=39';
+import { Sketch, paint, kept } from './sketch.js?v=39';
+import { Gesture, Arc } from './gesture.js?v=39';
 
 const $ = id => document.getElementById(id);
 const GREEN = [0.25, 0.9, 0.45, 1], AMBER = [1, 0.75, 0.2, 1], WHITE = [1, 1, 1, 0.95], FAINT = [1, 1, 1, 0.45], BLUE = [0.35, 0.7, 1, 1];
@@ -27,7 +28,7 @@ const REACH = { auto: 7, assist: 12, manual: 0 };
 // Corners this close to the cross are offered as choices when there are several.
 const PICK = { auto: 10, assist: 14, manual: 0 };
 const HOLD = 1500; // Milliseconds the cross must rest on a found corner before it is marked.
-const VERSION = 'web-0.29';
+const VERSION = 'web-0.30';
 const LINE = 0.0035, SAVED = 'room-scan-last';
 
 const tilt = new Tilt();
@@ -803,6 +804,14 @@ function showResult(r) {
   showFinal(model);
 }
 
+/** An older scan that left rooms open is worked out again from what the pictures showed. The saved one stays as it is. */
+function workedOut(r) {
+  if (!r?.rooms || !r.log || r.version === VERSION || r.rooms.every(k => k.closed)) return r;
+  try {
+    const { rooms, photos, driftFixed, ...rest } = r, again = Survey.replay(r.log).toResult(rest), open = k => k.rooms.filter(q => !q.closed).length;
+    return open(again) < open(r) || again.rooms.some(k => k.joined?.length) ? { ...again, again: true } : r;
+  } catch { return r; }
+}
 function showHouse(r, cell) {
   $('walls').replaceChildren(...r.rooms.map(k => {
     const tr = document.createElement('tr');
@@ -811,22 +820,36 @@ function showHouse(r, cell) {
     for (const [what, color] of [['Walls', k.wallColor], ['Floor', k.floorColor]]) if (color) { const i = document.createElement('i'); i.className = 'swatch'; i.style.background = color; i.title = i.ariaLabel = `${what} ${color}`; i.role = 'img'; td.append(i); }
     return tr;
   }));
-  const doors = r.rooms.flatMap(k => k.openings), windows = doors.filter(o => o.type === 'window').length, area = r.rooms.reduce((s, k) => s + (k.floorArea || 0), 0);
-  $('summary').textContent = `${r.rooms.length} room${r.rooms.length === 1 ? '' : 's'} from ${r.photos} pictures, ${Math.round(area * 10.7639)} sq ft in all, ${windows} window${windows === 1 ? '' : 's'}. ${r.finished ? 'Every room it knew about is mapped. ' : 'Some parts are still missing. '}Sizes are the phone’s own estimate. Claude cost about $${r.ai.dollars.toFixed(2)}.`;
+  const guesses = r.rooms.flatMap(k => k.fromDrawing || []).filter(k => k === 'guess').length, doors = r.rooms.flatMap(k => k.openings), windows = doors.filter(o => o.type === 'window').length, area = r.rooms.reduce((s, k) => s + (k.floorArea || 0), 0);
+  $('summary').textContent = `${r.rooms.length} room${r.rooms.length === 1 ? '' : 's'} from ${r.photos} pictures, ${Math.round(area * 10.7639)} sq ft in all, ${windows} window${windows === 1 ? '' : 's'}. ${r.finished ? 'Every room it knew about is mapped. ' : 'Some parts are still missing. '}${guesses ? `${guesses} corner${guesses > 1 ? 's were' : ' was'} never seen, so ${guesses > 1 ? 'their places are guesses' : 'its place is a guess'}: see the yellow lines under Lines. ` : ''}${r.again ? 'This version worked the scan out again. ' : ''}Sizes are the phone’s own estimate. Claude cost about $${r.ai.dollars.toFixed(2)}.`;
   const corners = [], walls = [], fills = [];
   for (const k of r.rooms) {
     const first = corners.length, n = k.corners.length;
     corners.push(...k.corners);
+    // What is joined so far also shows while a room is open.
+    for (const [a, b] of k.joined || []) walls.push({ ends: [first + a, first + b], state: 1, side: k.sides?.[a], color: k.wallColor, label: '' });
     if (!k.closed) continue;
     fills.push({ corners: k.corners, color: k.floorColor || '#56616c' });
-    k.corners.forEach((c, i) => { const d = k.corners[(i + 1) % n]; walls.push({ ends: [first + i, first + (i + 1) % n], state: 1, side: k.sides?.[i], color: k.wallColor, label: r.rooms.length < 4 ? C.feet(Math.hypot(c[0] - d[0], c[1] - d[1])) : '' }); });
+    k.corners.forEach((c, i) => { const d = k.corners[(i + 1) % n]; walls.push({ ends: [first + i, first + (i + 1) % n], state: [i, (i + 1) % n].some(q => k.fromDrawing?.[q] === 'guess') ? 0 : 1, side: k.sides?.[i], color: k.wallColor, label: r.rooms.length < 4 ? C.feet(Math.hypot(c[0] - d[0], c[1] - d[1])) : '' }); });
   }
   showFinal({ corners, walls, fills, openings: r.rooms.flatMap(k => k.openings), names: r.rooms.filter(k => k.closed).map(k => k.name), height: r.rooms[0]?.height ?? C.DEFAULT_HEIGHT });
 }
 
 /** Takes down everything that is placed over the camera view, and closes the full-screen wireframe. */
 function clearMarks() { $('stepTag').hidden = true; $('picks').hidden = true; $('tags').replaceChildren(); $('wallTag').hidden = true; $('turn').hidden = $('square').hidden = $('lineUp').hidden = $('arrows').hidden = $('side').hidden = true; closeMap(); }
-const photoTools = () => ({ eye, claude: new Claude(saved.key, saved.model), toast, save, version: VERSION, map: showMap, wallTag: $('wallTag'), stepTag: $('stepTag'), askKey, askLength, tilt, saved, details: addDetails,
+// The drawing page is used before a scan, and in one, where only what is inside the overlay shows.
+const sketch = new Sketch({ box: $('draw'), canvas: $('drawCanvas'), hint: $('drawHint'), kinds: $('drawKinds'), use: $('drawUse'), over: $('drawOver'), cancel: $('drawCancel') });
+let drawing = kept.drawing;
+const keepDrawing = d => { drawing = kept.drawing = d; showDrawing(); };
+function showDrawing() {
+  $('drawn').hidden = !drawing; $('drawWhy').hidden = !!drawing; $('drawRoom').textContent = drawing ? 'Change the drawing' : 'Draw the room first (optional)';
+  if (drawing) { $('drawnText').textContent = `Drawing ready: ${drawing.corners.length} corners. The next scan uses it.`; paint($('drawnSmall'), drawing, { edge: 10 }); }
+}
+function openSketch(options) { ($('overlay').hidden ? document.body : $('overlay')).append($('draw')); sketch.open(options); }
+$('drawRoom').onclick = () => openSketch({ drawing, first: ['trace', 'corners'].includes(kind), done: keepDrawing });
+$('drawnOff').onclick = () => keepDrawing(null);
+
+const photoTools = () => ({ eye, drawing, openSketch, claude: new Claude(saved.key, saved.model), toast, save, version: VERSION, map: showMap, wallTag: $('wallTag'), stepTag: $('stepTag'), askKey, askLength, tilt, saved, details: addDetails,
   show: (p, canUndo = false, { turn = false, redo = false, lineUp = false, square = null, arrows = null } = {}) => { showPrompt(p); $('back').textContent = 'Undo'; $('back').disabled = !canUndo; $('redo').hidden = false; $('redo').disabled = !redo; $('turn').hidden = !turn; $('lineUp').hidden = !lineUp; $('side').hidden = !turn && !lineUp && square === null; $('arrows').hidden = !arrows; $('arrows').dataset.show = arrows; $('square').hidden = square === null; $('square').setAttribute('aria-pressed', !!square); } });
 
 /** Carries a finished trace over to Photo mode in the same AR session, so both share one set of positions. */
@@ -867,7 +890,9 @@ async function start() {
       scan = null;
       ready();
       s?.waiting?.stop.abort(); s?.reading?.forEach(k => k.stop.abort());
-      if (s?.hasResult) { const r = s.result(); save(r); showResult(r); } else show('home');
+      sketch.close();
+      // A drawing is for one room, so it is used up with the scan.
+      if (s?.hasResult) { const r = s.result(); save(r); if (drawing && s.survey?.rooms.some(k => k.drawing)) keepDrawing(null); showResult(r); } else show('home');
     });
     await scan.begin();
   } catch (e) {
@@ -1033,7 +1058,7 @@ addEventListener('popstate', () => {
   if ($('result').hidden) return;
   if ($('viewer').classList.contains('full')) { fill(false); history.pushState({ result: true }, ''); } else goHome();
 });
-$('last').onclick = () => showResult(load());
+$('last').onclick = () => showResult(workedOut(load()));
 $('copy').onclick = async () => {
   try { await navigator.clipboard.writeText(JSON.stringify(result, null, 1)); $('shared').textContent = 'Copied.'; } catch { $('shared').textContent = 'Copying was blocked. Use Share instead.'; }
 };
@@ -1076,3 +1101,5 @@ const ok = await navigator.xr?.isSessionSupported('immersive-ar').catch(() => fa
 supported = !!ok;
 try { setKind(localStorage.getItem('room-scan-kind')); } catch { setKind('trace'); }
 if (!ok) $('support').textContent = 'Open this page in Chrome on an Android phone that supports AR.';
+
+showDrawing();

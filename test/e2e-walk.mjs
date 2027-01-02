@@ -65,7 +65,7 @@ async function run(trouble, drift = '') {
   }
   if (drift === 'tap') {
     // Cabinets hide one corner. A tap shows Claude where it is.
-    await turn(1.9, 1.4); await calm(); await settle(page); assert.equal(await page.evaluate(() => scanNow.survey.rooms[0].corners.length), 3);
+    await turn(1.9, 1.4); await calm(); await settle(page); assert.equal(await page.evaluate(() => scanNow.survey.rooms[0].corners.filter(c => !c.est).length), 3);
     const tapIt = async (x, z, by = 0) => {
       await go(x, z, 0, 0, -0.2); await settle(page); const n = (await state()).sent; await page.waitForFunction(() => !scanNow.reading.length);
       const [px, py] = await page.evaluate(() => { const p = new DOMPoint(0, fake.FLOOR + 1.2, 0), m = scanNow.lens, v = new DOMMatrix([...m.matrix]).inverse().transformPoint(p), c = new DOMMatrix([...m.projection]).transformPoint(v); return [(c.x / c.w + 1) / 2 * innerWidth, (1 - c.y / c.w) / 2 * innerHeight]; });

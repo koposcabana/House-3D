@@ -1,6 +1,6 @@
-import { wallTop } from './core.js?v=38';
-import { asBuilt } from './parts.js?v=38';
-import { FIXTURES, SIDES, steps, isStairs, isOpen, typeName } from './extras.js?v=38';
+import { wallTop } from './core.js?v=39';
+import { asBuilt } from './parts.js?v=39';
+import { FIXTURES, SIDES, steps, isStairs, isOpen, typeName } from './extras.js?v=39';
 
 const OPENING = { 'half wall': '#ffffff',  door: '#ffa24d', window: '#8fd3ff', 'wide opening': '#d9c2ff', stairs: SIDES.stairs.color, 'stairs down': SIDES['stairs down'].color, railing: SIDES.railing.color };
 

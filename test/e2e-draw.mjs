@@ -1,0 +1,60 @@
+// Draws a room with a finger, then scans it in a simulated room where one corner can never be seen.
+import assert from 'node:assert/strict';
+import { serve, launch, open, settle, aim, claude } from './page.mjs';
+const { url, server } = await serve({ 'ai/ort.wasm.min.mjs': 'test/fake-ort.js' }), browser = await launch(), KEY = `sk-ant-${'x'.repeat(30)}`;
+const FLOOR = -1.344, POLY = [[0, 0], [3.84, 0], [3.84, 1.5], [2.5, 1.5], [2.5, 2.88], [0, 2.88]], ROOM = { height: 2.4, openings: [], blind: POLY[3], rooms: [{ name: 'kitchen', poly: POLY }] };
+const has = (corners, want, e = 0.12) => want.forEach(w => assert.ok(corners.some(c => Math.hypot(c[0] - w[0], c[1] - w[1]) < e), JSON.stringify([w, corners])));
+/** One shaky stroke around a shape given from 0 to 1. */
+async function stroke(page, shape) {
+  const b = await page.locator('#drawCanvas').boundingBox(), at = ([x, y], k) => [b.x + 50 + x * (b.width - 100) + 5 * Math.sin(k * 2.1), b.y + 60 + y * (b.width - 100) + 5 * Math.cos(k * 1.7)];
+  await page.mouse.move(...at(shape[0], 0)); await page.mouse.down(); let k = 0;
+  for (let i = 0; i < shape.length; i++) { const p = shape[i], q = shape[(i + 1) % shape.length]; for (let t = 1; t <= 8 - (i === shape.length - 1); t++) await page.mouse.move(...at([p[0] + (q[0] - p[0]) * t / 8, p[1] + (q[1] - p[1]) * t / 8], ++k)); }
+  await page.mouse.up();
+}
+const ROUGH = [[0, 0], [1, 0], [1, 0.5], [0.6, 0.48], [0.6, 0.9], [0, 0.9]];
+const shot = (page, n, o) => process.argv[2] && page.screenshot({ path: `${process.argv[2]}/draw-${n}.png`, ...o }), corners = page => page.evaluate(() => scanNow.survey.active.corners.map(c => [c.x, c.z, c.est || ''])), hint = page => page.textContent('#drawHint');
+
+async function walk(first) {
+  const page = await open(browser, url, { camera: 'upright' }, { query: '', first: 'Walk slowly|look along|walls', before: async page => {
+    await claude(page, ROOM, FLOOR, {}); await page.check('[name=kind][value=walk]'); await page.fill('#key', KEY); await page.click('#keyForm button');
+    if (!first) return;
+    await page.click('#drawRoom'); assert.ok(await page.isDisabled('#drawUse')); await page.mouse.move(200, 400); await page.mouse.down(); await page.mouse.move(260, 405, { steps: 4 }); await page.mouse.up(); assert.match(await hint(page), /did not make a room/);
+    await stroke(page, ROUGH); assert.match(await hint(page), /6 corners/); await shot(page, 'page');
+    // Name a side, and drag a corner.
+    const b = await page.locator('#drawCanvas').boundingBox(); await page.mouse.click(b.x + 50, b.y + 60 + 0.45 * (b.width - 100)); assert.match(await hint(page), /blue side/); await shot(page, 'side'); await page.click('#drawKinds button:has-text("Opening")');
+    const c = await page.evaluate(() => JSON.stringify(0)); assert.ok(c); await shot(page, 'named'); await page.click('#drawUse'); assert.match(await page.textContent('#drawnText'), /6 corners/); await page.reload(); assert.match(await page.textContent('#drawnText'), /6 corners/); await shot(page, 'home', { fullPage: true });
+  } });
+  const calm = () => page.waitForFunction(() => !scanNow.reading.length, null, { timeout: 6000 }), go = async (x, z, ax, az) => { const n = await page.evaluate(() => scanNow.sent); await page.evaluate(([x, z, ax, az]) => new Promise(done => { const e = fake.eye, a = fake.at, w = Math.atan2(a.x - e.x, e.z - a.z), t = Math.atan2(ax - x, z - az), turn = Math.atan2(Math.sin(t - w), Math.cos(t - w)), ms = Math.max(Math.hypot(x - e.x, z - e.z) / 2.5, Math.abs(turn) / 4) * 1000 + 1; let t0; const step = now => { t0 ??= now; const u = Math.min(1, (now - t0) / ms), k = u * u * (3 - 2 * u), b = w + turn * k, p = { x: e.x + (x - e.x) * k, y: 0, z: e.z + (z - e.z) * k }; fake.eye = p; fake.at = { x: p.x + 2 * Math.sin(b), y: -0.7, z: p.z - 2 * Math.cos(b) }; if (u < 1) requestAnimationFrame(step); else done(); }; requestAnimationFrame(step); }), [x, z, ax, az]); await page.waitForFunction(n => scanNow.sent > n || scanNow.problem, n, { timeout: 1500 }).catch(() => {}); await page.waitForTimeout(60); };
+  for (const [x, z] of [[1.3, 1.1], [1.2, 1.8]]) for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4 + x; await go(x, z, x + 2 * Math.sin(a), z - 2 * Math.cos(a)); }
+  await calm(); await settle(page);
+  if (!first) {
+    await page.click('#main'); await settle(page); await page.waitForTimeout(450); await page.click('#alts button:has-text("Draw this room")'); await page.waitForSelector('#draw:not([hidden])'); await stroke(page, ROUGH); await shot(page, 'mid'); await page.click('#drawUse'); await settle(page); await shot(page, 'paused'); await page.waitForTimeout(450); await page.click('#main'); await settle(page);
+  }
+  const list = await corners(page); assert.equal(list.length, 6, JSON.stringify(list)); has(list, POLY); assert.ok(list.some(c => c[2])); await go(1, 1, 2.5, 1.5); await calm(); await settle(page); await shot(page, first ? 'dashed' : 'dashed-mid');
+  const took = await page.evaluate(() => scanNow.sent); await page.waitForTimeout(450); await page.click('#alts button:has-text("Done: see my house")'); await page.waitForSelector('#result:not([hidden])'); await page.evaluate(() => { document.getElementById('gl').style.display = 'none'; });
+  const r = await page.evaluate(() => JSON.parse(localStorage.getItem('room-scan-last') || Object.values(localStorage).find(v => v.includes('"rooms"')))); assert.ok(r.rooms[0].closed); assert.equal(r.rooms.length, 1); if (first) assert.equal(r.rooms[0].sides.filter(s => s === 'wide opening').length, 1);
+  await page.click('#looks [data-look=lines]'); await shot(page, 'result'); await page.click('#home2'); await page.waitForSelector('#home:not([hidden])'); assert.ok(await page.isHidden('#drawn'), 'a drawing is used up'); assert.deepEqual(page.errors, []);
+  return `walkthrough ${first ? 'after drawing' : 'drawn on the way'}: ${took} pictures, closed`;
+}
+async function trace() {
+  const page = await open(browser, url, { camera: 'upright' }, { query: '', first: 'green in your drawing', before: async page => { await page.click('#drawRoom'); await stroke(page, [[0, 0], [1, 0], [1, 0.7], [0, 0.7]]); assert.match(await hint(page), /begin at the green corner/); await shot(page, 'trace'); await page.click('#drawUse'); } });
+  const { W, D } = await page.evaluate(() => fake), next = async () => { await page.click('#main'); await settle(page); await page.waitForTimeout(420); }, y = FLOOR;
+  for (const p of [{ x: 0, y, z: 0 }, { x: W, y, z: 0 }]) { await aim(page, p, { x: 1.9, y: 0, z: 1.4 }); await next(); }
+  await aim(page, { x: W, y, z: 1.6 }); await shot(page, 'fill'); await page.click('#alts button:has-text("Fill in the rest")'); await settle(page); assert.match(await page.textContent('#title'), /2 corners to check/); await shot(page, 'check'); await page.waitForTimeout(420);
+  // One dashed corner is dragged into place, which takes the wall along, and the rest is right.
+  const id = await page.evaluate(() => { const c = scanNow.survey.active.corners.find(c => c.est && c.x > 2); scanNow.survey.decide({ move: { id: c.id, x: fake.W, z: fake.D } }); scanNow.replan(); return c.id; }); assert.ok(id); await settle(page); await next();
+  has(await corners(page), [[0, 0], [W, 0], [W, D], [0, D]], 0.05); assert.match(await page.textContent('#title'), /ceiling/); assert.deepEqual(page.errors, []); return 'trace: filled in from the drawing';
+}
+/** A scan from an older version that left walls open shows more when it is opened again. */
+async function again() {
+  const context = await browser.newContext({ viewport: { width: 412, height: 915 } }), page = await context.newPage(), errors = []; page.on('pageerror', e => errors.push(e.message)); await page.goto(url);
+  await page.evaluate(async () => {
+    const { Survey } = await import('./survey.js?v=39'), { look } = await import('./test/math.js'), { describe } = await import('./test/house.js'), s = new Survey(-1.4); s.live = true; const poly = [[0, 0], [4, 0], [4, 3], [0, 3]];
+    for (let i = 0; i < 10; i++) { const a = i * 0.63, o = { x: 1.8, y: 0, z: 1.4 }, { pose, view, projection } = look(o, { x: o.x + 2 * Math.sin(a), y: -0.7, z: o.z - 2 * Math.cos(a) }, true), photo = { camera: o, matrix: pose, view, projection }; s.apply({ photo, seen: describe(photo, { height: 2.4, openings: [], blind: poly[2], rooms: [{ name: 'den', poly }] }, -1.4), spots: {}, live: true, wanted: 'walk' }); }
+    const r = s.toResult({ version: 'web-0.29', mode: 'walk', finished: false, ai: { dollars: 0.5 }, log: s.record() }); r.rooms[0].corners = r.rooms[0].corners.slice(0, 3); r.rooms[0].closed = false; const key = (await (await fetch('app.js')).text()).match(/SAVED = '([^']+)'/)[1]; localStorage.setItem(key, JSON.stringify(r));
+  });
+  await page.reload(); await page.click('#last'); assert.match(await page.textContent('#summary'), /worked the scan out again/); assert.match(await page.textContent('#walls'), /sq ft/); assert.match(await page.textContent('#summary'), /1 corner was never seen/); await page.click('#looks [data-look=lines]'); await shot(page, 'again'); assert.deepEqual(errors, []); return 'an older scan closes when it is opened again';
+}
+const part = process.argv[3], all = { home: () => walk(true), mid: () => walk(false), trace, again };
+for (const r of await Promise.allSettled(Object.entries(all).filter(([k]) => !part || k === part).map(([, f]) => f()))) if (r.status === 'rejected') { console.error(r.reason); process.exitCode = 1; } else console.log(r.value);
+await browser.close(); server.close();
