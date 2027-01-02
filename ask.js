@@ -97,8 +97,8 @@ Corners
 - Door and window frames, cabinets, counters, furniture, curtains, beams and changes of paint color are not corners. Look past furniture to the real walls.
 - floor is where that line meets the floor itself, not the top of a baseboard. ceiling is where it meets the ceiling itself.
 - Always give ceiling when the place where the walls meet the ceiling is in the picture. It settles where the corner is, also when a couch, bed or cabinet hides the floor.
-- When furniture hides the floor point, use null for floor. Only when the ceiling is outside the picture too, and the wall edges on both sides show where the floor point must be, give that point. Use null when a point is outside the picture.
-- When furniture or the edge of the picture hides both its floor and its ceiling point, but you can clearly see part of the upright line where the two walls meet, still report the corner, with null for both and a point on that line in line. The same line seen from another place then settles where it is. Leave the corner out when you cannot see that line either.
+- When furniture hides the floor point, use null for floor. Only when its ceiling point and its upright line are out of sight too, and the wall edges on both sides show where the floor point must be, give that point. Use null when a point is outside the picture.
+- When furniture or the edge of the picture hides both its floor and its ceiling point, but you can clearly see part of the upright line where the two walls meet, still report the corner, with null for both and a point on that line in line. Then also report in edges the parts of the floor edge that you can see on both sides of it, even short ones: where those two cross settles where the corner is. Otherwise the same line seen from another place does. Leave the corner out when you cannot see that line either.
 - wall_left and wall_right show which way each wall runs. Give a point where that wall meets the floor, as far from the corner as the wall runs straight and stays in the picture. If the floor edge cannot be seen on either side, use the ceiling edge for both and set edge to ceiling. Use null for a wall that faces away from the camera, is hidden or is outside the picture.
 - Report only this room. Leave out corners seen through a doorway.
 - edges are places where one wall meets the floor or the ceiling, also when no corner of that wall is in the picture. Give two points on the same straight edge, as far apart as you can see it, exactly where the wall or its baseboard touches the floor, or where the wall touches the ceiling. Report only edges that you can see, never where one must run behind furniture, and not the bottom of cabinets, doors or stairs.
@@ -157,7 +157,7 @@ export class Claude {
   /** Switches to another key. */
   use(key) { this.key = key; this.client = null; }
   /** The library is only downloaded when this mode is used. */
-  load() { return this.loading ||= import('./claude/anthropic.js?v=51').catch(e => { this.loading = null; throw e; }); }
+  load() { return this.loading ||= import('./claude/anthropic.js?v=52').catch(e => { this.loading = null; throw e; }); }
   async describe(picture, signal) {
     const sdk = await this.load().catch(() => { throw new AskError('Claude’s connection code did not load. Check the connection, then send the picture again.', 'resend'); });
     this.client ||= new sdk.default({ apiKey: this.key, dangerouslyAllowBrowser: true, timeout: 90000, maxRetries: 2 });

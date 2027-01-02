@@ -1,6 +1,6 @@
 // The Edit tools on the finished floor plan: walls on one line, angles, lengths, and what a door or window really is.
-import { angleAt, trouble } from './edits.js?v=51';
-import { feet, parseLength } from './core.js?v=51';
+import { angleAt, trouble } from './edits.js?v=52';
+import { feet, parseLength } from './core.js?v=52';
 
 const BLUE = '#2f7df6', YELLOW = '#e8a100', far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 const between = (p, a, b) => { const l = far(a, b) || 1e-9, t = Math.max(0, Math.min(1, ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / l / l)); return far(p, [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]); };

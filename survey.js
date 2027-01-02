@@ -1,12 +1,12 @@
 // Builds a house from pictures. Each picture comes with the phone's exact position and a list of what Claude saw in
 // it. This file turns those into rooms and picks the next place to stand. No browser dependencies.
-import { direction, hitHorizontal, heightAtVertical, transform, squareUp, mainTurn } from './core.js?v=51';
-import { fitDrawing, facing } from './drawing.js?v=51';
-import { sight, uprights, floorFrom } from './views.js?v=51';
-import { compare, moveBy, movePhoto } from './drift.js?v=51';
-import { along, stairWall } from './parts.js?v=51';
-import { edit, hold, release } from './edits.js?v=51';
-import { SIDES, isStairs, isOpen, suggestions, topAt, moved, footprint } from './extras.js?v=51';
+import { direction, hitHorizontal, heightAtVertical, transform, squareUp, mainTurn } from './core.js?v=52';
+import { fitDrawing, facing } from './drawing.js?v=52';
+import { sight, crossing, uprights, floorFrom } from './views.js?v=52';
+import { compare, moveBy, movePhoto } from './drift.js?v=52';
+import { along, stairWall } from './parts.js?v=52';
+import { edit, hold, release } from './edits.js?v=52';
+import { SIDES, isStairs, isOpen, suggestions, topAt, moved, footprint } from './extras.js?v=52';
 
 /** What to do when the person points out the next corner, after a side of this kind. */
 export const markNext = side => `Where does ${SIDES[side].the} to the right of the yellow line end?`;
@@ -273,7 +273,7 @@ export class Survey {
   gather(room, photo, seen, found) {
     const eye = photo.camera, look = p => direction(photo.matrix, photo.projection, p.x, p.y), shot = this.photos.length;
     for (const f of found) {
-      if (f.high && f.tall !== null) room.looks.push({ eye, way: f.high.way, left: f.leftWay?.angle ?? null, right: f.rightWay?.angle ?? null, high: f.high, c: f.c });
+      if (f.high && f.tall !== null) room.looks.push({ eye, way: f.high.way, left: f.leftWay?.angle ?? null, right: f.rightWay?.angle ?? null, high: f.high, c: f.c, shot });
       if (f.foot && f.c) room.footprints.push({ c: f.c, view: f.foot });
       for (const view of f.sides) room.footprints.push({ c: null, view });
     }
@@ -283,12 +283,27 @@ export class Survey {
       for (const [i, dir] of ends.entries()) room.footprints.push({ c: null, view: { ...sight(eye, dir), away: far(eye, on[i]) } });
       room.runs.push({ on: on.map(({ x, z }) => ({ x, z })), eye, shot });
     }
-    const lone = (seen.lines || []).map(l => ({ eye, way: bearing({ x: 0, z: 0 }, look(l.line)), left: null, right: null, high: null, side: l.right_side, c: null }));
+    const lone = (seen.lines || []).map(l => ({ eye, way: bearing({ x: 0, z: 0 }, look(l.line)), left: null, right: null, high: null, side: l.right_side, c: null, shot }));
     room.looks.push(...lone); if (!room.looks.length || this.hand) return;
     const shut = (from, p) => { const d = far(from, p), k = this.onWall(room, from, { x: (p.x - from.x) / d, y: 0, z: (p.z - from.z) / d }); return !!k && far(from, k) < d - 0.3; };
+    // Where the floor lines on both sides of an upright line cross, no view from the side is needed. Turning to see both lines is fine, but over many pictures the phone can drift.
+    const runs = room.runs.filter(r => shot - r.shot < 8);
+    for (const l of runs.length > 1 ? room.looks.filter(l => shot - l.shot < 8 && (!l.c || room.corners.includes(l.c))) : []) {
+      const { eye } = l, p = crossing(l, runs, this.floorY); if (!p || shut(eye, p)) continue;
+      const near = room.corners.find(c => c !== l.c && !c.est && far(c, p) < 0.35);
+      // Seen from one spot, the place where the lines cross is a place on the floor in that direction, at whatever height the floor is. From near and far, that tells the height.
+      const own = crossing(l, runs.filter(r => far(r.eye, eye) < 0.05), this.floorY), spot = own && { ...sight(eye, { x: own.x - eye.x, y: this.floorY - eye.y, z: own.z - eye.z }), away: far(eye, own) };
+      if (spot && !l.spot) room.footprints.push({ c: near || l.c || null, view: l.spot = spot, mine: l });
+      if (l.c && l.c.guessed !== true) continue;
+      if (near && near.guessed !== true) { if (p.tall !== null && !(near.topped > 0)) { near.topped = 1; room.heights.push(p.tall); } if (l.c) this.drop(room, l.c, near); else l.c = near; continue; }
+      let to = l.c || near; if (!to) { if (room.sure) continue; to = { id: `C${++this.count}`, next: null, leftWay: null, rightWay: null, eyes: [] }; room.corners.push(to); }
+      Object.assign(to, to.pinned ? {} : { x: p.x, z: p.z, weight: 0.3 / Math.max(1, far(eye, p)) ** 2, guessed: false }, { crossed: true, left: true, right: true, leftEye: eye, rightEye: eye, leftWay: p.left, rightWay: p.right, side: to.side || (SIDES[l.side] ? l.side : null) });
+      if (p.tall !== null) { to.topped = 1; room.heights.push(p.tall); }
+      if (!to.eyes.some(e => far(e, eye) < 0.05)) to.eyes.push(eye); l.c = to; for (const k of room.footprints) if (k.mine === l) k.c = to;
+    }
     for (const p of uprights(room.looks, this.floorY, shut)) {
       // The ceiling alone put it at a distance that was only assumed. Now it is known, and that can have been more than one corner.
-      const mine = [...new Set(p.lines.map(l => l.c).filter(c => c && room.corners.includes(c) && (c.guessed === true || c.lined)))], known = room.corners.find(c => !mine.includes(c) && far(c, p) < 0.35), c = known || mine[0];
+      const mine = [...new Set(p.lines.map(l => l.c).filter(c => c && room.corners.includes(c) && (c.guessed === true || c.lined || c.crossed)))], known = room.corners.find(c => !mine.includes(c) && far(c, p) < 0.35), c = known || mine[0];
       if (p.tall !== null && !(c?.topped > 0)) room.heights.push(p.tall);
       if (known && !known.est && known.guessed !== true) { if (p.tall !== null) known.topped = 1; for (const k of mine) if (k !== known) this.drop(room, k, known); continue; }
       let to = c; if (!to) { if (room.sure) continue; to = { id: `C${++this.count}`, next: null, left: true, right: true, leftWay: null, rightWay: null, leftEye: null, rightEye: null, eyes: [] }; room.corners.push(to); }
@@ -312,7 +327,9 @@ export class Survey {
   floorCheck() {
     if (this.checkedAt?.log === this.log && this.checkedAt.n === this.log.length && this.checkedAt.y === this.floorY) return this.checkedAt.is;
     const groups = this.rooms.flatMap(r => {
-      const walls = r.walls().filter(([a, b]) => far(a, b) > 0.4).map(([a, b]) => { const l = far(a, b); return { a, b, l, normal: { x: (b.z - a.z) / l, z: (a.x - b.x) / l }, views: a.lined && b.lined ? [{ at: a, per: { x: 0, z: 0 }, away: 1 }] : [] }; }), corners = new Map();
+      // A corner that is not joined up yet has the start of its walls.
+      const loose = r.corners.filter(c => !c.est && c.guessed !== true).flatMap(c => [[c.next, c.rightWay], [r.prev(c), c.leftWay]].flatMap(([there, w]) => there || w === null ? [] : [[c, { ...toward(c, w, 3), lined: c.lined }]]));
+      const walls = [...r.walls(), ...loose].filter(([a, b]) => far(a, b) > 0.4).map(([a, b]) => { const l = far(a, b); return { a, b, l, normal: { x: (b.z - a.z) / l, z: (a.x - b.x) / l }, views: a.lined && b.lined ? [{ at: a, per: { x: 0, z: 0 }, away: 1 }] : [] }; }), corners = new Map();
       for (const { c, view } of r.footprints) {
         if (c) { if (!r.corners.includes(c)) continue; if (!corners.has(c)) corners.set(c, { views: c.lined ? [{ at: { x: c.x, z: c.z }, per: { x: 0, z: 0 }, away: 1 }] : [] }); corners.get(c).views.push(view); continue; }
         const p = { x: view.at.x + view.per.x * this.floorY, z: view.at.z + view.per.z * this.floorY }, off = w => Math.abs((p.x - w.a.x) * w.normal.x + (p.z - w.a.z) * w.normal.z), on = walls.filter(w => { const t = -(p.x - w.a.x) * w.normal.z + (p.z - w.a.z) * w.normal.x; return off(w) < 0.4 && t > -0.2 && t < w.l + 0.2; }).sort((v, w) => off(v) - off(w));
@@ -746,6 +763,7 @@ export class Survey {
     // Once the floor of a corner is seen, that says where it is.
     if (c.guessed === 'told' || c.guessed && f.tall === null) { c.guessed = f.tall !== null; c.weight = 0; }
     if (f.told) c.told = true;
+    if (f.foot) c.crossed = false;
     const w = c.weight + f.weight;
     // What the person placed stays there.
     if (!c.pinned) { c.x = (c.x * c.weight + f.x * f.weight) / w; c.z = (c.z * c.weight + f.z * f.weight) / w; c.weight = w; }
@@ -775,6 +793,7 @@ export class Survey {
     const eye = photo.camera, d = direction(photo.matrix, photo.projection, p.x, p.y), way = Math.atan2(d.x, -d.z), ahead = (k, w) => toward(k, w, 1);
     const near = room.corners.filter(c => far(c, eye) > 0.3 && Math.abs(wrap(bearing(eye, c) - way)) < 0.045)[0];
     if (near) { near.told = true; this.said = 'known'; return; }
+    const shot = this.photos.length, beside = crossing({ eye, way }, room.runs.filter(r => shot - r.shot < 8), this.floorY);
     /** Where the line of sight crosses the line from a place in some direction, or null when it does not, or hardly turns away from it. */
     const cross = (from, w, least) => {
       const a = ahead({ x: 0, z: 0 }, way), b = ahead({ x: 0, z: 0 }, w), det = a.x * b.z - a.z * b.x; if (Math.abs(det) < 0.2) return null;
@@ -787,7 +806,7 @@ export class Survey {
     // Walls follow the directions of the house, so a place where lines from two loose ends meet the line of sight is that corner.
     const lead = again || one ? [] : this.leads(room).flatMap(({ c, w }) => { const at = cross(c, w, 0.1); return at ? [{ c, at }] : []; }), block = this.onWall(room, eye, { x: Math.sin(way), y: 0, z: -Math.cos(way) }), deep = k => far(k, eye), clear = lead.filter(k => !block || deep(k.at) < deep(block) + 0.15);
     const pairs = clear.flatMap((k, i) => clear.slice(i + 1).filter(q => q.c !== k.c && far(q.at, k.at) < 0.2).map(q => middle(k.at, q.at))), meet = pairs.length && pairs.every(p => far(p, pairs[0]) < 0.3) ? pairs[0] : null;
-    const at = again ? again.at : one ? { x: walls.reduce((s, k) => s + k.at.x, 0) / walls.length, z: walls.reduce((s, k) => s + k.at.z, 0) / walls.length } : meet;
+    const at = beside ? { x: beside.x, z: beside.z } : again ? again.at : one ? { x: walls.reduce((s, k) => s + k.at.x, 0) / walls.length, z: walls.reduce((s, k) => s + k.at.z, 0) / walls.length } : meet;
     if (!at) {
       // How far away it is stays open. For the line on screen, the nearest place that fits is the best guess.
       const away = Math.min(...[...clear, ...walls].map(k => deep(k.at)).filter(d => d > 0.6), block ? deep(block) : 9);

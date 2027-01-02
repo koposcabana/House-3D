@@ -25,4 +25,10 @@ async function photo() {
   await aim(page, { x: 0, y: -1, z: 0 }, { x: 1.6, y: 0, z: 1.5 }); await take(); await aim(page, low, { x: 1.2, y: 0, z: 1.3 }); await take(); assert.match(await text(), /not where it meets the floor.*two steps to the side/); await shot('photo');
   const stand = await page.evaluate(() => scanNow.plan.stand); assert.ok(stand.x > 0 && stand.x < W && stand.z > 0 && stand.z < D, JSON.stringify(stand)); await aim(page, low, { ...stand, y: 0 }); await take(); assert.equal(await hidden(), 1); assert.deepEqual(page.errors, []); return 'photos: the light leads to the view from the side';
 }
-const done = await Promise.allSettled([walk(), photo()]); for (const k of done) console.log(k.value || k.reason); await browser.close(); server.close(); process.exit(done.every(k => k.value) ? 0 : 1);
+async function turn() {
+  const { page, shot, text, hidden } = await start('walk'), eye = { x: 1.3, y: 0, z: 1.8 }, go = async at => { const n = await page.evaluate(() => scanNow.sent); await aim(page, at, eye); await page.waitForFunction(n => scanNow.sent > n, n, { timeout: 2500 }).catch(() => {}); await page.waitForFunction(() => !scanNow.reading.length); await settle(page); };
+  await go({ x: W, y: FLOOR, z: 0 }); assert.match(await text(), /floor line on both sides/); assert.equal(await hidden(), 0);
+  await go({ x: 2.1, y: FLOOR, z: 0 }); await go({ x: W, y: FLOOR, z: 1.7 }); assert.equal(await hidden(), 1); await shot('turn'); assert.doesNotMatch(await text(), /two steps/);
+  assert.deepEqual(page.errors, []); return 'walkthrough: floor lines on both sides place a hidden corner without a step';
+}
+const done = await Promise.allSettled([walk(), photo(), turn()]); for (const k of done) console.log(k.value || k.reason); await browser.close(); server.close(); process.exit(done.every(k => k.value) ? 0 : 1);

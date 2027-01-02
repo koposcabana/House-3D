@@ -11,6 +11,28 @@ function meet(lines) {
   const at = { x: (p * c - q * b) / det, z: (q * a - p * b) / det };
   return { ...at, off: Math.max(...lines.map(l => Math.abs(Math.cos(l.way) * (at.x - l.eye.x) + Math.sin(l.way) * (at.z - l.eye.z)))), turn: Math.max(...lines.flatMap(l => lines.map(k => Math.abs(Math.sin(l.way - k.way))))) };
 }
+/** How high the ceiling would be above the floor if an upright line of sight stood at a place, or null when its top was not seen. */
+const top = (l, p, floorY) => { if (!l.high) return null; const { at, per } = l.high, s = per.x ** 2 + per.z ** 2; return s < 1e-4 ? null : ((p.x - at.x) * per.x + (p.z - at.z) * per.z) / s - floorY; };
+/**
+ * Places a corner from one spot when its floor point is hidden: where the floor lines of the two walls beside it cross, as long as they stand square and the upright line between the walls runs through the same
+ * place. line is { eye, way, high } as in uprights, and runs are the pieces of floor line seen from about then, { on: [place, place] }. Returns { x, z, left, right, tall }, with the directions of its walls, or null.
+ */
+export function crossing(line, runs, floorY) {
+  const { eye, way } = line, found = [];
+  const sides = runs.map(({ on }) => ({ on, l: far(...on), way: bearing(...on), turn: Math.max(...on.map(p => wrap(bearing(eye, p) - way))), least: Math.min(...on.map(p => wrap(bearing(eye, p) - way))) }));
+  for (const a of sides) for (const b of sides) {
+    // One wall is to the left of the upright line, and the other one to the right.
+    if (a === b || a.turn > 0.03 || b.least < -0.03 || Math.abs(Math.cos(a.way - b.way)) > Math.sin(10 * Math.PI / 180)) continue;
+    const p = meet([{ eye: a.on[0], way: a.way }, { eye: b.on[0], way: b.way }]), away = p && far(eye, p); if (!p || away < 0.5 || away > 7 || Math.abs(wrap(bearing(eye, p) - way)) * away > 0.06 + 0.015 * away) continue;
+    // A short piece says little about a place far beyond its end.
+    const gap = s => Math.min(...s.on.map(k => far(k, p))); if ([a, b].some(s => gap(s) > Math.min(2.5, 2 * s.l) || Math.max(...s.on.map(k => far(k, p))) < s.l - 0.1)) continue;
+    const tall = top(line, p, floorY); if (tall !== null && (tall < 1.9 || tall > 5)) continue;
+    const to = s => bearing(p, far(s.on[0], p) > far(s.on[1], p) ? s.on[0] : s.on[1]); found.push({ x: p.x, z: p.z, left: to(a), right: to(b), tall, reach: gap(a) / a.l + gap(b) / b.l });
+  }
+  // The longest pieces closest to it are the most exact. When others say something else, it stays open.
+  found.sort((p, q) => p.reach - q.reach); if (!found.length || found.some(p => far(p, found[0]) > 0.35)) return null;
+  const { reach, ...p } = found[0]; return p;
+}
 /**
  * Finds upright corner lines that were seen from different sides. Each of lines is { eye, way, left, right, high }: the compass direction it was seen in, the directions of its walls when known, and the
  * line of sight to where it meets the ceiling, as from sight(), or null. blocked says whether a known wall stands between an eye and a place. Two views only count when nothing else fits either of them, or when both
@@ -19,13 +41,11 @@ function meet(lines) {
 export function uprights(lines, floorY, blocked = () => false) {
   const ahead = (l, p) => { const d = far(l.eye, p); return d > 0.5 && d < 7 && Math.abs(wrap(bearing(l.eye, p) - l.way)) < 0.5; }, near = (l, p) => ahead(l, p) && Math.abs(wrap(bearing(l.eye, p) - l.way)) * far(l.eye, p) < 0.05 + 0.015 * far(l.eye, p) && !blocked(l.eye, p);
   const like = (l, k) => ['left', 'right'].every(s => l[s] == null || k[s] == null || Math.abs(wrap(l[s] - k[s])) < 0.35);
-  // How high the ceiling would be if the line stood here.
-  const top = (l, p) => { if (!l.high) return null; const { at, per } = l.high, s = per.x ** 2 + per.z ** 2; return s < 1e-4 ? null : ((p.x - at.x) * per.x + (p.z - at.z) * per.z) / s - floorY; };
   const found = [];
   lines.forEach((l, i) => lines.slice(i + 1).forEach(k => {
     if (!like(l, k) || Math.abs(Math.sin(l.way - k.way)) < 0.2) return;
     const p = meet([l, k]); if (!p || !near(l, p) || !near(k, p)) return;
-    const on = lines.filter(m => near(m, p) && like(m, l) && like(m, k)), q = meet(on), tops = on.map(m => top(m, q)).filter(h => h !== null), tall = tops.length > 1 && Math.max(...tops) - Math.min(...tops) < 0.18 && Math.min(...tops) > 1.9 && Math.max(...tops) < 5 ? tops.reduce((s, h) => s + h, 0) / tops.length : null;
+    const on = lines.filter(m => near(m, p) && like(m, l) && like(m, k)), q = meet(on), tops = on.map(m => top(m, q, floorY)).filter(h => h !== null), tall = tops.length > 1 && Math.max(...tops) - Math.min(...tops) < 0.18 && Math.min(...tops) > 1.9 && Math.max(...tops) < 5 ? tops.reduce((s, h) => s + h, 0) / tops.length : null;
     if (tops.length > 1 && tall === null || q.off > 0.2) return;
     found.push({ x: q.x, z: q.z, lines: on, tall, score: on.length + (tall === null ? 0 : 1) });
   }));

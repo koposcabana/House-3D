@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { sight, uprights, floorFrom } from '../views.js';
+import { sight, uprights, floorFrom, crossing } from '../views.js';
 const way = (e, p) => Math.atan2(p.x - e.x, e.z - p.z), eye = (x, z) => ({ x, y: 0, z }), to = (e, p) => ({ x: p.x - e.x, y: p.y - e.y, z: p.z - e.z });
 const line = (e, p, more = {}) => ({ eye: e, way: way(e, p), left: null, right: null, high: null, ...more });
 test('a corner line seen from two sides is where the lines of sight cross', () => {
@@ -34,7 +34,7 @@ const FLOOR = -1.4, box = [[0, 0], [5, 0], [5, 4], [0, 4]], den = more => ({ hei
 const snap = (s, house, at, aim, noise) => { const photo = shoot(at, aim); s.apply({ photo, seen: describe(photo, house, FLOOR, noise), spots: {}, live: true, path: s.photos.length, wanted: 'walk' }); };
 const around = (s, house, spots, noise) => { for (const [x, z] of spots) for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; snap(s, house, { x, z }, { x: x + 2 * Math.sin(a), y: -0.7, z: z - 2 * Math.cos(a) }, noise); } };
 test('a corner behind furniture asks for a view from the side, and is placed once it has one', () => {
-  const s = live(), house = den({ low: [[5, 0]] }), aim = { x: 5, y: -1.4, z: 0 }; snap(s, house, { x: 2, z: 1.5 }, aim); assert.ok(s.halfTold?.auto); assert.ok(!s.active.corners.some(c => Math.hypot(c.x - 5, c.z) < 0.5));
+  const s = live(), house = den({ low: [[5, 0]], rugs: true }), aim = { x: 5, y: -1.4, z: 0 }; snap(s, house, { x: 2, z: 1.5 }, aim); assert.ok(s.halfTold?.auto); assert.ok(!s.active.corners.some(c => Math.hypot(c.x - 5, c.z) < 0.5));
   snap(s, house, { x: 3, z: 3 }, aim); const c = s.active.corners.find(c => Math.hypot(c.x - 5, c.z) < 0.03); assert.ok(c?.lined, JSON.stringify(s.active.corners)); assert.ok(!s.halfTold);
   assert.ok(Survey.replay(s.record()).active.corners.some(c => Math.hypot(c.x - 5, c.z) < 0.03));
 });
@@ -55,4 +55,34 @@ test('a wall of which no corner was seen is placed from where it meets the floor
 });
 test('two corners seen only at the ceiling get their place and the height of the room from a view from the side', () => {
   const s = live(), house = den({ couches: true }); for (const at of [{ x: 1.2, z: 2.5 }, { x: 3.2, z: 3.2 }]) snap(s, house, at, { x: 5, y: 0.5, z: 0 }); assert.ok(s.active.corners.some(c => Math.hypot(c.x - 5, c.z) < 0.03), JSON.stringify(s.active.corners)); assert.ok(Math.abs(s.active.height - 2.5) < 0.03);
+});
+test('where two square floor lines cross under an upright line is a corner, from one picture', () => {
+  const e = eye(2, 2), run = (a, b) => ({ on: [{ x: a[0], z: a[1] }, { x: b[0], z: b[1] }] }), back = run([2, 0], [4, 0]), side = run([5, 1], [5, 2.5]), at = line(e, { x: 5, z: 0 }), k = crossing(at, [back, side], -1.4);
+  assert.ok(Math.hypot(k.x - 5, k.z) < 1e-6); assert.ok(Math.abs(k.left + Math.PI / 2) < 1e-6 && Math.abs(Math.abs(k.right) - Math.PI) < 1e-6); assert.equal(k.tall, null);
+  // Not square, an upright line somewhere else, as with a wall that juts out, pieces too short for the gap, or only one wall.
+  assert.equal(crossing(at, [back, run([5, 1], [4.2, 2.5])], -1.4), null); assert.equal(crossing(line(e, { x: 4.4, z: 0 }), [back, side], -1.4), null); assert.equal(crossing(at, [run([2, 0], [2.4, 0]), side], -1.4), null); assert.equal(crossing(at, [back], -1.4), null);
+  const p = { x: 5, y: 1.1, z: 0 }; assert.ok(Math.abs(crossing(line(e, p, { high: sight(e, to(e, p)) }), [back, side], -1.4).tall - 2.5) < 1e-6);
+});
+test('a corner behind furniture is placed from one picture that shows the floor line on both sides', () => {
+  let seed = 3; const noise = () => { seed = (seed * 16807) % 2147483647; return (seed / 2147483647 - 0.5) * 0.008; };
+  for (const [n, slack] of [[undefined, 0.02], [noise, 0.15]]) for (const [at, wide, aims] of [[{ x: 1.3, z: 2.5 }, 0.5, [[5, 0]]], [{ x: 2, z: 1.8 }, 0.9, [[5, 0], [3, 0], [5, 2]]]]) {
+    // A phone held upright sees little to the sides, so behind something wide it takes a turn to see both floor lines.
+    const s = live(); for (const [x, z] of aims) snap(s, den({ low: [[5, 0]], wide }), at, { x, y: -1.4, z }, n); const c = s.active.corners.find(c => Math.hypot(c.x - 5, c.z) < slack); assert.ok(c?.crossed, JSON.stringify(s.active.corners)); assert.ok(!s.halfTold); assert.ok(c.leftWay !== null && c.rightWay !== null);
+    // It rests on the height of the floor, so it moves along with it.
+    const r = Survey.replay(s.record()); r.refloor(FLOOR - 0.1); assert.ok(r.active.corners.some(c => Math.hypot(c.x - 5, c.z) > 0.05 + (n ? -0.05 : 0)));
+    // A view from the side does not make a second one.
+    snap(s, den({ low: [[5, 0]], wide }), { x: 3.4, z: 3.3 }, { x: 5, y: -1.4, z: 0 }, n); assert.equal(s.active.corners.filter(c => Math.hypot(c.x - 5, c.z) < 1).length, 1);
+  }
+});
+test('a tapped corner behind a cabinet is placed from the floor lines beside it', () => {
+  const s = live(), at = { x: 1.3, z: 2.5 }, photo = shoot(at, { x: 5, y: -1.9, z: 0 }), seen = describe(photo, den({ low: [[5, 0]], wide: 0.5 }), FLOOR), [l] = seen.lines;
+  s.apply({ photo, seen: { ...seen, corners: [], lines: [], told: { floor: null, ceiling: null, line: l.line, right_side: 'wall' } }, spots: {}, live: true, path: 0, wanted: 'walk' }); assert.equal(s.said, 'placed'); assert.ok(s.active.corners.some(c => Math.hypot(c.x - 5, c.z) < 0.02));
+});
+test('a corner that is never seen itself tells how high the floor is, from near and far', () => {
+  for (const off of [0, 0.1, -0.1]) {
+    const s = live(FLOOR + off), house = den({ low: [[5, 0]], wide: 0.7 }); for (const at of [{ x: 0.8, z: 3.4 }, { x: 2.9, z: 1.6 }]) for (const [x, z] of [[5, 0], [3.4, 0], [5, 1.6]]) snap(s, house, at, { x, y: -1.4, z });
+    assert.equal(s.active.corners.filter(c => Math.hypot(c.x - 5, c.z) < 1).length, 1); const f = s.floorCheck(); assert.ok(f && Math.abs(f.off + off) < 0.01, `${off} ${JSON.stringify(f)}`);
+  }
+  // From one spot it stays unknown.
+  const s = live(FLOOR + 0.1); for (const [x, z] of [[5, 0], [3.4, 0], [5, 1.6]]) snap(s, den({ low: [[5, 0]], wide: 0.7 }), { x: 0.8, z: 3.4 }, { x, y: -1.4, z }); assert.equal(s.floorCheck(), null);
 });

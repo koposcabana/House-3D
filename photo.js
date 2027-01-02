@@ -1,12 +1,12 @@
 // Photo mode: one picture at a time. Claude finds the corners, and a light shows where to take the next picture.
-import * as C from './core.js?v=51';
-import { Survey, markNext } from './survey.js?v=51';
-import { triangles } from './parts.js?v=51';
-import { crossing, cornerAhead } from './seam.js?v=51';
-import { FIXTURES, SIDES, isStairs, isOpen, typeName, steps, topEdge, topAt, say, lookAt, halfWallEnd, counts, footprint, thickness, usualThickness } from './extras.js?v=51';
-import { Painter, ring, dot, nameWall } from './draw.js?v=51';
-import { turnTo, lostText } from './guide.js?v=51';
-import { FLOOR, CEILING } from './corner.js?v=51';
+import * as C from './core.js?v=52';
+import { Survey, markNext } from './survey.js?v=52';
+import { triangles } from './parts.js?v=52';
+import { crossing, cornerAhead } from './seam.js?v=52';
+import { FIXTURES, SIDES, isStairs, isOpen, typeName, steps, topEdge, topAt, say, lookAt, halfWallEnd, counts, footprint, thickness, usualThickness } from './extras.js?v=52';
+import { Painter, ring, dot, nameWall } from './draw.js?v=52';
+import { turnTo, lostText } from './guide.js?v=52';
+import { FLOOR, CEILING } from './corner.js?v=52';
 
 /** For how long the drawing shows over the camera view, in milliseconds. */
 const FADE = 500;
