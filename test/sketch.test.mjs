@@ -146,3 +146,12 @@ test('an opening on the floor tells how the drawing lies when furniture hides th
     s.decide({ turned: 1.3 }); assert.ok(Math.abs(s.lies().turn - Math.PI / 2) < 0.03 && s.lies().hand); assert.ok(Math.abs(Survey.replay(s.record()).lies().turn - Math.PI / 2) < 0.03);
   }
 });
+
+test('what the person dialed stays, lines up with walls close to it, and sets the right angles when the walls say something else', () => {
+  const drawn = { ...toDrawing([[0, 0], [300, 0], [300, 240], [0, 240]]), start: 0 }, eye = { x: 2.5, y: 0, z: 2 }, start = () => { const s = live(); s.decide({ sketch: drawn }); s.decide({ mark: { x: 0, z: 0, eye }, from: null, begin: true }); return s; };
+  const free = start(); free.decide({ turned: 0.3, exact: true }); assert.equal(free.lies().turn, 0.3); assert.ok(!free.lies().line); assert.equal(Survey.replay(free.record()).lies().turn, 0.3);
+  const box = [[0, 0], [5, 0], [5, 4], [0, 4]], photo = shoot(eye, { x: 0, y: FLOOR, z: 0 }), s = start(); s.apply({ photo, seen: describe(photo, { height: 2.5, openings: [], rooms: [{ name: 'den', poly: box }] }, FLOOR), spots: {}, live: true, wanted: 'walk' });
+  assert.ok(s.lies(undefined, 0.05).line && Math.abs(s.lies(undefined, 0.05).turn) < 0.02); assert.equal(s.lies(undefined, 0.3).turn, 0.3);
+  // Before this room shows how its walls run, the other rooms do.
+  const t = live(), [a, b, c, d] = [[10, 0], [14, 0.7], [13.5, 3.7], [9.5, 3]].map(([x, z]) => ({ x, z, eye: { x: 12, y: 0, z: 2 } })); let from = null; for (const mark of [a, b, c, d]) { t.decide({ mark, from, side: 'wall' }); from = t.active.corners.at(-1).id; } t.decide({ join: [from, t.active.corners[0].id], side: 'wall' }); t.apply({ photo, seen: { ...describe(photo, { height: 2.5, openings: [], rooms: [{ name: 'den', poly: box }] }, FLOOR), corners: [], openings: [] }, spots: {}, live: true, newRoom: true, wanted: 'walk' }); assert.equal(t.rooms.length, 2); t.decide({ sketch: drawn }); t.decide({ mark: { x: 0, z: 0, eye: { x: 1.5, y: 0, z: 2 } }, from: null, begin: true }); assert.ok(t.lies().sure && Math.abs(t.lies().turn - 0.17) < 0.03, JSON.stringify(t.lies()));
+});

@@ -1,6 +1,6 @@
 // The page where a room is drawn with a finger. The line becomes straight walls, whose corners and sides can be changed.
-import { tidy, begins, toDrawing, pull } from './drawing.js?v=47';
-import { SIDES } from './extras.js?v=47';
+import { tidy, begins, toDrawing, pull } from './drawing.js?v=48';
+import { SIDES } from './extras.js?v=48';
 
 const SPACE = 46, COLOR = { wall: '#fff', stairs: SIDES.stairs.color, 'stairs down': SIDES['stairs down'].color, 'wide opening': SIDES['wide opening'].color, railing: SIDES.railing.color };
 const KEY = 'room-scan-drawing';

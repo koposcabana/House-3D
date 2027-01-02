@@ -7,6 +7,20 @@ export function arcTurn(pixels) {
   return Math.sign(pixels) * (0.06 * d + 0.0007 * d * d) || 0;
 }
 
+/** A round dial. What it turns follows the finger around its middle, so farther out the same movement turns it less. on has start(), turn(angle since the start) and end(). */
+export class Dial {
+  constructor(on) { this.on = on; this.id = null; }
+  down(id, x, y) { if (this.id !== null) return; this.id = id; this.last = Math.hypot(x, y) < 20 ? null : Math.atan2(y, x); this.sum = 0; this.on.start(); }
+  /** x and y count from the middle of the dial. Close to it, an angle means nothing. */
+  move(id, x, y) {
+    if (id !== this.id) return;
+    if (Math.hypot(x, y) < 20) { this.last = null; return; }
+    const a = Math.atan2(y, x); if (this.last !== null) { const d = a - this.last; this.sum += Math.atan2(Math.sin(d), Math.cos(d)); this.on.turn(this.sum); }
+    this.last = a;
+  }
+  up(id) { if (id !== this.id) return; this.id = null; this.on.end(); }
+}
+
 /**
  * The turn button. Holding it opens an arc, and sliding up or down turns the room counterclockwise or clockwise as
  * seen from above. on has start(), turn(radians), show(offset, degrees), end() and tap().

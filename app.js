@@ -1,24 +1,24 @@
-import * as C from './core.js?v=47';
-import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=47';
-import { drawModel } from './model.js?v=47';
-import { Tilt } from './tilt.js?v=47';
-import { Painter, ring, nameWall } from './draw.js?v=47';
-import { PhotoScan } from './photo.js?v=47';
-import { View } from './view.js?v=47';
-import { Editor, drawMarks } from './editor.js?v=47';
-import { drawPlan } from './plan.js?v=47';
-import { drawSolid } from './solid.js?v=47';
-import { asBuilt, parts, level } from './parts.js?v=47';
-import { SIDES, isStairs, typeName } from './extras.js?v=47';
-import { DragTrace } from './trace.js?v=47';
-import { Walk } from './walk.js?v=47';
-import { CornerShots } from './shots.js?v=47';
-import { Survey } from './survey.js?v=47';
-import { Claude, MODELS, saved } from './ask.js?v=47';
-import { Eye } from './eye.js?v=47';
-import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=47';
-import { Sketch, paint, kept } from './sketch.js?v=47';
-import { Gesture, Arc } from './gesture.js?v=47';
+import * as C from './core.js?v=48';
+import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=48';
+import { drawModel } from './model.js?v=48';
+import { Tilt } from './tilt.js?v=48';
+import { Painter, ring, nameWall } from './draw.js?v=48';
+import { PhotoScan } from './photo.js?v=48';
+import { View } from './view.js?v=48';
+import { Editor, drawMarks } from './editor.js?v=48';
+import { drawPlan } from './plan.js?v=48';
+import { drawSolid } from './solid.js?v=48';
+import { asBuilt, parts, level } from './parts.js?v=48';
+import { SIDES, isStairs, typeName } from './extras.js?v=48';
+import { DragTrace } from './trace.js?v=48';
+import { Walk } from './walk.js?v=48';
+import { CornerShots } from './shots.js?v=48';
+import { Survey } from './survey.js?v=48';
+import { Claude, MODELS, saved } from './ask.js?v=48';
+import { Eye } from './eye.js?v=48';
+import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=48';
+import { Sketch, paint, kept } from './sketch.js?v=48';
+import { Gesture, Arc, Dial } from './gesture.js?v=48';
 
 const $ = id => document.getElementById(id);
 const GREEN = [0.25, 0.9, 0.45, 1], AMBER = [1, 0.75, 0.2, 1], WHITE = [1, 1, 1, 0.95], FAINT = [1, 1, 1, 0.45], BLUE = [0.35, 0.7, 1, 1];
@@ -29,7 +29,7 @@ const REACH = { auto: 7, assist: 12, manual: 0 };
 // Corners this close to the cross are offered as choices when there are several.
 const PICK = { auto: 10, assist: 14, manual: 0 };
 const HOLD = 1500; // Milliseconds the cross must rest on a found corner before it is marked.
-const VERSION = 'web-0.38';
+const VERSION = 'web-0.39';
 const LINE = 0.0035, SAVED = 'room-scan-last';
 
 const tilt = new Tilt();
@@ -1012,6 +1012,16 @@ const arc = new Arc({
 $('turn').addEventListener('pointerdown', e => { try { $('turn').setPointerCapture(e.pointerId); } catch { /* The finger already left. */ } arc.down(e.pointerId, e.clientY); });
 $('turn').addEventListener('pointermove', e => arc.move(e.pointerId, e.clientY));
 for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) $('turn').addEventListener(t, e => arc.up(e.pointerId));
+// The dial turns the outline of the drawing. Its ring follows the finger, and the outline does the same on the floor.
+const dial = new Dial({
+  start: () => scan?.turnDial?.(0),
+  turn: by => { const k = scan?.turnDial?.(by); if (!k) return; $('dial').classList.toggle('line', k.line); $('dialText').textContent = k.line ? 'In line' : `${Math.round(k.degrees)}°`; $('dialRing').setAttribute('transform', `rotate(${k.degrees.toFixed(1)})`); $('dial').setAttribute('aria-valuenow', Math.round(k.degrees)); },
+  end: () => { scan?.turnDial?.(null); $('dial').classList.remove('line'); $('dialText').textContent = ''; $('dialRing').removeAttribute('transform'); },
+});
+const fromMiddle = e => { const b = $('dial').getBoundingClientRect(); return [e.clientX - b.left - b.width / 2, e.clientY - b.top - b.height / 2]; };
+$('dial').addEventListener('pointerdown', e => { if (performance.now() - turnedAt < QUIET) return; try { $('dial').setPointerCapture(e.pointerId); } catch { /* The finger already left. */ } dial.down(e.pointerId, ...fromMiddle(e)); });
+$('dial').addEventListener('pointermove', e => dial.move(e.pointerId, ...fromMiddle(e)));
+for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) $('dial').addEventListener(t, e => dial.up(e.pointerId));
 // Each tap on an arrow is a step of 1 cm. Holding it keeps going, faster after a second.
 let nudging = null;
 const stopNudge = () => { clearTimeout(nudging); nudging = null; };
