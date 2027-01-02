@@ -163,3 +163,12 @@ test('right angles hold for every wall in the house, also in rooms that were see
   // A wall at 45 degrees is slanted for real.
   room(3, turned([[0, 6], [3, 6], [5, 8]], 3), false); assert.deepEqual(s.fitSquare(), { odd: 1 });
 });
+
+test('the floor can be moved: what pictures and the person saw on it lands where it really is', () => {
+  const box = [[0, 0], [5, 0], [5, 4], [0, 4]], house = { height: 2.5, openings: [], rooms: [{ name: 'den', poly: box }] }, REAL = -1.4, s = new Survey(REAL + 0.15); s.live = true;
+  for (let i = 0; i < 12; i++) { const a = i * 0.55, eye = { x: 2.2 + 0.4 * Math.sin(i), y: 0, z: 1.9 }, { pose, view, projection } = look(eye, { x: eye.x + 2 * Math.sin(a), y: -0.7, z: eye.z - 2 * Math.cos(a) }, true), photo = { camera: eye, matrix: pose, view, projection }; s.apply({ photo, seen: describe(photo, house, REAL), spots: {}, live: true, wanted: 'walk' }); }
+  const off = k => { const c = k.active.corners.filter(c => !c.est); return Math.max(...box.map(([x, z]) => Math.min(...c.map(c => Math.hypot(c.x - x, c.z - z))))); }, was = s.footing, before = off(s); assert.ok(before > 0.15, `${before}`);
+  s.refloor(REAL, was); assert.ok(off(s) < 0.06, `${off(s)}`); const h = s.active.height; assert.ok(Number.isNaN(h) || Math.abs(h - 2.5) < 0.06, `${h}`); assert.ok(off(Survey.replay(s.record())) < 0.06); s.refloor(was.floorY, was); assert.ok(Math.abs(off(s) - before) < 1e-6);
+  // A mark of the person moves along their line of sight.
+  const t = new Survey(-1.2); t.decide({ mark: { x: 3, z: 0, eye: { x: 0, y: 0, z: 0 } }, from: null }); t.refloor(-1.4); assert.ok(Math.abs(t.active.corners[0].x - 3.5) < 1e-9);
+});

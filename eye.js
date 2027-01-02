@@ -8,7 +8,7 @@ export class Eye {
   constructor(onStatus) {
     this.status = 'loading'; this.ms = 0; this.looks = 0; this.flip = false; this.votes = 0; this.id = 0; this.waiting = null;
     const set = (status, progress) => { this.status = status; onStatus(status, progress); };
-    try { this.worker = new Worker(new URL('worker.js?v=49', import.meta.url), { type: 'module' }); } catch { set('failed'); return; }
+    try { this.worker = new Worker(new URL('worker.js?v=50', import.meta.url), { type: 'module' }); } catch { set('failed'); return; }
     this.worker.onerror = () => { this.waiting = null; set('failed'); };
     this.worker.onmessage = ({ data }) => {
       if (data.failed) return set('failed');
@@ -120,6 +120,7 @@ export class Eye {
     if (!this.sync || gl.getSyncParameter(this.sync, gl.SYNC_STATUS) !== gl.SIGNALED) return;
     gl.deleteSync(this.sync);
     this.sync = null;
+    if (!w) return; // That look was called off in the meantime.
     const pixels = new Uint8Array(N * N * 4);
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this.pack);
     gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, pixels);

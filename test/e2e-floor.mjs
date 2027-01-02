@@ -1,0 +1,27 @@
+// The floor and the ceiling can be moved by hand: node test/e2e-floor.mjs <folder for screenshots>
+import assert from 'node:assert/strict';
+import { serve, launch, open, settle, aim, claude } from './page.mjs';
+const { url, server } = await serve({ 'ai/ort.wasm.min.mjs': 'test/fake-ort.js' }), browser = await launch(), KEY = `sk-ant-${'x'.repeat(30)}`, FLOOR = -1.344, W = 3.84, D = 2.88, ROOM = { height: 2.4, openings: [], rooms: [{ name: 'den', poly: [[0, 0], [W, 0], [W, D], [0, D]] }] };
+const shot = (page, n) => process.argv[2] && page.screenshot({ path: `${process.argv[2]}/floor-${n}.png` });
+const page = await open(browser, url, { camera: 'upright' }, { query: '', first: 'Walk slowly|look along|walls', before: async page => { await claude(page, ROOM, FLOOR, {}); await page.check('[name=kind][value=walk]'); await page.fill('#key', KEY); await page.click('#keyForm button'); await page.evaluate(() => { fake.sofa = false; }); } });
+const tap = async what => { await page.waitForTimeout(450); await page.click(what); await settle(page); }, text = () => page.textContent('#step'), title = () => page.textContent('#title'), read = () => page.evaluate(() => ({ floor: scanNow.survey.floorY, tall: scanNow.survey.active.height, eye: scanNow.camera.y, real: scanNow.measured, corners: scanNow.survey.active.corners.map(c => [c.x, c.z]) })), still = () => aim(page, { x: 1.9, y: FLOOR, z: 1.3 }, { x: 1.9, y: 0, z: 2.2 }).then(() => page.waitForTimeout(1100)), near = (a, b, e = 0.02) => assert.ok(Math.abs(a - b) < e, `${a} ${b}`);
+for (const [x, z] of [[1.3, 1.1], [2.5, 1.8]]) for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4 + x, n = await page.evaluate(() => scanNow.sent); await aim(page, { x: x + 2 * Math.sin(a), y: -0.7, z: z - 2 * Math.cos(a) }, { x, y: 0, z }); await page.waitForFunction(n => scanNow.sent > n, n, { timeout: 1500 }).catch(() => {}); await page.waitForTimeout(60); }
+await page.waitForFunction(() => !scanNow.reading.length); await tap('#main'); await still(); const main = await page.locator('#main').boundingBox(), start = await read(); assert.equal(start.corners.length, 4); near(start.real, start.floor);
+
+// The floor is where the lines are, so the page says that a wall is off.
+await tap('#floor'); assert.match(await title(), /^Floor and ceiling$/); await page.waitForTimeout(700); assert.match(await text(), /floor is right/); assert.deepEqual(await page.locator('#main').boundingBox(), main); await shot(page, 'right'); await tap('#alts button:has-text("Put it back")');
+
+// The phone's height slid up. The whole house follows it, with its sizes.
+await page.evaluate(() => { fake.drift = new DOMMatrix().translate(0, 0.1, 0); }); await page.waitForTimeout(1100); await tap('#floor'); await page.waitForTimeout(700); assert.match(await text(), /4 inches higher/); await shot(page, 'slid'); await tap('#alts button:has-text("measured floor")'); assert.match(await title(), /4 inches higher/); await page.waitForTimeout(700); assert.match(await text(), /floor is right/); await tap('#main');
+await page.waitForTimeout(1000); let now = await read(); near(now.real, now.floor); near(now.eye, 0); assert.deepEqual(now.corners, start.corners); await tap('#back'); near((await read()).eye, 0.1); await tap('#redo'); near((await read()).eye, 0); await tap('#back'); await page.evaluate(() => { fake.drift = new DOMMatrix(); });
+
+// A finger and the arrows move it too, and Undo closes it without a change.
+await tap('#floor'); await page.mouse.move(200, 400); await page.mouse.down(); await page.mouse.move(200, 440, { steps: 5 }); await page.mouse.up(); await settle(page); assert.match(await title(), /lower/); const [, by] = (await title()).match(/([\d.]+) inch/); assert.ok(by > 1 && by < 9, by); await page.click('#arrows [data-step="0,1"]'); await settle(page); assert.notEqual((await title()).match(/([\d.]+) inch/)[1], by); await tap('#back'); near((await read()).eye, 0); assert.match(await title(), /^Walkthrough/);
+
+// Something else was taken for the floor at the start: the corners move to where they really are.
+await page.evaluate(() => { const s = scanNow.survey; s.refloor(s.floorY + 0.15); scanNow.early = -0.15; scanNow.replan(); }); await page.waitForTimeout(1000); const bad = await read(); assert.ok(Math.abs(bad.corners[0][0] - start.corners[0][0]) > 0.1); await tap('#floor'); assert.match(await title(), /^Only the floor/); await page.waitForTimeout(700); assert.match(await text(), /lower/); await tap('#alts button:has-text("measured floor")'); await shot(page, 'only'); await tap('#main'); now = await read(); near(now.floor, FLOOR); now.corners.forEach((c, i) => { near(c[0], start.corners[i][0], 0.03); near(c[1], start.corners[i][1], 0.03); });
+await tap('#back'); near((await read()).floor, bad.floor); await tap('#redo'); near((await read()).floor, FLOOR);
+
+// Only the ceiling.
+await tap('#floor'); await tap('#alts button:has-text("Move only the ceiling")'); assert.match(await title(), /^Only the ceiling/); await aim(page, { x: 1.9, y: FLOOR + 2.55, z: 0 }, { x: 1.9, y: 0, z: 2.2 }); await tap('#alts button:has-text("to the cross")'); await shot(page, 'ceiling'); await tap('#main'); near((await read()).tall, 2.55, 0.03); near((await read()).floor, FLOOR); await tap('#back'); assert.ok(Object.is((await read()).tall, start.tall));
+assert.deepEqual(page.errors, []); console.log('the floor and the ceiling move'); await browser.close(); server.close();

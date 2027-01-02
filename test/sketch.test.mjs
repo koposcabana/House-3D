@@ -32,12 +32,12 @@ test('a dashed corner that the person moves is theirs, and sides named in the dr
   assert.ok(r.closed && has(r, [[-0.2, 4.1]], 0.02)); assert.equal(r.sides.filter(x => x === 'stairs down').length, 1); assert.equal(r.fromDrawing.filter(Boolean).length, 0);
   s.decide({ kind: { id: s.active.corners[0].id, type: 'railing' } }); scan(s, L, 3); assert.equal(s.toResult().rooms[0].sides.filter(x => x === 'railing').length, 1);
 });
-test('in Trace, two corners and the drawing make a room to check', () => {
+test('the drawing never says how long a wall is: what rests on its proportions stays open', () => {
   const s = new Survey(FLOOR); s.hand = true; const eye = { x: 1, y: 0, z: 1 };
   s.decide({ mark: { x: 0, z: 0, eye }, from: null }); s.decide({ mark: { x: 5, z: 0, eye }, from: 'C1' }); s.decide({ sketch: DRAWN });
-  const r = s.toResult().rooms[0]; assert.ok(r.closed); assert.equal(r.fromDrawing.filter(k => k === 'guess').length, 4); assert.ok(has(r, [[0, 0], [5, 0]], 0.01));
-  const far = s.active.corners.find(c => c.est && c.drawn === 4); s.decide({ move: { id: far.id, x: 3.2, z: 4 } });
-  const t = s.toResult().rooms[0]; assert.ok(has(t, [[0, 0], [5, 0], [3.2, 4], [0, 4]], 0.02), JSON.stringify(t)); assert.equal(s.plan(eye).kind, 'check'); s.decide({ accept: true }); assert.equal(s.plan(eye).kind, 'ceiling'); assert.ok(has(s.toResult().rooms[0], [[3.2, 4]], 0.01));
+  const r = s.toResult().rooms[0]; assert.ok(!r.closed && r.floorArea === null); assert.equal(r.corners.length, 2); assert.equal(r.notFound, 4); assert.ok(has(r, [[0, 0], [5, 0]], 0.01));
+  // Both open walls go straight down the page, and that is all there is to say about them.
+  assert.equal(s.active.ends.length, 2); for (const e of s.active.ends) assert.ok(Math.abs(Math.abs(e.way) - Math.PI) < 0.01, `${e.way}`);
 });
 test('Photos asks for a guessed corner instead of calling the room done', () => {
   const s = new Survey(FLOOR); s.decide({ sketch: DRAWN }); s.decide({ begin: false }); const photo = shoot({ x: 2, z: 1.5 }, { x: 2, y: FLOOR + 0.9, z: -1 }); s.addPhoto(photo, describe(photo, L, FLOOR));
@@ -67,13 +67,12 @@ test('a scan starts at the first corner of the drawing, which settles which corn
   }
   const s = live(); s.decide({ sketch: drawn }); s.decide({ begin: false }); assert.ok(!s.plan({ x: 2, y: 0, z: 2 }).begin); s.undo(); assert.ok(s.plan({ x: 2, y: 0, z: 2 }).begin);
 });
-test('filling in from the drawing works from any starting corner, and moving a filled in corner keeps the room closed', () => {
+test('filling in from the drawing works from any starting corner, with the sizes of the room and not of the drawing', () => {
   const box = [[0, 0], [1, 0], [1, 0.67], [0, 0.67]], eye = { x: 1.9, y: 0, z: 1.4 };
-  for (const start of [0, 1, 2, 3]) {
-    const s = new Survey(FLOOR); s.hand = true; s.decide({ mark: { x: 0, z: 0, eye }, from: null }); s.decide({ mark: { x: 3.84, z: 0, eye }, from: 'C1' });
+  for (const start of [0, 1, 2, 3]) for (const deep of [1.2, 2.88, 8]) {
+    const s = new Survey(FLOOR); s.hand = true; s.decide({ mark: { x: 0, z: 0, eye }, from: null }); s.decide({ mark: { x: 3.84, z: 0, eye }, from: 'C1' }); s.decide({ mark: { x: 3.84, z: deep, eye }, from: 'C2' });
     s.decide({ sketch: { ...toDrawing(box.map((_, i) => box[(i + 4 - start) % 4])), start } });
-    const c = s.active.corners.find(c => c.est && c.x > 2); s.decide({ move: { id: c.id, x: 3.84, z: 2.88 } });
-    const r = s.toResult().rooms[0]; assert.ok(r.closed && has(r, [[0, 0], [3.84, 0], [3.84, 2.88], [0, 2.88]], 0.02), `${start} ${JSON.stringify(r.corners)}`);
+    const r = s.toResult().rooms[0]; assert.ok(r.closed && has(r, [[0, 0], [3.84, 0], [3.84, deep], [0, deep]], 0.02), `${start} ${JSON.stringify(r.corners)}`); assert.equal(s.plan(eye).kind, 'check'); s.decide({ accept: true }); assert.equal(s.plan(eye).kind, 'ceiling');
   }
 });
 test('an open room shows how it would close, the result closes it that way, and it stays once the person agrees', () => {
@@ -162,4 +161,12 @@ test('the drawing can begin at a corner that is there already, and be picked aga
   s.decide({ rebegin: true }); assert.equal(s.lies(), null); assert.equal(s.active.corners.length, 1); assert.ok(s.active.drawing && s.plan(eye).begin); s.undo(); assert.deepEqual(at(s), [[0, 0]]);
   // A first corner that only the person placed goes when it is picked again.
   const t = live(); t.decide({ sketch: s.active.drawing }); t.decide({ mark: { x: 0, z: 0, eye }, from: null, begin: true }); t.decide({ rebegin: true }); assert.equal(t.active.corners.length, 0); assert.equal(Survey.replay(t.record()).active.corners.length, 0);
+});
+
+test('a wall that is only guessed from the drawing moves to where a door was seen standing on the floor', () => {
+  // The drawing is much deeper than the room, and only the first two corners were placed.
+  const s = live(), eye = { x: 2.5, y: 0, z: 1.5 }; s.decide({ sketch: { ...toDrawing([[0, 0], [300, 0], [300, 270], [0, 270]]), start: 0 } }); s.decide({ mark: { x: 0, z: 0, eye }, from: null, begin: true }); s.decide({ turned: 0, exact: true }); s.decide({ mark: { x: 5, z: 0, eye }, from: null });
+  assert.ok(!s.active.outline()); assert.equal(s.active.corners.length, 2); assert.equal(s.active.hunch.length, 2);
+  const house = { height: 2.5, openings: [], rooms: [{ name: 'den', poly: [[0, 0], [5, 0], [5, 3.6], [0, 3.6]] }] }, door = (from, x, side) => { const photo = shoot(from, { x, y: FLOOR, z: 3.6 }), at = { x: 0.5, y: 0.5 }; s.apply({ photo, seen: { ...describe(photo, house, FLOOR), corners: [], openings: [{ type: 'door', left: null, right: null, top: null, leads_to_room: true, [side]: at }] }, spots: {}, live: true, wanted: 'walk' }); };
+  door(eye, 2, 'left'); assert.ok(!s.active.outline()); door({ x: 3, y: 0, z: 1.2 }, 2.8, 'right'); const deep = Math.max(...s.active.corners.map(c => c.z)); assert.ok(Math.abs(deep - 3.6) < 0.03, `${deep}`); assert.ok(s.active.outline() && !s.active.hunch.length);
 });

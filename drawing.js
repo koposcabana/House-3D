@@ -1,6 +1,6 @@
 // A quick drawing of a room: turns a finger stroke into straight walls, and fits them to the corners a scan finds. No browser dependencies.
 // A drawing is { corners: [[x, y], ...], sides: [...] }, clockwise as seen from above, with its longest extent as 1. sides[i] runs from corner i to the next.
-import { mainTurn } from './core.js?v=49';
+import { mainTurn } from './core.js?v=50';
 
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 const area = p => p.reduce((s, a, i) => { const b = p[(i + 1) % p.length]; return s + a[0] * b[1] - b[0] * a[1]; }, 0) / 2;
@@ -105,7 +105,7 @@ export function fitDrawing({ corners }, seen, given = null) {
       if (own.some(s => s !== null && !(s > 0.8 && s < 25)) || own[0] === null && own[1] === null) continue;
       const size = own.map((s, k) => s ?? own[1 - k]), odd = Math.abs(Math.log(size[0] / size[1]));
       // Two corners on one wall lie on one line.
-      if (odd > 0.75 || own.some((s, k) => s === null && Math.abs(e[k] - d[k] * size[k]) > 0.35)) continue;
+      if (odd > 1.4 || own.some((s, k) => s === null && Math.abs(e[k] - d[k] * size[k]) > 0.35)) continue;
       const base = [0, 1].map(k => (p[a][k] + p[b][k] - (corners[i][k] + corners[j][k]) * size[k]) / 2), slack = 0.2 * Math.max(...size), pairs = [];
       for (let s = 0; s < m; s++) for (let t = 0; t < n; t++) if (may[s][t]) { const off = Math.hypot(base[0] + corners[t][0] * size[0] - p[s][0], base[1] + corners[t][1] * size[1] - p[s][1]); const room = seen[s].at != null && !seen[s].near ? 1e9 : seen[s].near ? 1.5 * slack : seen[s].held && seen[s].was === t ? 2.5 * slack : slack; if (off < room) pairs.push([s, t, off / room]); }
       const of = seen.map(() => null), used = new Set(); let score = -0.6 * odd;

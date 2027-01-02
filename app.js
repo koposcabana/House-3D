@@ -1,24 +1,24 @@
-import * as C from './core.js?v=49';
-import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=49';
-import { drawModel } from './model.js?v=49';
-import { Tilt } from './tilt.js?v=49';
-import { Painter, ring, nameWall } from './draw.js?v=49';
-import { PhotoScan } from './photo.js?v=49';
-import { View } from './view.js?v=49';
-import { Editor, drawMarks } from './editor.js?v=49';
-import { drawPlan } from './plan.js?v=49';
-import { drawSolid } from './solid.js?v=49';
-import { asBuilt, parts, level } from './parts.js?v=49';
-import { SIDES, isStairs, typeName } from './extras.js?v=49';
-import { DragTrace } from './trace.js?v=49';
-import { Walk } from './walk.js?v=49';
-import { CornerShots } from './shots.js?v=49';
-import { Survey } from './survey.js?v=49';
-import { Claude, MODELS, saved } from './ask.js?v=49';
-import { Eye } from './eye.js?v=49';
-import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=49';
-import { Sketch, paint, kept } from './sketch.js?v=49';
-import { Gesture, Arc, Dial } from './gesture.js?v=49';
+import * as C from './core.js?v=50';
+import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=50';
+import { drawModel } from './model.js?v=50';
+import { Tilt } from './tilt.js?v=50';
+import { Painter, ring, nameWall } from './draw.js?v=50';
+import { PhotoScan } from './photo.js?v=50';
+import { View } from './view.js?v=50';
+import { Editor, drawMarks } from './editor.js?v=50';
+import { drawPlan } from './plan.js?v=50';
+import { drawSolid } from './solid.js?v=50';
+import { asBuilt, parts, level } from './parts.js?v=50';
+import { SIDES, isStairs, typeName } from './extras.js?v=50';
+import { DragTrace } from './trace.js?v=50';
+import { Walk } from './walk.js?v=50';
+import { CornerShots } from './shots.js?v=50';
+import { Survey } from './survey.js?v=50';
+import { Claude, MODELS, saved } from './ask.js?v=50';
+import { Eye } from './eye.js?v=50';
+import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=50';
+import { Sketch, paint, kept } from './sketch.js?v=50';
+import { Gesture, Arc } from './gesture.js?v=50';
 
 const $ = id => document.getElementById(id);
 const GREEN = [0.25, 0.9, 0.45, 1], AMBER = [1, 0.75, 0.2, 1], WHITE = [1, 1, 1, 0.95], FAINT = [1, 1, 1, 0.45], BLUE = [0.35, 0.7, 1, 1];
@@ -29,7 +29,7 @@ const REACH = { auto: 7, assist: 12, manual: 0 };
 // Corners this close to the cross are offered as choices when there are several.
 const PICK = { auto: 10, assist: 14, manual: 0 };
 const HOLD = 1500; // Milliseconds the cross must rest on a found corner before it is marked.
-const VERSION = 'web-0.40';
+const VERSION = 'web-0.41';
 const LINE = 0.0035, SAVED = 'room-scan-last';
 
 const tilt = new Tilt();
@@ -860,22 +860,23 @@ function showHouse(r) {
     return tr;
   }));
   const dashes = r.rooms.some(k => k.dashed), guesses = dashes ? 0 : r.rooms.flatMap(k => k.fromDrawing || []).filter(k => k === 'guess').length, doors = r.rooms.flatMap(k => k.openings), windows = doors.filter(o => o.type === 'window').length, area = r.rooms.reduce((s, k) => s + (k.floorArea || 0), 0);
-  $('summary').textContent = `${r.rooms.length} room${r.rooms.length === 1 ? '' : 's'} from ${r.photos} pictures, ${Math.round(area * 10.7639)} sq ft in all, ${windows} window${windows === 1 ? '' : 's'}. ${r.finished ? 'Every room it knew about is mapped. ' : r.rooms.every(k => k.closed) ? `${r.rooms.length > 1 ? 'Every room is' : 'The room is'} closed all the way around. ` : 'Some walls are still missing. '}${guesses ? `${guesses} corner${guesses > 1 ? 's were' : ' was'} never seen, so ${guesses > 1 ? 'their places are guesses' : 'its place is a guess'}: see the yellow lines under Lines. ` : ''}${dashes ? 'I closed it along the dashed lines, which are yellow under Lines. If they are right, go back to the live view and tap The dashed lines are right. ' : ''}${r.again ? 'This version worked the scan out again. ' : ''}Sizes are the phone’s own estimate. Claude cost about $${r.ai.dollars.toFixed(2)}.`;
+  $('summary').textContent = `${r.rooms.length} room${r.rooms.length === 1 ? '' : 's'} from ${r.photos} pictures, ${Math.round(area * 10.7639)} sq ft in all, ${windows} window${windows === 1 ? '' : 's'}. ${r.finished ? 'Every room it knew about is mapped. ' : r.rooms.every(k => k.closed) ? `${r.rooms.length > 1 ? 'Every room is' : 'The room is'} closed all the way around. ` : `Some walls are still missing. ${r.rooms.some(k => k.notFound) ? `${r.rooms.reduce((n, k) => n + (k.notFound || 0), 0)} corner${r.rooms.reduce((n, k) => n + (k.notFound || 0), 0) > 1 ? 's were' : ' was'} not found, and a drawing does not say how long a wall is. ` : ''}`}${guesses ? `${guesses} corner${guesses > 1 ? 's were' : ' was'} never seen, so ${guesses > 1 ? 'their places are guesses' : 'its place is a guess'}: see the yellow lines under Lines. ` : ''}${dashes ? 'I closed it along the dashed lines, which are yellow under Lines. If they are right, go back to the live view and tap The dashed lines are right. ' : ''}${r.again ? 'This version worked the scan out again. ' : ''}Sizes are the phone’s own estimate. Claude cost about $${r.ai.dollars.toFixed(2)}.`;
   const corners = [], walls = [], fills = [];
   for (const k of r.rooms) {
     const first = corners.length, n = k.corners.length;
     corners.push(...k.corners);
     // What is joined so far also shows while a room is open.
     for (const [a, b] of k.joined || []) walls.push({ ends: [first + a, first + b], state: 1, side: k.sides?.[a], color: k.wallColor, label: '' });
+    for (const [i, way] of k.open || []) { const [x, z] = k.corners[i]; corners.push([x + 0.7 * Math.sin(way), z - 0.7 * Math.cos(way)]); walls.push({ ends: [first + i, corners.length - 1], state: 0, label: '' }); }
     if (!k.closed) continue;
     fills.push({ corners: k.corners, color: k.floorColor || '#56616c' });
-    k.corners.forEach((c, i) => { const d = k.corners[(i + 1) % n]; walls.push({ room: k.room, i, ends: [first + i, first + (i + 1) % n], state: k.dashed?.includes(i) || [i, (i + 1) % n].some(q => k.fromDrawing?.[q] === 'guess') ? 0 : 1, side: k.sides?.[i], color: k.wallColor, label: r.rooms.length < 4 ? C.feet(Math.hypot(c[0] - d[0], c[1] - d[1])) : '' }); });
+    k.corners.forEach((c, i) => { const d = k.corners[(i + 1) % n]; walls.push({ room: k.room, i, ends: [first + i, first + (i + 1) % n], state: k.dashed?.includes(i) || [i, (i + 1) % n].some(q => k.fromDrawing?.[q] === 'guess') ? 0 : 1, side: k.sides?.[i], color: k.wallColor, label: r.rooms.length < 4 ? `${[i, (i + 1) % n].some(q => k.fromDrawing?.[q] === 'guess') ? '~' : ''}${C.feet(Math.hypot(c[0] - d[0], c[1] - d[1]))}` : '' }); });
   }
   showFinal({ corners, walls, fills, openings: r.rooms.flatMap(k => k.openings), names: r.rooms.filter(k => k.closed).map(k => k.name), height: r.rooms[0]?.height ?? C.DEFAULT_HEIGHT });
 }
 
 /** Takes down everything that is placed over the camera view, and closes the full-screen wireframe. */
-function clearMarks() { $('stepTag').hidden = true; $('picks').hidden = true; $('tags').replaceChildren(); $('wallTag').hidden = true; $('turn').hidden = $('square').hidden = $('lineUp').hidden = $('arrows').hidden = $('side').hidden = true; closeMap(); }
+function clearMarks() { $('stepTag').hidden = true; $('picks').hidden = true; $('tags').replaceChildren(); $('wallTag').hidden = true; $('turn').hidden = $('square').hidden = $('lineUp').hidden = $('floor').hidden = $('arrows').hidden = $('side').hidden = true; closeMap(); }
 // The drawing page is used before a scan, and in one, where only what is inside the overlay shows.
 const sketch = new Sketch({ box: $('draw'), canvas: $('drawCanvas'), hint: $('drawHint'), kinds: $('drawKinds'), use: $('drawUse'), over: $('drawOver'), cancel: $('drawCancel') });
 let drawing = kept.drawing;
@@ -889,14 +890,14 @@ $('drawRoom').onclick = () => openSketch({ drawing, done: keepDrawing });
 $('drawnOff').onclick = () => keepDrawing(null);
 
 const photoTools = () => ({ review, eye, drawing, openSketch, orient, claude: new Claude(saved.key, saved.model), toast, save, version: VERSION, map: showMap, wallTag: $('wallTag'), stepTag: $('stepTag'), askKey, askLength, tilt, saved, details: addDetails,
-  show: (p, canUndo = false, { turn = false, redo = false, lineUp = false, square = null, arrows = null } = {}) => { showPrompt(p); $('back').textContent = 'Undo'; $('back').disabled = !canUndo; $('redo').hidden = false; $('redo').disabled = !redo; $('turn').hidden = !turn; $('lineUp').hidden = !lineUp; $('side').hidden = !turn && !lineUp && square === null; $('arrows').hidden = !arrows; $('arrows').dataset.show = arrows; $('square').hidden = square === null; $('square').setAttribute('aria-pressed', !!square); } });
+  show: (p, canUndo = false, { turn = false, redo = false, lineUp = false, square = null, arrows = null, floor = false } = {}) => { $('floor').hidden = !floor; showPrompt(p); $('back').textContent = 'Undo'; $('back').disabled = !canUndo; $('redo').hidden = false; $('redo').disabled = !redo; $('turn').hidden = !turn; $('lineUp').hidden = !lineUp; $('side').hidden = !turn && !lineUp && square === null; $('arrows').hidden = !arrows; $('arrows').dataset.show = arrows; $('square').hidden = square === null; $('square').setAttribute('aria-pressed', !!square); } });
 
 /** The buttons for the outline of the drawing on the floor. */
 let turnedAt = 0;
 function orient(on) {
   const el = $('turned'); if (on !== !el.hidden) { turnedAt = performance.now(); el.hidden = !on; $('overlay').classList.toggle('asking', on); } if (!on) return null;
   // The part of the view that nothing covers, counted from the middle up.
-  const at = y => 1 - 2 * y / innerHeight; return { top: at($('prompt').getBoundingClientRect().bottom), bottom: at($('panel').getBoundingClientRect().top), side: at($('square').getBoundingClientRect().bottom || 0) };
+  const at = y => 1 - 2 * y / innerHeight; return { top: at($('prompt').getBoundingClientRect().bottom), bottom: at($('panel').getBoundingClientRect().top), side: at($('floor').getBoundingClientRect().bottom || 0) };
 }
 for (const [id, action] of [['turnIt', 'turnDrawing'], ['turnFine', 'turnFine'], ['turnReset', 'turnReset']]) $(id).onclick = () => { if (performance.now() - turnedAt > QUIET) scan?.press?.(action); };
 
@@ -1029,16 +1030,6 @@ const arc = new Arc({
 $('turn').addEventListener('pointerdown', e => { try { $('turn').setPointerCapture(e.pointerId); } catch { /* The finger already left. */ } arc.down(e.pointerId, e.clientY); });
 $('turn').addEventListener('pointermove', e => arc.move(e.pointerId, e.clientY));
 for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) $('turn').addEventListener(t, e => arc.up(e.pointerId));
-// The dial turns the outline of the drawing. Its ring follows the finger, and the outline does the same on the floor.
-const dial = new Dial({
-  start: () => scan?.turnDial?.(0),
-  turn: by => { const k = scan?.turnDial?.(by); if (!k) return; $('dial').classList.toggle('line', k.line); $('dialText').textContent = k.line ? 'In line' : `${Math.round(k.degrees)}°`; $('dialRing').setAttribute('transform', `rotate(${k.degrees.toFixed(1)})`); $('dial').setAttribute('aria-valuenow', Math.round(k.degrees)); },
-  end: () => { scan?.turnDial?.(null); $('dial').classList.remove('line'); $('dialText').textContent = ''; $('dialRing').removeAttribute('transform'); },
-});
-const fromMiddle = e => { const b = $('dial').getBoundingClientRect(); return [e.clientX - b.left - b.width / 2, e.clientY - b.top - b.height / 2]; };
-$('dial').addEventListener('pointerdown', e => { if (performance.now() - turnedAt < QUIET) return; try { $('dial').setPointerCapture(e.pointerId); } catch { /* The finger already left. */ } dial.down(e.pointerId, ...fromMiddle(e)); });
-$('dial').addEventListener('pointermove', e => dial.move(e.pointerId, ...fromMiddle(e)));
-for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) $('dial').addEventListener(t, e => dial.up(e.pointerId));
 // Each tap on an arrow is a step of 1 cm. Holding it keeps going, faster after a second.
 let nudging = null;
 const stopNudge = () => { clearTimeout(nudging); nudging = null; };
@@ -1053,6 +1044,7 @@ for (const b of $('arrows').children) {
   for (const t of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(t, stopNudge);
   b.addEventListener('contextmenu', e => e.preventDefault());
 }
+$('floor').onclick = () => scan?.press?.('floor');
 $('lineUp').onclick = () => scan?.press?.('lineUp');
 $('square').onclick = () => scan?.press ? scan.press('square') : scan?.actions.push({ aim: aimNow(), run: s => { saved.square = !s.square; toast(s.toggleSquare(!s.square)); navigator.vibrate?.(30); s.publish(null); } });
 $('turn').addEventListener('contextmenu', e => e.preventDefault());

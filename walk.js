@@ -1,10 +1,10 @@
 // Walkthrough: the person just walks. Pictures are taken on their own whenever the view is steady and new, Claude reads
 // them in the background, and the parts of the house appear and get corrected along the way.
-import * as C from './core.js?v=49';
-import { inPicture } from './survey.js?v=49';
-import { FLOOR, CEILING } from './corner.js?v=49';
-import { moveBy, movePhoto, about, part, between, agree, leapt } from './drift.js?v=49';
-import { PhotoScan } from './photo.js?v=49';
+import * as C from './core.js?v=50';
+import { inPicture } from './survey.js?v=50';
+import { FLOOR, CEILING } from './corner.js?v=50';
+import { moveBy, movePhoto, about, part, between, agree, leapt } from './drift.js?v=50';
+import { PhotoScan } from './photo.js?v=50';
 
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 export const BATCH = 40, AT_ONCE = 4;
@@ -145,14 +145,14 @@ export class Walk extends PhotoScan {
   /** What to look at next is only advice here, so nothing waits for it. */
   replan() { super.replan(); if (this.plan.mark && !this.plan.begin) this.plan = { ...this.plan, mark: null }; this.plan = { ...this.plan, stand: null }; }
   /** Whether the person is changing something by hand. The room holds still meanwhile. */
-  get busy() { return !!(this.aligning || this.off || this.query || this.reviewing || this.marking || this.grab || this.moves.length || this.picked || this.choosing || this.tracing || this.lining || this.moving || this.sizing); }
+  get busy() { return !!(this.flooring || this.aligning || this.off || this.query || this.reviewing || this.marking || this.grab || this.moves.length || this.picked || this.choosing || this.tracing || this.lining || this.moving || this.sizing); }
   /** How many pictures this room has while it is still open and was not drawn. */
   get open() { const r = this.survey?.active; return !r || r.drawing || r.outline() ? 0 : this.survey.photos.filter(k => k.room === r.id).length; }
   /** What the prompt shows about the walk. */
   get walk() {
     const p = this.plan;
     return { off: this.off, turnable: !!this.survey?.lies() && !(this.survey.active.outline() && this.survey.active.corners.every(c => !c.est)), bare: !!this.survey && !this.survey.active.drawing && this.survey.active.corners.length < 3, query: this.query, probing: !!this.probe, dashed: this.dashed, paused: this.paused, sent: this.sent, dollars: this.claude.cost, reading: this.reading.length, full: this.sent >= this.limit, behind: this.reading.length >= AT_ONCE, ending: this.ending, unsure: this.unsure?.why, stuck: !!this.unsure?.stuck, spin: this.spin && { done: this.spin.parts.size, of: PARTS, last: this.spin.last }, done: p?.kind === 'done', rooms: this.survey?.rooms.length || 0,
-      hint: this.half ? 'Take a few steps to the side, then tap the same corner again. The blue upright line is my guess of where it is.' : this.unturned ? this.survey.lies().corner.guessed ? 'Look up at the ceiling above your green corner, with both walls in view, so I can turn your drawing the right way.' : 'Look at your green corner again with both of its walls in view, so I can turn your drawing the right way.' : this.path - this.good > 14 && this.survey?.rooms.length + this.survey?.active.corners.length > 3 ? 'Look back at two corners you already have, or tap Something is off, so I can check that I am still in step.' : this.slip ? 'The windows and doors here are not where I drew them. Point at them and tap Something is off.' : this.dashed ? 'If the dashed lines are right, tap the button that says so. If not, look at those corners, or tap one where it really is.' : p?.guess ? 'The dashed corner is only my guess. Look at it, or tap it, so I know where it really is.' : this.open > 11 ? 'I cannot close this room yet. Tap Pause, then Draw this room, and I fit the corners to your drawing.' : p?.kind === 'corner' && p.corner ? 'Next, look along the wall from the yellow line. If I miss a corner, tap it.' : p?.kind === 'ceiling' ? 'Tilt up to where the walls meet the ceiling.' : p?.kind === 'wall' ? 'I have not seen all the walls of this room yet.' : p?.kind === 'door' ? 'This room is done. Walk on to the next one.' : p?.kind === 'done' ? 'Every room I know about is mapped.' : 'Look at where the walls meet the floor.' };
+      hint: this.half ? 'Take a few steps to the side, then tap the same corner again. The blue upright line is my guess of where it is.' : this.unturned ? this.survey.lies().corner.guessed ? 'Look up at the ceiling above your green corner, with both walls in view, so I can turn your drawing the right way.' : 'Look at your green corner again with both of its walls in view, so I can turn your drawing the right way.' : this.path - this.good > 14 && this.survey?.rooms.length + this.survey?.active.corners.length > 3 ? 'Look back at two corners you already have, or tap Something is off, so I can check that I am still in step.' : this.slip ? 'The windows and doors here are not where I drew them. Point at them and tap Something is off.' : this.survey?.active.fitted && this.survey.active.hunch.length ? `${this.survey.active.hunch.length} corner${this.survey.active.hunch.length > 1 ? 's are' : ' is'} still missing. Follow a dashed wall to its end and show me the corner there, or tap it. A door on a wall helps too.` : this.survey?.active.outline() && Number.isNaN(this.survey.active.height) ? 'I have not seen the ceiling yet, so its dashed line is a guess. Look up at a corner of the room, or set it with the round button with two arrows.' : this.dashed ? 'If the dashed lines are right, tap the button that says so. If not, look at those corners, or tap one where it really is.' : p?.guess ? 'The dashed corner is only my guess. Look at it, or tap it, so I know where it really is.' : this.open > 11 ? 'I cannot close this room yet. Tap Pause, then Draw this room, and I fit the corners to your drawing.' : p?.kind === 'corner' && p.corner ? 'Next, look along the wall from the yellow line. If I miss a corner, tap it.' : p?.kind === 'ceiling' ? 'Tilt up to where the walls meet the ceiling.' : p?.kind === 'wall' ? 'I have not seen all the walls of this room yet.' : p?.kind === 'door' ? 'This room is done. Walk on to the next one.' : p?.kind === 'done' ? 'Every room I know about is mapped.' : 'Look at where the walls meet the floor.' };
   }
 
   /** Whether pictures came after the first corner of the drawing, and none showed yet how its walls run. */
@@ -323,7 +323,7 @@ export class Walk extends PhotoScan {
     return true;
   }
   /** Undo closes what is open, or takes back the last step, also while pictures are being read. */
-  back() { if (this.seam || this.hidden) { super.back(); return; } if (this.off || this.query) { this.off = this.query = null; return; } if (this.probe && !this.probe.item) { this.probe = null; return; } if (this.plan?.begin && !this.problem && !(this.grab || this.picked || this.lining || this.choosing)) this.undoStep(); else if (this.busy || this.problem) { this.problem = null; if (this.marking) this.replan(); else super.back(); } else this.undoStep(); }
+  back() { if (this.flooring || this.seam || this.hidden) { super.back(); return; } if (this.off || this.query) { this.off = this.query = null; return; } if (this.probe && !this.probe.item) { this.probe = null; return; } if (this.plan?.begin && !this.problem && !(this.grab || this.picked || this.lining || this.choosing)) this.undoStep(); else if (this.busy || this.problem) { this.problem = null; if (this.marking) this.replan(); else super.back(); } else this.undoStep(); }
   result() { return { ...super.result(), mode: 'walk', driftFixes: this.fixed, driftSigns: this.signs, leftOut: this.held.length }; }
 }
 const tally = s => { const n = {}; for (const r of s.rooms) { if (r.corners.length) n.corner = (n.corner || 0) + r.corners.length; for (const o of r.openings) if (o.mid) { const t = o.type === 'wide opening' ? 'opening' : o.type.startsWith('stairs') ? 'stairs' : o.type; n[t] = (n[t] || 0) + 1; } } return n; };
