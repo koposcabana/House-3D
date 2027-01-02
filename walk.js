@@ -1,10 +1,10 @@
 // Walkthrough: the person just walks. Pictures are taken on their own whenever the view is steady and new, Claude reads
 // them in the background, and the parts of the house appear and get corrected along the way.
-import * as C from './core.js?v=52';
-import { inPicture } from './survey.js?v=52';
-import { FLOOR, CEILING } from './corner.js?v=52';
-import { moveBy, movePhoto, about, part, between, agree, leapt } from './drift.js?v=52';
-import { PhotoScan } from './photo.js?v=52';
+import * as C from './core.js?v=53';
+import { inPicture } from './survey.js?v=53';
+import { FLOOR, CEILING } from './corner.js?v=53';
+import { moveBy, movePhoto, about, part, between, agree, leapt } from './drift.js?v=53';
+import { PhotoScan } from './photo.js?v=53';
 
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 export const BATCH = 40, AT_ONCE = 4;
@@ -159,9 +159,10 @@ export class Walk extends PhotoScan {
   get unturned() { const f = this.survey?.lies(); return !!f?.corner && !f.sure && this.survey.photos.some(k => k.room === this.survey.active.id) && !this.reading.length; }
   /** A corner that waits for a second tap. After a while, or from far away, the person has moved on, so it no longer shows. */
   get half() {
-    const k = this.survey?.halfTold, now = performance.now(); if (!k) return null;
-    const id = `${this.survey.active.id} ${k.eye.x} ${k.way}`; if (this.halfSince?.id !== id) this.halfSince = { id, time: now };
-    return now - this.halfSince.time < 40000 && Math.hypot(k.eye.x - this.camera.x, k.eye.z - this.camera.z) < 4 ? k : null;
+    // Each has its own 40 seconds, also when another one shows in between or the places shift a little.
+    const now = performance.now(), since = this.halfSince ||= new Map(), id = k => `${this.survey.active.id} ${k.shot} ${k.way.toFixed(4)}`;
+    for (const k of this.survey?.halves || []) { if (!since.has(id(k))) since.set(id(k), now); if (now - since.get(id(k)) < 40000 && Math.hypot(k.eye.x - this.camera.x, k.eye.z - this.camera.z) < 4) return k; }
+    return null;
   }
   /** Whether dashed lines are shown that the person can agree with. */
   get dashed() { const s = this.survey, r = s?.active; return !!r && (r.outline() ? r.bridged || r.corners.some(c => c.est) : !!s.idea(r)); }

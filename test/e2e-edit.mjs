@@ -4,7 +4,7 @@ import { serve, launch } from './page.mjs';
 import { shoot } from './survey.test.mjs';
 import { describe } from './house.js';
 import { Survey } from '../survey.js';
-const FLOOR = -1.4, house = { height: 2.5, openings: [{ type: 'door', rooms: [0], at: [[[0, 1.2], [0, 2.1]]] }], rooms: [{ name: 'kitchen', poly: [[0, 0], [4.4, 0], [4.4, 1.4], [3.8, 1.4], [3.8, 2.2], [5, 2.2], [5, 4], [0, 4]] }] };
+const FLOOR = -1.4, house = { height: 2.5, openings: [{ type: 'door', rooms: [0], at: [[[0, 1.2], [0, 2.1]]] }, { type: 'window', rooms: [0], at: [[[3.3, 4], [2.5, 4]]] }, { type: 'window', rooms: [0], at: [[[1.5, 4], [0.8, 4]]] }], rooms: [{ name: 'kitchen', poly: [[0, 0], [4.4, 0], [4.4, 1.4], [3.8, 1.4], [3.8, 2.2], [5, 2.2], [5, 4], [0, 4]] }] };
 function made() {
   const s = new Survey(FLOOR); s.live = true; s.square = s.squareStart = true;
   for (const at of [{ x: 1.8, z: 2 }, { x: 2.6, z: 0.9 }, { x: 2.8, z: 3.2 }]) for (let k = 0; k < 14; k++) { const a = k * Math.PI / 7, photo = shoot(at, { x: at.x + 2 * Math.sin(a), y: FLOOR + 0.9, z: at.z - 2 * Math.cos(a) }); s.apply({ photo, seen: describe(photo, house, FLOOR), spots: {}, live: true, path: k, wanted: 'walk' }); }
@@ -32,7 +32,10 @@ try {
   // An angle: 45 degrees at the corner by the origin, then back to square.
   await page.click('#editTools [data-tool=angle]'); await tap(0, 4); assert.match(await how(), /corner is 90°/); await shot(page, 'angle'); assert.deepEqual(await places(), rest, 'nothing changes its place'); await page.fill('#editInput', '80'); await page.click('#editSet'); assert.match(await how(), /now 80°/); const bent = await saved(); assert.ok(bent.closed); assert.notDeepEqual(bent.corners, first.corners); await shot(page, 'angled'); await press('90°'); assert.match(await how(), /now 90°/);
   // The doorway has no door in it.
-  await page.click('#editTools [data-tool=opening]'); await tap(0, 1.65); assert.match(await how(), /What is the yellow one/); await press('Opening without'); assert.deepEqual((await saved()).openings.map(o => o.type), ['framed opening']); await shot(page, 'opening'); await page.click('#editUndo'); assert.deepEqual((await saved()).openings.map(o => o.type), ['door']); await page.click('#editRedo');
+  await page.click('#editTools [data-tool=opening]'); await tap(0, 1.65); assert.match(await how(), /What is the yellow one/); await press('Opening without'); assert.deepEqual((await saved()).openings.filter(o => o.type !== 'window').map(o => o.type), ['framed opening']); await shot(page, 'opening'); await page.click('#editUndo'); assert.deepEqual((await saved()).openings.filter(o => o.type !== 'window').map(o => o.type), ['door']); await page.click('#editRedo');
+  // Windows side by side share one size, until the person says that one differs.
+  const sizes = async () => (await saved()).openings.filter(o => o.type === 'window').map(o => Math.hypot(o.from[0] - o.to[0], o.from[1] - o.to[1])).sort(), win = async () => { const o = (await saved()).openings.filter(o => o.type === 'window').sort((p, q) => p.from[0] - q.from[0])[0]; await tap((o.from[0] + o.to[0]) / 2, (o.from[1] + o.to[1]) / 2); };
+  let [p, q] = await sizes(); assert.ok(Math.abs(p - q) < 0.005, `${p} ${q}`); await win(); await shot(page, 'window'); await press('Not the same size'); [p, q] = await sizes(); assert.ok(Math.abs(p - q) > 0.07, `${p} ${q}`); await win(); await press('Same size as the others'); [p, q] = await sizes(); assert.ok(Math.abs(p - q) < 0.005); assert.deepEqual(await places(), rest);
   await page.click('#editDone'); assert.ok(await page.isVisible('#edit')); await page.click('#looks [data-look=solid]'); await shot(page, 'solid');
   // What was edited is still there after opening the page again, and can still be taken back.
   const end = await saved(); await page.reload(); await page.click('#last'); await page.click('#edit'); assert.deepEqual((await saved()).corners, end.corners); assert.ok(await page.isEnabled('#editUndo')); await page.click('#editDone');

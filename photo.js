@@ -1,12 +1,12 @@
 // Photo mode: one picture at a time. Claude finds the corners, and a light shows where to take the next picture.
-import * as C from './core.js?v=52';
-import { Survey, markNext } from './survey.js?v=52';
-import { triangles } from './parts.js?v=52';
-import { crossing, cornerAhead } from './seam.js?v=52';
-import { FIXTURES, SIDES, isStairs, isOpen, typeName, steps, topEdge, topAt, say, lookAt, halfWallEnd, counts, footprint, thickness, usualThickness } from './extras.js?v=52';
-import { Painter, ring, dot, nameWall } from './draw.js?v=52';
-import { turnTo, lostText } from './guide.js?v=52';
-import { FLOOR, CEILING } from './corner.js?v=52';
+import * as C from './core.js?v=53';
+import { Survey, markNext } from './survey.js?v=53';
+import { triangles } from './parts.js?v=53';
+import { crossing, cornerAhead } from './seam.js?v=53';
+import { FIXTURES, SIDES, isStairs, isOpen, typeName, steps, topEdge, topAt, say, lookAt, halfWallEnd, counts, footprint, thickness, usualThickness } from './extras.js?v=53';
+import { Painter, ring, dot, nameWall } from './draw.js?v=53';
+import { turnTo, lostText } from './guide.js?v=53';
+import { FLOOR, CEILING } from './corner.js?v=53';
 
 /** For how long the drawing shows over the camera view, in milliseconds. */
 const FADE = 500;
@@ -1363,7 +1363,7 @@ const sameShape = (a, b) => !!a && !!b && (a === b || a.start === b.start && `${
 const STUB = 0.7;
 /** What drawModel needs to show every room. Works on a live survey. */
 export function houseModel(s, scale = 1) {
-  const corners = [], walls = [], fills = [], openings = (s?.rooms || []).flatMap(r => r.openings.filter(o => o.mid).map(o => ({ type: o.type, from: [o.a.x, o.a.z], to: [o.b.x, o.b.z], bottom: o.low, top: o.high, header: o.header || null })));
+  const corners = [], walls = [], fills = [], openings = (s?.rooms || []).flatMap(r => r.openings.filter(o => o.mid).map(o => ({ type: o.type, ...(o.matched ? { matched: true } : {}), ...(o.ownSize ? { ownSize: true } : {}), from: [o.a.x, o.a.z], to: [o.b.x, o.b.z], bottom: o.low, top: o.high, header: o.header || null })));
   let height = C.DEFAULT_HEIGHT;
   for (const r of s?.rooms || []) {
     const first = corners.length, mine = r === s.active, outline = r.outline();

@@ -119,3 +119,25 @@ test('one tap places a corner where the directions of two loose walls meet, and 
   r.corners = [c('A', 5, 0, 'B'), c('B', 5, 4, 'D'), c('D', 0, 4)]; s.count = 9; assert.equal(tapped(s, 2.5, 2.2, [0, 0]), 'placed'); near(r.corners.find(k => k.told), [0, 0], 0.05); assert.equal(s.halfTold, undefined);
   const q = start(), k = q.rooms[0]; k.corners = [c('A', 5, 0, 'B'), c('B', 5, 4)]; q.count = 9; q.tell(k, shoot({ x: 3, y: 0, z: 2.2 }, { x: 1, y: -0.3, z: 0 }), { line: { x: 0.5, y: 0.5 }, right_side: 'wall' }, []); assert.equal(q.said, 'again'); const h = q.halfTold; near({ x: h.eye.x + Math.sin(h.way) * h.away, z: h.eye.z - Math.cos(h.way) * h.away }, [1, 0], 0.05);
 });
+test('the blue line of a tapped corner goes once that corner is found in another way, and only then', () => {
+  const begin = () => { const s = start(); assert.equal(tapped(s, 2.5, 3.4, [0, 0]), 'again'); return s; }, eye = { x: 2.5, y: 0, z: 2.5 };
+  // By hand, also a bit beside the line. It comes back with undo, and stays gone when everything is worked out again.
+  const s = begin(); s.decide({ mark: { x: 0.2, z: -0.1, eye }, from: null }); assert.equal(s.halfTold, undefined); assert.equal(Survey.replay(s.record()).halfTold, undefined); s.undo(); assert.ok(s.halfTold);
+  // A picture that shows its floor.
+  const q = begin(), photo = shoot({ x: 2, y: 0, z: 2 }, { x: 0, y: -1.2, z: 0 }), seen = describe(photo, HOUSE, FLOOR); assert.ok(seen.corners.some(c => c.floor)); q.apply({ photo, seen, spots: {}, live: true, wanted: 'walk' }); assert.equal(q.halfTold, undefined);
+  // Another corner.
+  const o = begin(); o.decide({ mark: { x: 1.2, z: 0, eye }, from: null }); assert.ok(o.halfTold);
+});
+test('windows on one wall that come out nearly the same share one size and height, and others keep their own', async () => {
+  const { inPicture } = await import('../survey.js'), s = start(), wins = [[0.6, 1.3, 1, 2.1], [1.8, 2.54, 1.04, 2.02], [3, 3.68, 0.97, 2.2], [4.1, 4.6, 1.4, 2.0]], off = [[1.3, 2.3, 0.5, 1.6]];
+  around(s, 2.5, 2); s.rooms[0].sightings = [];
+  for (const [list, wall] of [[wins, t => ({ x: t, z: 0 })], [off, t => ({ x: 5, z: t })]]) for (const [a, b, low, high] of list) for (const back of [2.2, 2.8]) {
+    const m = wall((a + b) / 2), at = m.z === 0 ? { x: m.x, y: 0, z: back } : { x: 5 - back, y: 0, z: m.z }, photo = shoot(at, { ...m, y: 0 }), dot = (t, h) => { const q = inPicture(photo, { ...wall(t), y: FLOOR + h }); return { x: q.x, y: q.y }; };
+    s.apply({ photo, seen: { room_name: '', corners: [], openings: [{ type: 'window', left: dot(a, low), right: dot(b, low), top: dot((a + b) / 2, high), leads_to_room: false }], wall_color: null, floor_color: null }, spots: {}, live: true, wanted: 'walk' });
+  }
+  const list = () => s.rooms[0].openings.filter(o => o.type === 'window' && o.mid && Math.abs(o.mid.z) < 0.2).sort((p, q) => p.mid.x - q.mid.x).map(o => [Math.hypot(o.a.x - o.b.x, o.a.z - o.b.z), o.low, o.high].map(v => +v.toFixed(3)));
+  const [p, q, r, small] = list(); assert.deepEqual(p, q); assert.deepEqual(q, r); near({ x: p[0], z: p[2] }, [0.707, 2.107], 0.04); near({ x: small[0], z: small[1] }, [0.5, 1.4], 0.04); assert.equal(list().length, 4);
+  // One that the person says differs goes back to what was seen, and the others stay alike.
+  s.decide({ retype: { x: 3.34, z: 0, type: 'own size' } }); const [a, b, c] = list(); assert.deepEqual(a, b); near({ x: c[0], z: c[2] }, [0.68, 2.2], 0.04); assert.ok(s.rooms[0].openings.some(o => o.ownSize));
+  s.decide({ retype: { x: 3.34, z: 0, type: 'same size' } }); assert.deepEqual(list()[2], list()[0]);
+});
