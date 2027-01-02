@@ -1,24 +1,24 @@
-import * as C from './core.js?v=48';
-import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=48';
-import { drawModel } from './model.js?v=48';
-import { Tilt } from './tilt.js?v=48';
-import { Painter, ring, nameWall } from './draw.js?v=48';
-import { PhotoScan } from './photo.js?v=48';
-import { View } from './view.js?v=48';
-import { Editor, drawMarks } from './editor.js?v=48';
-import { drawPlan } from './plan.js?v=48';
-import { drawSolid } from './solid.js?v=48';
-import { asBuilt, parts, level } from './parts.js?v=48';
-import { SIDES, isStairs, typeName } from './extras.js?v=48';
-import { DragTrace } from './trace.js?v=48';
-import { Walk } from './walk.js?v=48';
-import { CornerShots } from './shots.js?v=48';
-import { Survey } from './survey.js?v=48';
-import { Claude, MODELS, saved } from './ask.js?v=48';
-import { Eye } from './eye.js?v=48';
-import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=48';
-import { Sketch, paint, kept } from './sketch.js?v=48';
-import { Gesture, Arc, Dial } from './gesture.js?v=48';
+import * as C from './core.js?v=49';
+import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=49';
+import { drawModel } from './model.js?v=49';
+import { Tilt } from './tilt.js?v=49';
+import { Painter, ring, nameWall } from './draw.js?v=49';
+import { PhotoScan } from './photo.js?v=49';
+import { View } from './view.js?v=49';
+import { Editor, drawMarks } from './editor.js?v=49';
+import { drawPlan } from './plan.js?v=49';
+import { drawSolid } from './solid.js?v=49';
+import { asBuilt, parts, level } from './parts.js?v=49';
+import { SIDES, isStairs, typeName } from './extras.js?v=49';
+import { DragTrace } from './trace.js?v=49';
+import { Walk } from './walk.js?v=49';
+import { CornerShots } from './shots.js?v=49';
+import { Survey } from './survey.js?v=49';
+import { Claude, MODELS, saved } from './ask.js?v=49';
+import { Eye } from './eye.js?v=49';
+import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=49';
+import { Sketch, paint, kept } from './sketch.js?v=49';
+import { Gesture, Arc, Dial } from './gesture.js?v=49';
 
 const $ = id => document.getElementById(id);
 const GREEN = [0.25, 0.9, 0.45, 1], AMBER = [1, 0.75, 0.2, 1], WHITE = [1, 1, 1, 0.95], FAINT = [1, 1, 1, 0.45], BLUE = [0.35, 0.7, 1, 1];
@@ -29,7 +29,7 @@ const REACH = { auto: 7, assist: 12, manual: 0 };
 // Corners this close to the cross are offered as choices when there are several.
 const PICK = { auto: 10, assist: 14, manual: 0 };
 const HOLD = 1500; // Milliseconds the cross must rest on a found corner before it is marked.
-const VERSION = 'web-0.39';
+const VERSION = 'web-0.40';
 const LINE = 0.0035, SAVED = 'room-scan-last';
 
 const tilt = new Tilt();
@@ -893,8 +893,12 @@ const photoTools = () => ({ review, eye, drawing, openSketch, orient, claude: ne
 
 /** The buttons for the outline of the drawing on the floor. */
 let turnedAt = 0;
-function orient(on) { const el = $('turned'); if (on && el.hidden) turnedAt = performance.now(); el.hidden = !on; }
-for (const [id, action] of [['turnIt', 'turnDrawing'], ['turnFine', 'turnFine']]) $(id).onclick = () => { if (performance.now() - turnedAt > QUIET) scan?.press?.(action); };
+function orient(on) {
+  const el = $('turned'); if (on !== !el.hidden) { turnedAt = performance.now(); el.hidden = !on; $('overlay').classList.toggle('asking', on); } if (!on) return null;
+  // The part of the view that nothing covers, counted from the middle up.
+  const at = y => 1 - 2 * y / innerHeight; return { top: at($('prompt').getBoundingClientRect().bottom), bottom: at($('panel').getBoundingClientRect().top), side: at($('square').getBoundingClientRect().bottom || 0) };
+}
+for (const [id, action] of [['turnIt', 'turnDrawing'], ['turnFine', 'turnFine'], ['turnReset', 'turnReset']]) $(id).onclick = () => { if (performance.now() - turnedAt > QUIET) scan?.press?.(action); };
 
 /** Carries a finished trace over to Photo mode in the same AR session, so both share one set of positions. */
 function addDetails(from) {
@@ -905,6 +909,19 @@ function addDetails(from) {
   scan = new PhotoScan(from.session, from.gl, { ...photoTools(), survey, trace: { result: () => done } });
   scan.resume(from);
 }
+/** Start over: everything in the scan goes, except the drawing. The person agrees first. */
+function askOver() {
+  const s = scan?.survey; if (!s) return; const named = s.rooms.filter(r => r.corners.length || s.photos.some(p => p.room === r.id)).map((r, i) => r.name ? `the ${r.name}` : `room ${i + 1}`), n = s.photos.length, what = named.length ? `everything scanned so far: ${named.join(', ')}${n ? ` (${n} picture${n === 1 ? '' : 's'})` : ''}` : 'this scan';
+  $('overText').textContent = `Start over? This erases ${what}. It cannot be undone.${s.rooms.some(r => r.drawing) || drawing ? ' Your drawing is kept.' : ''}`;
+  $('overDialog').hidden = false; $('controls').hidden = true;
+}
+function closeOver() { $('overDialog').hidden = true; $('controls').hidden = false; }
+function startOver() {
+  const s = scan, old = s?.survey?.rooms.find(r => r.drawing)?.drawing; closeOver(); if (!s?.survey) return;
+  const Kind = s.trace ? DragTrace : s.constructor, next = new Kind(s.session, s.gl, photoTools()); if (old) { const { picked, ...d } = old; next.drawing = d; }
+  clearMarks(); orient(false); scan = next; s.handOver(next); changedAt = performance.now(); toast('Starting over. Nothing from before is left.');
+}
+$('over').onclick = askOver; $('overNo').onclick = closeOver; $('overYes').onclick = startOver;
 function askKey() { $('keyDialog').hidden = false; $('controls').hidden = true; $('keyLater').value = ''; $('keyProblem').textContent = ''; $('keyLater').focus(); }
 function closeKey() { $('keyLater').blur(); $('keyDialog').hidden = true; $('controls').hidden = false; }
 
@@ -924,9 +941,9 @@ async function start(again = null) {
     if (!gl) throw new Error('This browser has no WebGL 2.');
     await gl.makeXRCompatible();
     show('overlay');
-    closeDialog(); closeKey();
+    closeDialog(); closeKey(); closeOver(); $('over').hidden = oldTrace && kind === 'trace';
     $('mode').hidden = !oldTrace || kind !== 'trace'; $('redo').hidden = oldTrace && kind === 'trace'; $('redo').disabled = true; $('back').textContent = $('redo').hidden ? 'Back' : 'Undo';
-    clearMarks(); $('toast').hidden = $('turned').hidden = true;
+    clearMarks(); $('toast').hidden = $('turned').hidden = true; $('overlay').classList.remove('asking');
     const as = again?.mode || kind;
     scan = as === 'photo' ? new PhotoScan(session, gl, photoTools()) 
       : as === 'walk' ? new Walk(session, gl, photoTools()) : kind === 'corners' ? new CornerShots(session, gl, photoTools()) : oldTrace ? new Scan(session, gl) : new DragTrace(session, gl, photoTools());

@@ -1,10 +1,10 @@
 // Walkthrough: the person just walks. Pictures are taken on their own whenever the view is steady and new, Claude reads
 // them in the background, and the parts of the house appear and get corrected along the way.
-import * as C from './core.js?v=48';
-import { inPicture } from './survey.js?v=48';
-import { FLOOR, CEILING } from './corner.js?v=48';
-import { moveBy, movePhoto, about, part, between, agree, leapt } from './drift.js?v=48';
-import { PhotoScan } from './photo.js?v=48';
+import * as C from './core.js?v=49';
+import { inPicture } from './survey.js?v=49';
+import { FLOOR, CEILING } from './corner.js?v=49';
+import { moveBy, movePhoto, about, part, between, agree, leapt } from './drift.js?v=49';
+import { PhotoScan } from './photo.js?v=49';
 
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 export const BATCH = 40, AT_ONCE = 4;
@@ -312,7 +312,7 @@ export class Walk extends PhotoScan {
     else if (action === 'off') this.off = 'ask';
     else if (action === 'offCheck') { this.off = null; this.problem = null; this.probe = { item: null }; this.limit = Math.max(this.limit, this.sent + 1); }
     else if (action === 'offSpin') { this.off = null; this.paused = false; this.startSpin(); }
-    else if (action === 'offTurn') { this.off = null; this.turnShown = { room: this.survey.active.id, drawing: this.survey.active.drawing, open: true }; this.press('turnDrawing'); }
+    else if (action === 'offTurn') { this.off = null; this.turnShown = { room: this.survey.active.id, drawing: this.survey.active.drawing, open: true, asked: true }; navigator.vibrate?.(30); }
     else if (action === 'offLine') { this.off = null; if (this.survey.active.corners.length) this.startLining(); else this.toast('There are no lines to move yet.'); }
     else if (action === 'offClose') this.off = null;
     else if (action === 'moveAll') { const { move, item, inches } = this.query, before = this.survey.log.slice(); this.query = null; this.bend(() => move); const after = this.survey.log.slice(); this.note({ undo: () => this.survey.restore(before), redo: () => this.survey.restore(after) }); this.fixed.push({ inches, degrees: 0, pictures: 0, asked: true }); this.settled(); for (const k of this.pins) k.base = null; this.release(); this.add(item); this.toast(`Moved everything by ${inches} inch${inches === 1 ? '' : 'es'}. Undo takes it back.`); this.replan(); this.save(this.result()); }

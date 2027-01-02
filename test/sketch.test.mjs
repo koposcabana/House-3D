@@ -155,3 +155,11 @@ test('what the person dialed stays, lines up with walls close to it, and sets th
   // Before this room shows how its walls run, the other rooms do.
   const t = live(), [a, b, c, d] = [[10, 0], [14, 0.7], [13.5, 3.7], [9.5, 3]].map(([x, z]) => ({ x, z, eye: { x: 12, y: 0, z: 2 } })); let from = null; for (const mark of [a, b, c, d]) { t.decide({ mark, from, side: 'wall' }); from = t.active.corners.at(-1).id; } t.decide({ join: [from, t.active.corners[0].id], side: 'wall' }); t.apply({ photo, seen: { ...describe(photo, { height: 2.5, openings: [], rooms: [{ name: 'den', poly: box }] }, FLOOR), corners: [], openings: [] }, spots: {}, live: true, newRoom: true, wanted: 'walk' }); assert.equal(t.rooms.length, 2); t.decide({ sketch: drawn }); t.decide({ mark: { x: 0, z: 0, eye: { x: 1.5, y: 0, z: 2 } }, from: null, begin: true }); assert.ok(t.lies().sure && Math.abs(t.lies().turn - 0.17) < 0.03, JSON.stringify(t.lies()));
 });
+
+test('the drawing can begin at a corner that is there already, and be picked again', () => {
+  const eye = { x: 2, y: 0, z: 2 }, s = live(); s.decide({ sketch: { ...toDrawing([[0, 0], [300, 0], [300, 240], [0, 240]]), start: 0 } }); s.decide({ begin: false, looking: 0, stood: { x: 2, z: 2 } }); s.decide({ mark: { x: 0, z: 0, eye }, from: null });
+  const at = k => k.active.corners.filter(c => c.anchor).map(c => [c.x, c.z]); assert.deepEqual(at(s), []); s.decide({ anchor: { x: 0.01, z: 0 }, turned: 0.2, exact: true }); assert.deepEqual(at(s), [[0, 0]]); assert.equal(s.lies().turn, 0.2); assert.deepEqual(at(Survey.replay(s.record())), [[0, 0]]);
+  s.decide({ rebegin: true }); assert.equal(s.lies(), null); assert.equal(s.active.corners.length, 1); assert.ok(s.active.drawing && s.plan(eye).begin); s.undo(); assert.deepEqual(at(s), [[0, 0]]);
+  // A first corner that only the person placed goes when it is picked again.
+  const t = live(); t.decide({ sketch: s.active.drawing }); t.decide({ mark: { x: 0, z: 0, eye }, from: null, begin: true }); t.decide({ rebegin: true }); assert.equal(t.active.corners.length, 0); assert.equal(Survey.replay(t.record()).active.corners.length, 0);
+});

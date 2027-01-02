@@ -25,6 +25,7 @@ button:disabled { opacity: .4; }
 button:focus-visible, input:focus-visible { outline: 3px solid #9cc4ff; outline-offset: 2px; }
 .main { background: var(--blue); font-weight: 600; font-size: 18px; min-height: 60px; width: 100%; }
 .row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
+#controls > .small { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
 canvas.model { background: var(--panel); border-radius: 12px; display: block; }
 #home2, #relive { width: auto; min-height: 44px; padding: 8px 18px 8px 14px; margin: 0 0 8px; }
 #result canvas.model { width: 100%; height: 340px; background: #1a222b; touch-action: none; }
@@ -103,19 +104,23 @@ label b { display: block; color: var(--ink); }
 input[type=radio] { min-height: 0; width: 20px; height: 20px; flex: none; accent-color: var(--blue); }
 #update { width: 100%; margin-bottom: 8px; background: #40e673; color: #11161c; font-weight: 600; }
 #version { font-size: 14px; margin: 0 0 12px; }
+#controls > .small button { padding: 0 2px; font-size: 14px; white-space: nowrap; }
 .small button { background: rgba(48, 59, 70, .7); min-height: 44px; }
 #toast { margin-top: 8px; background: #fff; color: #11161c; border-radius: 12px; padding: 10px 14px; }
 #claude input, #claude select { width: 100%; background: #0c1014; color: var(--ink); border: 1px solid var(--line); padding: 0 12px; }
 #claude button { width: 100%; margin: 8px 0; }
 .swatch { display: inline-block; width: 26px; height: 26px; margin-right: 6px; border-radius: 6px; border: 1px solid var(--line); vertical-align: middle; }
 summary { padding: 14px 0; font-weight: 600; }
-#turned { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; position: absolute; left: 0; right: 162px; bottom: 8px; pointer-events: auto; touch-action: none; }
+/* While the outline of the drawing is on the floor, its dial and buttons take the place of the others, and the floor stays clear. */
+#turned { position: absolute; inset: 0; display: grid; grid-template: 1fr 1fr / 180px 1fr 1fr; gap: 8px; }
 #turned[hidden] { display: none; }
-#dial { position: absolute; left: 0; bottom: 72px; width: 132px; height: 132px; touch-action: none; user-select: none; -webkit-touch-callout: none; }
+#turned button { min-height: 0; padding: 2px 6px; font-size: 17px; line-height: 1.2; }
+#turned #turnFine { grid-column: 2 / 4; background: var(--blue); }
+.asking #live, .asking #panel .main, .asking #alts { visibility: hidden; }
+#dial { grid-row: span 2; width: 180px; height: 184px; touch-action: none; user-select: none; -webkit-touch-callout: none; }
 #dial text { fill: #fff; font-size: 20px; font-weight: 700; paint-order: stroke; stroke: #11161c; stroke-width: 5px; }
 #dial.line text { fill: #40e673; }
 #turned button { min-height: 64px; padding: 2px 6px; font-size: 16px; line-height: 1.2; background: var(--panel); }
-#turned #turnFine { border: 2px solid #59b3ff; color: #8fcaff; }
 #live { width: 150px; height: 150px; margin: 0 0 8px auto; }
 #dock { position: relative; display: flex; align-items: flex-end; }
 #live.see { opacity: .3; pointer-events: none; }
@@ -142,6 +147,7 @@ summary { padding: 14px 0; font-weight: 600; }
 .dialog label { display: block; margin-bottom: 12px; line-height: 1.4; }
 .dialog { position: absolute; left: 12px; right: 12px; top: 18%; background: #1a222b; border-radius: 16px; padding: 18px; }
 .dialog input { width: 100%; background: #0c1014; color: var(--ink); border: 1px solid var(--line); padding: 0 12px; }
+#overYes { background: #c23b32; color: #fff; }
 .dialog .row { grid-template-columns: 1fr 1fr; }
 .problem { color: #ffb4a8; min-height: 1.5em; margin: 6px 0 0; font-size: 14px; }
 </style>
@@ -229,10 +235,10 @@ summary { padding: 14px 0; font-weight: 600; }
     <g id="knob" transform="translate(-150 0)"><circle r="17" fill="#2f7df6" stroke="#fff" stroke-width="3"/><text id="degrees" x="-50" y="8" font-size="24">0°</text></g>
   </svg>
   <div id="controls">
-    <div id="dock"><div id="turned" role="group" aria-label="Your drawing" hidden><svg id="dial" viewBox="-66 -66 132 132" role="slider" aria-label="Turn the outline smoothly" aria-valuemin="-180" aria-valuemax="180" aria-valuenow="0"><circle r="53" fill="none" stroke="#11161c" stroke-opacity=".72" stroke-width="24"/><circle r="66" fill="transparent"/><g id="dialRing" stroke="#fff" stroke-width="2.5"><path d="M0 -60V-44" transform="rotate(0)"/><path d="M0 -60V-50" transform="rotate(15)"/><path d="M0 -60V-50" transform="rotate(30)"/><path d="M0 -60V-50" transform="rotate(45)"/><path d="M0 -60V-50" transform="rotate(60)"/><path d="M0 -60V-50" transform="rotate(75)"/><path d="M0 -60V-44" transform="rotate(90)"/><path d="M0 -60V-50" transform="rotate(105)"/><path d="M0 -60V-50" transform="rotate(120)"/><path d="M0 -60V-50" transform="rotate(135)"/><path d="M0 -60V-50" transform="rotate(150)"/><path d="M0 -60V-50" transform="rotate(165)"/><path d="M0 -60V-44" transform="rotate(180)"/><path d="M0 -60V-50" transform="rotate(195)"/><path d="M0 -60V-50" transform="rotate(210)"/><path d="M0 -60V-50" transform="rotate(225)"/><path d="M0 -60V-50" transform="rotate(240)"/><path d="M0 -60V-50" transform="rotate(255)"/><path d="M0 -60V-44" transform="rotate(270)"/><path d="M0 -60V-50" transform="rotate(285)"/><path d="M0 -60V-50" transform="rotate(300)"/><path d="M0 -60V-50" transform="rotate(315)"/><path d="M0 -60V-50" transform="rotate(330)"/><path d="M0 -60V-50" transform="rotate(345)"/><circle cy="-53" r="9" fill="#59b3ff" stroke="#fff"/></g><text id="dialText" y="7" text-anchor="middle"></text></svg><button id="turnIt">Turn it</button><button id="turnFine">Looks right</button></div><div id="arrows" hidden><button type="button" class="" data-step="0,1" aria-label="Move up" style="grid-area: 1 / 2"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 15l7-7 7 7"/></svg></button><button type="button" class="side" data-step="-1,0" aria-label="Move left" style="grid-area: 2 / 1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button><button type="button" class="side" data-step="1,0" aria-label="Move right" style="grid-area: 2 / 3"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></button><button type="button" class="" data-step="0,-1" aria-label="Move down" style="grid-area: 3 / 2"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9l7 7 7-7"/></svg></button></div><canvas class="model" id="live" role="button" tabindex="0" aria-label="Open the wireframe full screen"></canvas></div>
+    <div id="dock"><div id="arrows" hidden><button type="button" class="" data-step="0,1" aria-label="Move up" style="grid-area: 1 / 2"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 15l7-7 7 7"/></svg></button><button type="button" class="side" data-step="-1,0" aria-label="Move left" style="grid-area: 2 / 1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button><button type="button" class="side" data-step="1,0" aria-label="Move right" style="grid-area: 2 / 3"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></button><button type="button" class="" data-step="0,-1" aria-label="Move down" style="grid-area: 3 / 2"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9l7 7 7-7"/></svg></button></div><canvas class="model" id="live" role="button" tabindex="0" aria-label="Open the wireframe full screen"></canvas></div>
     <div id="picks" hidden></div>
-    <div id="panel"><button class="main" id="main" hidden></button><div id="alts"></div></div>
-    <div class="row small"><button id="back">Undo</button><button id="redo">Redo</button><button id="mode"></button><button id="finish">Finish early</button></div>
+    <div id="panel"><button class="main" id="main" hidden></button><div id="alts"></div><div id="turned" role="group" aria-label="Your drawing" hidden><svg id="dial" viewBox="-66 -66 132 132" role="slider" aria-label="Turn the outline smoothly" aria-valuemin="-180" aria-valuemax="180" aria-valuenow="0"><circle r="53" fill="none" stroke="#11161c" stroke-opacity=".72" stroke-width="24"/><circle r="66" fill="transparent"/><g id="dialRing" stroke="#fff" stroke-width="2.5"><path d="M0 -60V-44" transform="rotate(0)"/><path d="M0 -60V-50" transform="rotate(15)"/><path d="M0 -60V-50" transform="rotate(30)"/><path d="M0 -60V-50" transform="rotate(45)"/><path d="M0 -60V-50" transform="rotate(60)"/><path d="M0 -60V-50" transform="rotate(75)"/><path d="M0 -60V-44" transform="rotate(90)"/><path d="M0 -60V-50" transform="rotate(105)"/><path d="M0 -60V-50" transform="rotate(120)"/><path d="M0 -60V-50" transform="rotate(135)"/><path d="M0 -60V-50" transform="rotate(150)"/><path d="M0 -60V-50" transform="rotate(165)"/><path d="M0 -60V-44" transform="rotate(180)"/><path d="M0 -60V-50" transform="rotate(195)"/><path d="M0 -60V-50" transform="rotate(210)"/><path d="M0 -60V-50" transform="rotate(225)"/><path d="M0 -60V-50" transform="rotate(240)"/><path d="M0 -60V-50" transform="rotate(255)"/><path d="M0 -60V-44" transform="rotate(270)"/><path d="M0 -60V-50" transform="rotate(285)"/><path d="M0 -60V-50" transform="rotate(300)"/><path d="M0 -60V-50" transform="rotate(315)"/><path d="M0 -60V-50" transform="rotate(330)"/><path d="M0 -60V-50" transform="rotate(345)"/><circle cy="-53" r="9" fill="#59b3ff" stroke="#fff"/></g><text id="dialText" y="7" text-anchor="middle"></text></svg><button id="turnIt">Turn it</button><button id="turnReset">Pick the corner</button><button id="turnFine">Looks right</button></div></div>
+    <div class="row small"><button id="back">Undo</button><button id="redo">Redo</button><button id="mode"></button><button id="over">Start over</button><button id="finish">Finish early</button></div>
   </div>
   <div id="map" hidden>
     <canvas id="mapCanvas"></canvas>
@@ -245,6 +251,7 @@ summary { padding: 14px 0; font-weight: 600; }
     <p id="keyProblem" class="problem" role="alert"></p>
     <div class="row"><button type="button" id="keyCancel">Cancel</button><button>Save</button></div>
   </form>
+  <div id="overDialog" class="dialog" role="alertdialog" aria-labelledby="overText" hidden><label id="overText"></label><div class="row"><button type="button" id="overNo">Keep scanning</button><button type="button" id="overYes">Start over</button></div></div>
   <form id="dialog" class="dialog" hidden>
     <label for="real" id="realLabel"></label>
     <input id="real" autocomplete="off" placeholder="12' 4.5&quot;  or  80 in  or  3.2 m">
@@ -260,6 +267,6 @@ summary { padding: 14px 0; font-weight: 600; }
   <button class="main" id="drawUse">Use this drawing</button>
 </div>
 <canvas id="gl"></canvas>
-<script type="module" src="app.js?v=48"></script>
+<script type="module" src="app.js?v=49"></script>
 </body>
 </html>
