@@ -1,8 +1,8 @@
 // Trace: the person drags a green circle from corner to corner around one room and confirms each one. No pictures.
-import * as C from './core.js?v=42';
-import { mainTurn } from './core.js?v=42';
-import { Survey, bearing } from './survey.js?v=42';
-import { PhotoScan } from './photo.js?v=42';
+import * as C from './core.js?v=43';
+import { mainTurn } from './core.js?v=43';
+import { Survey, bearing } from './survey.js?v=43';
+import { PhotoScan } from './photo.js?v=43';
 
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z), toward = (p, angle, d) => ({ x: p.x + Math.sin(angle) * d, z: p.z - Math.cos(angle) * d });
 const quarter = Math.PI / 2;

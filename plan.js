@@ -1,7 +1,7 @@
 // Draws a model as an architect's floor plan: walls filled in, doors with their swing, windows, stairs and sizes.
-import { asBuilt, parts, THICK } from './parts.js?v=42';
-import { FIXTURES, isStairs } from './extras.js?v=42';
-import { feet } from './core.js?v=42';
+import { asBuilt, parts, THICK } from './parts.js?v=43';
+import { FIXTURES, isStairs } from './extras.js?v=43';
+import { feet } from './core.js?v=43';
 
 const INK = '#1b2430', THIN = '#5b6775', TREAD = 0.26, TREADS = 6;
 
@@ -71,4 +71,5 @@ export function drawPlan(canvas, model, { heading = 0, zoom = 1, panX = 0, panY 
     if (name) { const [x, y] = at(c); g.font = '600 15px system-ui, sans-serif'; g.fillStyle = INK; g.fillText(name, x, y - 9); }
     const [x, y] = at(c); g.font = '13px system-ui, sans-serif'; g.fillStyle = THIN; g.fillText(`${Math.round(area * 10.7639)} sq ft`, x, y + (name ? 9 : 0));
   });
+  return at;
 }

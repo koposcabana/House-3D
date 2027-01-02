@@ -1,8 +1,8 @@
-import { wallTop } from './core.js?v=42';
-import { asBuilt } from './parts.js?v=42';
-import { FIXTURES, SIDES, steps, isStairs, isOpen, typeName } from './extras.js?v=42';
+import { wallTop } from './core.js?v=43';
+import { asBuilt } from './parts.js?v=43';
+import { FIXTURES, SIDES, steps, isStairs, isOpen, typeName } from './extras.js?v=43';
 
-const OPENING = { 'half wall': '#ffffff',  door: '#ffa24d', window: '#8fd3ff', 'wide opening': '#d9c2ff', stairs: SIDES.stairs.color, 'stairs down': SIDES['stairs down'].color, railing: SIDES.railing.color };
+const OPENING = { 'half wall': '#ffffff', door: '#ffa24d', 'framed opening': '#ffa24d', window: '#8fd3ff', 'wide opening': '#d9c2ff', stairs: SIDES.stairs.color, 'stairs down': SIDES['stairs down'].color, railing: SIDES.railing.color };
 
 /**
  * Draws one or more rooms as a small 3D outline. A wall joins a corner to the next one unless it has ends. active is the wall to light up, and tilt goes from 0 (side view) to 1 (from above). openings are

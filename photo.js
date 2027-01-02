@@ -1,10 +1,10 @@
 // Photo mode: one picture at a time. Claude finds the corners, and a light shows where to take the next picture.
-import * as C from './core.js?v=42';
-import { Survey, markNext } from './survey.js?v=42';
-import { FIXTURES, SIDES, isStairs, isOpen, typeName, steps, topEdge, topAt, say, lookAt, halfWallEnd, counts, footprint, thickness, usualThickness } from './extras.js?v=42';
-import { Painter, ring, dot, nameWall } from './draw.js?v=42';
-import { turnTo, lostText } from './guide.js?v=42';
-import { FLOOR, CEILING } from './corner.js?v=42';
+import * as C from './core.js?v=43';
+import { Survey, markNext } from './survey.js?v=43';
+import { FIXTURES, SIDES, isStairs, isOpen, typeName, steps, topEdge, topAt, say, lookAt, halfWallEnd, counts, footprint, thickness, usualThickness } from './extras.js?v=43';
+import { Painter, ring, dot, nameWall } from './draw.js?v=43';
+import { turnTo, lostText } from './guide.js?v=43';
+import { FLOOR, CEILING } from './corner.js?v=43';
 
 const GREEN = [0.25, 0.9, 0.45, 1], AMBER = [1, 0.75, 0.2, 1], WHITE = [1, 1, 1, 0.95], FAINT = [1, 1, 1, 0.3], BLUE = [0.35, 0.7, 1, 1], LIGHT = [1, 0.9, 0.45, 1];
 const OPENING = { door: [1, 0.64, 0.3, 1], window: [0.56, 0.83, 1, 1], 'wide opening': [0.85, 0.76, 1, 1], stairs: [1, 0.54, 0.82, 1], 'stairs down': [1, 0.54, 0.82, 1], railing: [0.5, 0.88, 0.82, 1] }, TINT = [0.35, 0.7, 1, 0.16], PINK = [1, 0.54, 0.82, 1];
@@ -46,9 +46,9 @@ export function photoPrompt(s) {
     return { title, text: pivot === lit ? `Tap again or use the arrows to adjust it. Pinch if the room is too big or small.${other.length ? ' If the room is turned wrong, tap another dot, then tap where that corner really is.' : ''}` : 'Tap where the yellow corner really is. The room turns around the blue one. Pinch if it is too big or small.', main: button('lineDone', 'Done: the room lines up'), alts: [...other, button('lineCancel', 'Put it back')] };
   }
   if (s.picked) return { title: 'Move this corner', text: `Drag anywhere on the screen, or use the arrows for small steps.${s.picked.square ? ' Its right angle stays, so the walls beside it move along.' : ''}`, main: button('pickDone', 'Done: the corner is right'), alts: [button('pickBack', 'Put it back')] };
-  if (s.aligning) return { title: 'Line up two walls', text: 'Now tap the wall that the blue one should line up with. That wall stays, and the blue one moves onto the same line.', main: null, alts: [button('alignOff', 'Cancel')] };
+  if (s.aligning) return { title: 'Line up two walls', text: 'The blue wall stays where it is. Tap each wall that should move onto the same line.', main: button('alignOff', 'Done lining up'), alts: [] };
   if (s.choosing && !s.choosing.corner && s.hand) return { title: 'What do you want to draw?', text: 'A door or window goes into the wall you are drawing. The others take the place of a wall.', main: null, alts: [button('side:wall', 'Wall'), button('put:door', 'Door'), button('put:window', 'Window'), button('side:stairs', 'Stairs up'), button('side:stairs down', 'Stairs down'), button('side:wide opening', 'Opening'), button('side:railing', 'Railing'), button('keepSide', 'Cancel')] };
-  if (s.choosing) return { title: 'What is this side?', text: `What runs along the ${s.choosing.corner ? 'blue' : 'green'} line on the floor?`, main: null, alts: [...Object.entries(SIDES).map(([k, v]) => button(`side:${k}`, v.label)), ...(s.hand && s.choosing.corner ? [button('typeSide', 'Type its real length')] : []), ...(s.choosing.corner ? [button('align', 'Line it up with another wall')] : []), button('keepSide', 'Cancel')] };
+  if (s.choosing) return { title: 'What is this side?', text: `What runs along the ${s.choosing.corner ? 'blue' : 'green'} line on the floor?`, main: null, alts: [...Object.entries(SIDES).map(([k, v]) => button(`side:${k}`, v.label)), ...(s.hand && s.choosing.corner ? [button('typeSide', 'Type its real length')] : []), ...(s.choosing.corner ? [button('align', 'Line up other walls with it')] : []), button('keepSide', 'Cancel')] };
   if (s.steadying) return { title, text: 'Hold still.', main: null, alts: [] };
   if (s.busy !== null) return { title, text: `Claude is looking at the picture. ${s.busy} s`, main: null, alts: [button('stop', 'Cancel this picture')] };
   if (s.walk?.spin && !s.problem) {
@@ -67,7 +67,7 @@ export function photoPrompt(s) {
     if (w.stuck) return { title, text: 'I cannot tell where I am. If the lines sit on the real walls, tap the blue button. If not, spin around in the middle of a room you already have, or line it up by hand.', main: button('fits', 'The lines fit: carry on'), alts: [corner, button('lineUp', 'Line up the room'), spin, end] };
     if (w.ending) return { title, text: `Finishing. Claude is still looking at ${w.reading} picture${w.reading === 1 ? '' : 's'}.`, main: null, alts: [end] };
     if (w.full) return { title, text: `That is ${count}. Take up to 40 more?`, main: button('go', 'Yes, keep going'), alts: [corner, end] };
-    if (w.paused && !w.probing) return { title, text: 'Paused. No pictures are taken. You can drag corners and walls, or tap a wall to say what it is or to line it up with another.', main: button('go', 'Carry on'), alts: [right, button('drawRoom', s.survey.active.drawing ? 'Change my drawing' : 'Draw this room'), off, end] };
+    if (w.paused && !w.probing) return { title, text: 'Paused. No pictures are taken. You can drag corners and walls, or tap a wall to say what it is or to line up others with it.', main: button('go', 'Carry on'), alts: [right, button('drawRoom', s.survey.active.drawing ? 'Change my drawing' : 'Draw this room'), off, end] };
     return { title, text: w.probing ? 'Keep what is wrong in view and hold still. Claude is comparing it with the lines.' : w.unsure ? `${w.unsure} Look at a corner you already have, with the floor in view, or tap Something is off.` : w.behind ? 'Hold on a moment, Claude is catching up.' : !w.sent ? 'Walk slowly and look around. Point at corners: at the floor, or at the ceiling where furniture hides the floor. Pictures are taken on their own.' : w.hint, main: button('pause', 'Pause'), alts: [right, room, off, end] };
   }
   if (s.problem) return { title, text: s.problem.message, main: s.problem.fix === 'resend' ? button('resend', 'Send it again') : ['key', 'camera'].includes(s.problem.fix) ? button('finish', 'Finish') : button('take', 'Take picture'), alts: [...(s.problem.fix === 'retake' ? [] : [button('take', 'Take a new picture')]), ...(s.details ? [button('trace', 'Mark one myself')] : []), ...(s.details && s.problem.fix === 'key' ? [button('newKey', 'Enter another key')] : [])] };
@@ -480,16 +480,15 @@ export class PhotoScan {
     } else return;
     navigator.vibrate?.(20);
   }
-  /** The second wall was tapped: the first one moves onto its line. */
+  /** Another wall was tapped: it moves onto the line of the first one. */
   alignTo(at) {
     const s = this.survey, r = s.active, a = r.corner(this.aligning), low = this.lineUnder(at)?.wall, hit = low || this.ray && s.onWall(r, this.camera, C.direction(this.lens.matrix, this.lens.projection, ...at))?.from;
     if (!a) { this.aligning = null; return; }
     if (!hit) { this.toast('Tap on a wall, or on its line at the floor.'); return; }
     if (hit === a) { this.toast('That is the blue wall itself. Tap the other one.'); return; }
-    const by = s.offLine(r, a.id, hit.id);
+    const by = s.offLine(r, hit.id, a.id);
     if (by === null) { this.toast('Those two walls are not parallel, so they cannot be on one line.'); return; }
-    this.aligning = null;
-    this.did({ align: { id: a.id, to: hit.id } }, () => Math.abs(s.active.corner(a.id) && s.active.corner(hit.id) ? s.offLine(s.active, a.id, hit.id) ?? 0 : 0) > 0.01 ? 'There is no room to move that wall. Undo takes it back.' : `Lined up. The wall moved ${C.feet(Math.abs(by) * this.scaleFactor)}.`);
+    this.did({ align: { id: hit.id, to: a.id } }, () => Math.abs(s.active.corner(a.id) && s.active.corner(hit.id) ? s.offLine(s.active, hit.id, a.id) ?? 0 : 0) > 0.01 ? 'There is no room to move that wall. Undo takes it back.' : `Lined up. The wall moved ${C.feet(Math.abs(by) * this.scaleFactor)}.`);
     navigator.vibrate?.(30);
   }
   /** Says what a side of the room is: the one being marked, or one that is already there. */

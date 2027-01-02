@@ -1,23 +1,24 @@
-import * as C from './core.js?v=42';
-import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=42';
-import { drawModel } from './model.js?v=42';
-import { Tilt } from './tilt.js?v=42';
-import { Painter, ring, nameWall } from './draw.js?v=42';
-import { PhotoScan } from './photo.js?v=42';
-import { View } from './view.js?v=42';
-import { drawPlan } from './plan.js?v=42';
-import { drawSolid } from './solid.js?v=42';
-import { asBuilt, parts, level } from './parts.js?v=42';
-import { SIDES, isStairs, typeName } from './extras.js?v=42';
-import { DragTrace } from './trace.js?v=42';
-import { Walk } from './walk.js?v=42';
-import { CornerShots } from './shots.js?v=42';
-import { Survey } from './survey.js?v=42';
-import { Claude, MODELS, saved } from './ask.js?v=42';
-import { Eye } from './eye.js?v=42';
-import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=42';
-import { Sketch, paint, kept } from './sketch.js?v=42';
-import { Gesture, Arc } from './gesture.js?v=42';
+import * as C from './core.js?v=43';
+import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=43';
+import { drawModel } from './model.js?v=43';
+import { Tilt } from './tilt.js?v=43';
+import { Painter, ring, nameWall } from './draw.js?v=43';
+import { PhotoScan } from './photo.js?v=43';
+import { View } from './view.js?v=43';
+import { Editor, drawMarks } from './editor.js?v=43';
+import { drawPlan } from './plan.js?v=43';
+import { drawSolid } from './solid.js?v=43';
+import { asBuilt, parts, level } from './parts.js?v=43';
+import { SIDES, isStairs, typeName } from './extras.js?v=43';
+import { DragTrace } from './trace.js?v=43';
+import { Walk } from './walk.js?v=43';
+import { CornerShots } from './shots.js?v=43';
+import { Survey } from './survey.js?v=43';
+import { Claude, MODELS, saved } from './ask.js?v=43';
+import { Eye } from './eye.js?v=43';
+import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=43';
+import { Sketch, paint, kept } from './sketch.js?v=43';
+import { Gesture, Arc } from './gesture.js?v=43';
 
 const $ = id => document.getElementById(id);
 const GREEN = [0.25, 0.9, 0.45, 1], AMBER = [1, 0.75, 0.2, 1], WHITE = [1, 1, 1, 0.95], FAINT = [1, 1, 1, 0.45], BLUE = [0.35, 0.7, 1, 1];
@@ -28,7 +29,7 @@ const REACH = { auto: 7, assist: 12, manual: 0 };
 // Corners this close to the cross are offered as choices when there are several.
 const PICK = { auto: 10, assist: 14, manual: 0 };
 const HOLD = 1500; // Milliseconds the cross must rest on a found corner before it is marked.
-const VERSION = 'web-0.33';
+const VERSION = 'web-0.34';
 const LINE = 0.0035, SAVED = 'room-scan-last';
 
 const tilt = new Tilt();
@@ -739,10 +740,10 @@ function show(id) { for (const k of ['home', 'result', 'overlay']) $(k).hidden =
 /** The finished model, which can be turned, zoomed and moved with the fingers. */
 let final = null;
 const finalView = new View($('final'), () => drawFinal());
-let look = 'solid';
+let look = 'solid', planAt = null;
 function drawFinal() {
   if (!final) return;
-  if (look === 'plan') drawPlan($('final'), final, finalView.state);
+  if (look === 'plan') { planAt = drawPlan($('final'), final, finalView.state); if (editor.host && planAt) drawMarks($('final'), planAt, editor.marks()); }
   else if (look === 'lines' || !drawSolid($('final'), final, finalView.state)) drawModel($('final'), { ...final, ...finalView.state });
 }
 /** Shows the finished model as solid parts, as a floor plan or as lines. */
@@ -754,11 +755,26 @@ function setLook(to) {
   drawFinal();
 }
 for (const b of $('looks').children) b.onclick = () => setLook(b.dataset.look);
-function showFinal(model) { final = model; setLook(look); }
+function showFinal(model) { final = model; if (editor.host) drawFinal(); else setLook(look); }
+/** The Edit tools work on the floor plan, and change the scan itself, so that later pictures add to what was edited. */
+const editor = new Editor({ how: $('editHow'), tools: $('editTools'), choices: $('editChoices'), form: $('editForm'), input: $('editInput'), undo: $('editUndo'), redo: $('editRedo') }, { redraw: () => drawFinal(), shown: r => { result = r; save(r); showHouse(r); } });
+/** What the tools change: the scan that is still on, or else the saved one, worked out again from its record. */
+function editHost() {
+  const s = live(), last = k => !!k?.edit;
+  if (s) return { survey: s.survey, decide: e => { s.survey.decide(e); s.sync(); }, undo: (drop = false) => { s.undoStep(); if (drop) s.redone.pop(); }, redo: () => s.redoStep(), canUndo: () => last(s.survey.log.at(-1)), canRedo: () => last(s.redone.at(-1)?.entry), result: () => s.result() };
+  const { rooms, photos, driftFixed, log, again, ...rest } = result, survey = Survey.replay(log), undone = [];
+  return { survey, decide: e => { survey.decide(e); undone.length = 0; }, undo: (drop = false) => { const e = survey.undo(); if (!drop) undone.push(e); }, redo: () => survey.apply(undone.pop()), canUndo: () => last(survey.log.at(-1)), canRedo: () => undone.length > 0, result: () => ({ ...survey.toResult(rest), log: survey.record() }) };
+}
+function editing(on) {
+  $('viewer').classList.toggle('editing', on); $('editTop').hidden = $('editBottom').hidden = !on;
+  if (on) { setLook('plan'); fill(true); finalView.tap = p => planAt && editor.tap(p, planAt, final); editor.open(editHost()); } else { editor.close(); finalView.tap = null; $('editInput').blur(); fill(false); setLook('plan'); }
+}
+$('edit').onclick = () => editing(true);
+$('editDone').onclick = () => editing(false);
 $('zoomIn').onclick = $('zoomOut').onclick = e => { const b = $('final').getBoundingClientRect(); finalView.zoomBy(e.currentTarget.id === 'zoomIn' ? 1.4 : 1 / 1.4, b.left + b.width / 2, b.top + b.height / 2); drawFinal(); };
 function fill(on) { $('viewer').classList.toggle('full', on); $('full').textContent = on ? 'Close' : 'Full screen'; document.body.style.overflow = on ? 'hidden' : ''; finalView.panX = finalView.panY = 0; drawFinal(); }
 $('full').onclick = () => fill(!$('viewer').classList.contains('full'));
-addEventListener('keydown', e => { if (e.key === 'Escape' && $('viewer').classList.contains('full')) fill(false); });
+addEventListener('keydown', e => { if (e.key === 'Escape' && $('viewer').classList.contains('full')) { if (editor.host) editing(false); else fill(false); } });
 addEventListener('resize', () => { if (!$('result').hidden) drawFinal(); });
 /** A scan whose camera is still on behind the result. */
 const live = () => scan?.reviewing ? scan : null;
@@ -769,7 +785,7 @@ function review(s) {
   $('overlay').append($('result')); $('overlay').classList.add('reviewing');
   showResult(r);
 }
-function leaveReview() { $('overlay').classList.remove('reviewing'); if ($('result').parentNode === $('overlay')) document.body.insertBefore($('result'), $('overlay')); fill(false); }
+function leaveReview() { if (editor.host) editing(false); $('overlay').classList.remove('reviewing'); if ($('result').parentNode === $('overlay')) document.body.insertBefore($('result'), $('overlay')); fill(false); }
 /** Back to the camera with the earlier lines: at once while it is still on, or else in a new session that the person lines up. */
 $('relive').onclick = () => {
   const s = live();
@@ -783,13 +799,14 @@ function showResult(r) {
   $('result').scrollTop = 0; scrollTo(0, 0);
   if (!on && !history.state?.result) history.pushState({ result: true }, '');
   $('home2').hidden = !!on; $('relive').hidden = !on && !(supported && saved.key && ['walk', 'photo'].includes(r.mode) && r.log && r.rooms?.some(k => k.corners.length > 1));
+  $('edit').hidden = !(r.log && r.rooms?.some(k => k.closed));
   $('shared').textContent = '';
   $('share').disabled = !navigator.share;
   $('found').replaceChildren();
   $('resultTitle').textContent = r.rooms ? 'Your house' : 'Your room';
   $('columns').replaceChildren(...(r.rooms ? ['Room', 'Floor', 'Ceiling', 'Colors'] : r.sides ? ['Side', 'Length', 'What it is'] : ['Wall', 'Length', 'Confirmed', 'Covered']).map(t => { const th = document.createElement('th'); th.textContent = t; return th; }));
   const cell = (tr, text) => { const td = tr.insertCell(); td.textContent = text; return td; };
-  if (r.rooms) return showHouse(r, cell);
+  if (r.rooms) return showHouse(r);
   const model = { corners: r.corners, height: r.height ?? C.DEFAULT_HEIGHT, tops: r.ceiling?.corners, folds: r.ceiling?.folds, marks: r.fixtures, halfWalls: r.halfWalls, openings: r.openings || [], names: [r.name], fills: r.closed && r.floorColor ? [{ corners: r.corners, color: r.floorColor }] : [],
     walls: r.walls.map((w, i) => ({ side: r.sides?.[i], state: w.confirmed ? 2 : 1, label: C.feet(w.length), color: r.wallColor })) }, built = asBuilt(model).walls;
   $('walls').replaceChildren(...r.walls.map(w => {
@@ -833,7 +850,8 @@ function workedOut(r) {
     return open(again) < open(r) || again.rooms.some(k => k.joined?.length) ? { ...again, again: true } : r;
   } catch { return r; }
 }
-function showHouse(r, cell) {
+function showHouse(r) {
+  const cell = (tr, text) => { const td = tr.insertCell(); td.textContent = text; return td; };
   $('walls').replaceChildren(...r.rooms.map(k => {
     const tr = document.createElement('tr');
     cell(tr, k.name); cell(tr, k.closed ? `${Math.round(k.floorArea * 10.7639)} sq ft` : 'Not finished'); cell(tr, k.height ? C.feet(k.height) : 'Not seen');
@@ -851,7 +869,7 @@ function showHouse(r, cell) {
     for (const [a, b] of k.joined || []) walls.push({ ends: [first + a, first + b], state: 1, side: k.sides?.[a], color: k.wallColor, label: '' });
     if (!k.closed) continue;
     fills.push({ corners: k.corners, color: k.floorColor || '#56616c' });
-    k.corners.forEach((c, i) => { const d = k.corners[(i + 1) % n]; walls.push({ ends: [first + i, first + (i + 1) % n], state: k.dashed?.includes(i) || [i, (i + 1) % n].some(q => k.fromDrawing?.[q] === 'guess') ? 0 : 1, side: k.sides?.[i], color: k.wallColor, label: r.rooms.length < 4 ? C.feet(Math.hypot(c[0] - d[0], c[1] - d[1])) : '' }); });
+    k.corners.forEach((c, i) => { const d = k.corners[(i + 1) % n]; walls.push({ room: k.room, i, ends: [first + i, first + (i + 1) % n], state: k.dashed?.includes(i) || [i, (i + 1) % n].some(q => k.fromDrawing?.[q] === 'guess') ? 0 : 1, side: k.sides?.[i], color: k.wallColor, label: r.rooms.length < 4 ? C.feet(Math.hypot(c[0] - d[0], c[1] - d[1])) : '' }); });
   }
   showFinal({ corners, walls, fills, openings: r.rooms.flatMap(k => k.openings), names: r.rooms.filter(k => k.closed).map(k => k.name), height: r.rooms[0]?.height ?? C.DEFAULT_HEIGHT });
 }

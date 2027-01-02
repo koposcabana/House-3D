@@ -29,7 +29,18 @@ canvas.model { background: var(--panel); border-radius: 12px; display: block; }
 #home2, #relive { width: auto; min-height: 44px; padding: 8px 18px 8px 14px; margin: 0 0 8px; }
 #result canvas.model { width: 100%; height: 340px; background: #1a222b; touch-action: none; }
 #viewer p { font-size: 14px; margin: 8px 0 0; }
-#viewer .row { grid-template-columns: 1fr 1fr 2fr; }
+#viewer .row { grid-template-columns: 1fr 1fr 2fr 2fr; }
+/* While editing, the tools keep their places: what is not needed is only invisible. */
+#viewer.editing > #looks, #viewer.editing > #how, #viewer.editing > .zoom { display: none; }
+#viewer #editHow { margin: 0; min-height: 69px; font-size: 16px; line-height: 23px; color: var(--ink); }
+#viewer #editChoices { grid-template-columns: repeat(4, 1fr); height: 50px; margin-top: 4px; }
+#editChoices button { font-size: 14px; line-height: 1.15; padding: 0 4px; }
+#viewer #editForm { grid-template-columns: 3fr 1fr; margin-bottom: 8px; }
+#viewer #editForm input { min-width: 0; padding: 0 12px; }
+#viewer #editTools { grid-template-columns: repeat(4, 1fr); }
+#editTools button { font-size: 15px; line-height: 1.15; padding: 0 4px; }
+#editTools button[aria-pressed=true] { background: var(--blue); font-weight: 600; }
+#viewer #editBottom .row:last-child { grid-template-columns: repeat(3, 1fr); }
 #viewer #looks { grid-template-columns: repeat(3, 1fr); margin: 0 0 8px; }
 #looks button[aria-pressed=true] { background: var(--blue); font-weight: 600; }
 #viewer.full { position: fixed; inset: 0; z-index: 3; background: var(--bg); display: flex; flex-direction: column; padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom)); }
@@ -168,9 +179,18 @@ summary { padding: 14px 0; font-weight: 600; }
   <h1 id="resultTitle">Your room</h1>
   <div id="viewer">
     <div class="row" id="looks"><button data-look="solid" aria-pressed="true">3D</button><button data-look="plan" aria-pressed="false">Floor plan</button><button data-look="lines" aria-pressed="false">Lines</button></div>
+    <div id="editTop" hidden>
+      <p id="editHow" role="status"></p>
+      <div class="row" id="editChoices"></div>
+      <form class="row" id="editForm"><input id="editInput" autocomplete="off"><button id="editSet">Set</button></form>
+    </div>
     <canvas class="model" id="final" role="img" aria-label="3D model. Drag to turn it, pinch to zoom."></canvas>
     <p id="how"></p>
-    <div class="row"><button id="zoomOut" aria-label="Zoom out">−</button><button id="zoomIn" aria-label="Zoom in">+</button><button id="full">Full screen</button></div>
+    <div class="row zoom"><button id="zoomOut" aria-label="Zoom out">−</button><button id="zoomIn" aria-label="Zoom in">+</button><button id="full">Full screen</button><button id="edit">Edit</button></div>
+    <div id="editBottom" hidden>
+      <div class="row" id="editTools"><button data-tool="line">Line up</button><button data-tool="angle">Angle</button><button data-tool="length">Length</button><button data-tool="opening">Door or window</button></div>
+      <div class="row"><button id="editUndo">Undo</button><button id="editRedo">Redo</button><button id="editDone">Done</button></div>
+    </div>
   </div>
   <p id="summary"></p>
   <table><thead><tr id="columns"></tr></thead><tbody id="walls"></tbody></table>
@@ -231,6 +251,6 @@ summary { padding: 14px 0; font-weight: 600; }
   <button class="main" id="drawUse">Use this drawing</button>
 </div>
 <canvas id="gl"></canvas>
-<script type="module" src="app.js?v=42"></script>
+<script type="module" src="app.js?v=43"></script>
 </body>
 </html>

@@ -1,6 +1,6 @@
 // What a traced room has besides its walls: ceiling heights that differ, ridges and folds, half walls, and small
 // things such as outlets. No browser dependencies.
-import { direction, heightAtVertical, hitHorizontal, feet, wallTop } from './core.js?v=42';
+import { direction, heightAtVertical, hitHorizontal, feet, wallTop } from './core.js?v=43';
 
 /** What a side of a room can be, with its color and what it is called in a sentence. */
 export const SIDES = {
@@ -13,7 +13,7 @@ export const isStairs = type => type === 'stairs' || type === 'stairs down';
 /** Whether a side has no wall or ceiling line above it. */
 export const isOpen = type => isStairs(type) || type === 'railing';
 /** What to call something in a sentence. */
-export const typeName = type => isStairs(type) ? SIDES[type].label.toLowerCase() : type;
+export const typeName = type => isStairs(type) ? SIDES[type].label.toLowerCase() : type === 'framed opening' ? 'opening' : type;
 /** The first steps of stairs that start on the line from a to b, left to right seen from the room, and go up or down. Each line is a list of { x, z, h }. */
 export function steps(a, b, type = 'stairs', count = 4) {
   const l = Math.hypot(b.x - a.x, b.z - a.z) || 1, ox = (b.z - a.z) / l, oz = -(b.x - a.x) / l, at = (p, deep, h) => ({ x: p.x + ox * deep, z: p.z + oz * deep, h }), sides = [[], []], out = [];

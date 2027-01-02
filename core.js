@@ -208,13 +208,13 @@ export function mainTurn(walls, within = 10) {
  * would have to move more than most, the room is not close enough to square and stays as marked. axis is the direction to follow, for
  * walls that belong to a bigger house.
  */
-export function squareUp(corners, closed, { within = 10, most = 0.3, axis: given = null } = {}) {
+export function squareUp(corners, closed, { within = 10, most = 0.3, axis: given = null, free = null } = {}) {
   const n = corners.length, walls = [];
   for (let i = 0; i < (closed ? n : n - 1); i++) {
     const [a, b] = [corners[i], corners[(i + 1) % n]];
     walls.push({ i, j: (i + 1) % n, angle: Math.atan2(b[1] - a[1], b[0] - a[0]), length: Math.hypot(b[0] - a[0], b[1] - a[1]) });
   }
-  const quarter = Math.PI / 2, { turn, agree: straight } = given === null ? mainTurn(walls, within) : { turn: given, agree: walls.filter(w => { const d = Math.abs(offTurn(w.angle, given)); return d < within * Math.PI / 180 || w.length * Math.sin(d) < SIDEWAYS; }) };
+  const quarter = Math.PI / 2, { turn, agree: straight } = given === null ? mainTurn(walls, within) : { turn: given, agree: walls.filter(w => !free?.has(w.i)).filter(w => { const d = Math.abs(offTurn(w.angle, given)); return d < within * Math.PI / 180 || w.length * Math.sin(d) < SIDEWAYS; }) };
   if (straight.length < (given === null ? 2 : 1)) return { corners, moved: 0, odd: walls.length };
   const c = Math.cos(turn), s = Math.sin(turn), local = corners.map(([x, z]) => [c * x + s * z, c * z - s * x]);
   // Corners along one straight wall share one coordinate: the average of where they were marked.

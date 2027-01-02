@@ -37,7 +37,9 @@ export class View {
     this.changed();
   }
   up(id) {
+    const at = this.fingers.get(id);
     if (!this.fingers.delete(id) || this.fingers.size || this.moved > 8) return;
+    if (this.tap) { const b = this.canvas.getBoundingClientRect(); this.tap([at[0] - b.left, at[1] - b.top]); return; }
     // Two quick taps bring it back to the start.
     if (performance.now() - this.tapped < 350) { this.reset({ heading: this.home ?? START.heading }); this.changed(); this.tapped = 0; } else this.tapped = performance.now();
   }
