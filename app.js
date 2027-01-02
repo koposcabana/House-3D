@@ -1,24 +1,24 @@
-import * as C from './core.js?v=44';
-import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=44';
-import { drawModel } from './model.js?v=44';
-import { Tilt } from './tilt.js?v=44';
-import { Painter, ring, nameWall } from './draw.js?v=44';
-import { PhotoScan } from './photo.js?v=44';
-import { View } from './view.js?v=44';
-import { Editor, drawMarks } from './editor.js?v=44';
-import { drawPlan } from './plan.js?v=44';
-import { drawSolid } from './solid.js?v=44';
-import { asBuilt, parts, level } from './parts.js?v=44';
-import { SIDES, isStairs, typeName } from './extras.js?v=44';
-import { DragTrace } from './trace.js?v=44';
-import { Walk } from './walk.js?v=44';
-import { CornerShots } from './shots.js?v=44';
-import { Survey } from './survey.js?v=44';
-import { Claude, MODELS, saved } from './ask.js?v=44';
-import { Eye } from './eye.js?v=44';
-import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=44';
-import { Sketch, paint, kept } from './sketch.js?v=44';
-import { Gesture, Arc } from './gesture.js?v=44';
+import * as C from './core.js?v=45';
+import { prompt, currentWall, wallsToMeasure, lostText } from './guide.js?v=45';
+import { drawModel } from './model.js?v=45';
+import { Tilt } from './tilt.js?v=45';
+import { Painter, ring, nameWall } from './draw.js?v=45';
+import { PhotoScan } from './photo.js?v=45';
+import { View } from './view.js?v=45';
+import { Editor, drawMarks } from './editor.js?v=45';
+import { drawPlan } from './plan.js?v=45';
+import { drawSolid } from './solid.js?v=45';
+import { asBuilt, parts, level } from './parts.js?v=45';
+import { SIDES, isStairs, typeName } from './extras.js?v=45';
+import { DragTrace } from './trace.js?v=45';
+import { Walk } from './walk.js?v=45';
+import { CornerShots } from './shots.js?v=45';
+import { Survey } from './survey.js?v=45';
+import { Claude, MODELS, saved } from './ask.js?v=45';
+import { Eye } from './eye.js?v=45';
+import { Sightings, Choices, FLOOR, CEILING } from './corner.js?v=45';
+import { Sketch, paint, paintTurned, kept } from './sketch.js?v=45';
+import { Gesture, Arc } from './gesture.js?v=45';
 
 const $ = id => document.getElementById(id);
 const GREEN = [0.25, 0.9, 0.45, 1], AMBER = [1, 0.75, 0.2, 1], WHITE = [1, 1, 1, 0.95], FAINT = [1, 1, 1, 0.45], BLUE = [0.35, 0.7, 1, 1];
@@ -29,7 +29,7 @@ const REACH = { auto: 7, assist: 12, manual: 0 };
 // Corners this close to the cross are offered as choices when there are several.
 const PICK = { auto: 10, assist: 14, manual: 0 };
 const HOLD = 1500; // Milliseconds the cross must rest on a found corner before it is marked.
-const VERSION = 'web-0.35';
+const VERSION = 'web-0.36';
 const LINE = 0.0035, SAVED = 'room-scan-last';
 
 const tilt = new Tilt();
@@ -888,8 +888,13 @@ function openSketch(options) { ($('overlay').hidden ? document.body : $('overlay
 $('drawRoom').onclick = () => openSketch({ drawing, done: keepDrawing });
 $('drawnOff').onclick = () => keepDrawing(null);
 
-const photoTools = () => ({ review, eye, drawing, openSketch, claude: new Claude(saved.key, saved.model), toast, save, version: VERSION, map: showMap, wallTag: $('wallTag'), stepTag: $('stepTag'), askKey, askLength, tilt, saved, details: addDetails,
+const photoTools = () => ({ review, eye, drawing, openSketch, orient, claude: new Claude(saved.key, saved.model), toast, save, version: VERSION, map: showMap, wallTag: $('wallTag'), stepTag: $('stepTag'), askKey, askLength, tilt, saved, details: addDetails,
   show: (p, canUndo = false, { turn = false, redo = false, lineUp = false, square = null, arrows = null } = {}) => { showPrompt(p); $('back').textContent = 'Undo'; $('back').disabled = !canUndo; $('redo').hidden = false; $('redo').disabled = !redo; $('turn').hidden = !turn; $('lineUp').hidden = !lineUp; $('side').hidden = !turn && !lineUp && square === null; $('arrows').hidden = !arrows; $('arrows').dataset.show = arrows; $('square').hidden = square === null; $('square').setAttribute('aria-pressed', !!square); } });
+
+/** Shows the drawing turned the way the person looks, for as long as the scan gives something to show. */
+let turnedAt = 0;
+function orient(k) { const el = $('turned'); if (k && el.hidden) turnedAt = performance.now(); el.hidden = !k; if (k) paintTurned($('turnedCanvas'), k.drawing, k); }
+for (const [id, action] of [['turnIt', 'turnDrawing'], ['turnFine', 'turnFine']]) $(id).onclick = () => { if (performance.now() - turnedAt > QUIET) scan?.press?.(action); };
 
 /** Carries a finished trace over to Photo mode in the same AR session, so both share one set of positions. */
 function addDetails(from) {
@@ -921,7 +926,7 @@ async function start(again = null) {
     show('overlay');
     closeDialog(); closeKey();
     $('mode').hidden = !oldTrace || kind !== 'trace'; $('redo').hidden = oldTrace && kind === 'trace'; $('redo').disabled = true; $('back').textContent = $('redo').hidden ? 'Back' : 'Undo';
-    clearMarks(); $('toast').hidden = true;
+    clearMarks(); $('toast').hidden = $('turned').hidden = true;
     const as = again?.mode || kind;
     scan = as === 'photo' ? new PhotoScan(session, gl, photoTools()) 
       : as === 'walk' ? new Walk(session, gl, photoTools()) : kind === 'corners' ? new CornerShots(session, gl, photoTools()) : oldTrace ? new Scan(session, gl) : new DragTrace(session, gl, photoTools());

@@ -1,6 +1,6 @@
 // A quick drawing of a room: turns a finger stroke into straight walls, and fits them to the corners a scan finds. No browser dependencies.
 // A drawing is { corners: [[x, y], ...], sides: [...] }, clockwise as seen from above, with its longest extent as 1. sides[i] runs from corner i to the next.
-import { mainTurn } from './core.js?v=44';
+import { mainTurn } from './core.js?v=45';
 
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 const area = p => p.reduce((s, a, i) => { const b = p[(i + 1) % p.length]; return s + a[0] * b[1] - b[0] * a[1]; }, 0) / 2;
@@ -63,13 +63,31 @@ export function pull(corners, i, to) {
 }
 
 /**
+ * How a drawing is turned in the house when one of its corners is known: what to add to a direction in the drawing. i is that corner, rightWay and leftWay
+ * are where its two walls run, or null, eye is the direction from it to the person, who stands in the room, and ways are directions of other walls in the house.
+ * Returns { turn, sure }. It is not sure while it only rests on where the person stands.
+ */
+export function facing({ corners }, i, { rightWay = null, leftWay = null, eye = null, ways = [] }) {
+  const n = corners.length, way = (a, b) => Math.atan2(b[0] - a[0], a[1] - b[1]), right = way(corners[i], corners[(i + 1) % n]), left = way(corners[i], corners[(i + n - 1) % n]), sweep = (left - right + 4 * Math.PI) % (2 * Math.PI);
+  const inside = (turn, slack) => eye === null || Math.abs(wrap(eye - turn - right - sweep / 2)) < sweep / 2 + slack;
+  const at = [[rightWay, right], [leftWay, left]].filter(([w]) => w !== null).map(([w, d]) => wrap(w - d)), mean = at.length > 1 ? wrap(at[0] + wrap(at[1] - at[0]) / 2) : at[0];
+  if (at.length && (at.length < 2 || Math.abs(wrap(at[1] - at[0])) < 0.5) && inside(mean, 0.15)) return { turn: mean, sure: true };
+  const all = [...ways, ...at.map(t => t + right)];
+  if (all.length && eye !== null && axisOf(corners[i], corners[(i + 1) % n]) !== null) {
+    const { turn } = mainTurn(all.map(angle => ({ angle, length: 1 }))), fits = [0, 1, 2, 3].map(q => wrap(turn + q * Math.PI / 2)).filter(t => inside(t, 0.1));
+    if (fits.length === 1) return { turn: fits[0], sure: true };
+  }
+  return eye === null ? null : { turn: wrap(eye - right - sweep / 2), sure: false };
+}
+
+/**
  * Finds which drawn corner each seen corner is, and where that puts all of them. A drawing is only roughly to scale, so its two directions stretch
  * separately, and a wall that was seen sets its own place. seen are { x, z, leftWay, rightWay, weight, was }, with was the drawn corner it was last taken for and held when the person put it there. at is set when it is certain which drawn corner it is, and near
- * when it still has to lie where the others say it is.
+ * when it still has to lie where the others say it is. given is about how the drawing is turned, when that is known.
  * Returns { at, of } or null. at has { x, z, from } for each drawn corner, with from 'seen', 'crossed' when the walls beside it were seen and cross there,
  * or 'guess' when its place still rests on the proportions of the drawing. of has the drawn corner, or null, for each seen one.
  */
-export function fitDrawing({ corners }, seen) {
+export function fitDrawing({ corners }, seen, given = null) {
   const n = corners.length, m = seen.length, angles = seen.flatMap(c => [c.leftWay, c.rightWay].filter(w => w != null));
   if (m < 2) return null;
   // Directions in the house count clockwise from -z. In the drawing, up is -y, so they are the same.
@@ -80,7 +98,7 @@ export function fitDrawing({ corners }, seen) {
   const fits = (c, i, turn) => c.at != null && !c.near ? c.at === i : (c.at == null || c.at === i) && [[c.rightWay, right[i]], [c.leftWay, left[i]]].every(([w, d]) => w == null || Math.abs(wrap(w - turn - d)) < 0.5);
   let best = null;
   for (let q = 0; q < 4; q++) {
-    const turn = wrap(straightTurn + q * Math.PI / 2), cos = Math.cos(turn), sin = Math.sin(turn), p = seen.map(c => [cos * c.x + sin * c.z, cos * c.z - sin * c.x]), may = seen.map(c => corners.map((_, i) => fits(c, i, turn)));
+    const turn = wrap(straightTurn + q * Math.PI / 2); if (given !== null && Math.abs(wrap(turn - given)) > 0.7) continue; const cos = Math.cos(turn), sin = Math.sin(turn), p = seen.map(c => [cos * c.x + sin * c.z, cos * c.z - sin * c.x]), may = seen.map(c => corners.map((_, i) => fits(c, i, turn)));
     for (let a = 0; a < m; a++) for (let b = a + 1; b < m; b++) for (let i = 0; i < n; i++) if (may[a][i]) for (let j = 0; j < n; j++) {
       if (i === j || !may[b][j]) continue;
       const d = [0, 1].map(k => corners[j][k] - corners[i][k]), e = [0, 1].map(k => p[b][k] - p[a][k]), own = [0, 1].map(k => Math.abs(d[k]) > 0.12 ? e[k] / d[k] : null);
@@ -118,7 +136,7 @@ export function fitDrawing({ corners }, seen) {
   if (corners.some((a, i) => { const j = (i + 1) % n, b = corners[j], d = [0, 1].map(k => (b[k] - a[k]) * (flat[j][k].v - flat[i][k].v)); return d[0] + d[1] <= 0; })) return null;
   // A corner that was hardly seen and lies well beside the lines that better corners on its walls set would only slant those walls. It waits until it is seen better.
   const beside = of.map((t, s) => t === null || seen[s].at != null || seen[s].sure || seen[s].held ? 0 : Math.max(...[0, 1].map(k => Math.abs(flat[t][k].v - p[s][k])))), worst = beside.indexOf(Math.max(...beside));
-  const without = m > 2 && beside[worst] > 0.25 && fitDrawing({ corners }, seen.filter((_, k) => k !== worst));
+  const without = m > 2 && beside[worst] > 0.25 && fitDrawing({ corners }, seen.filter((_, k) => k !== worst), given);
   if (without) return { ...without, of: [...without.of.slice(0, worst), null, ...without.of.slice(worst)] };
   // A step in the wall that was drawn but came out nearly flat hangs on a corner that was seen once: often the edge of something in front of it, such as
   // a cabinet. The drawing says more than that, so the step keeps its drawn depth, as a guess, until it is seen better.
@@ -126,7 +144,7 @@ export function fitDrawing({ corners }, seen) {
     const j = (i + 1) % n, ends = [of.indexOf(i), of.indexOf(j)], drawn = Math.hypot(...[0, 1].map(k => (corners[j][k] - corners[i][k]) * size[k])), made = Math.hypot(...[0, 1].map(k => flat[j][k].v - flat[i][k].v));
     if (ends.includes(-1) || drawn < 0.4 || made > 0.3 * drawn) continue;
     const s = ends.filter(s => !((seen[s].views || 1) > 1) && seen[s].at == null && !seen[s].sure).sort((p, q) => (seen[p].weight || 0) - (seen[q].weight || 0))[0];
-    const again = s !== undefined && m > 2 && fitDrawing({ corners }, seen.filter((_, k) => k !== s));
+    const again = s !== undefined && m > 2 && fitDrawing({ corners }, seen.filter((_, k) => k !== s), given);
     if (again) return { ...again, of: [...again.of.slice(0, s), null, ...again.of.slice(s)] };
   }
   const cos = Math.cos(turn), sin = Math.sin(turn);

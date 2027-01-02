@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { tidy, begins, toDrawing, pull, fitDrawing } from '../drawing.js';
+import { tidy, begins, toDrawing, pull, fitDrawing, facing } from '../drawing.js';
 let seed = 3; const rnd = () => { seed = seed * 16807 % 2147483647; return seed / 2147483647 - 0.5; };
 /** A shaky finger that goes around these corners and does not quite close. */
 const stroke = (p, shake, back = false) => { const out = [], list = back ? [...p].reverse() : p; list.forEach((a, i) => { const b = list[(i + 1) % list.length]; for (let t = 0; t < (i === list.length - 1 ? 0.95 : 1); t += 0.04) out.push([a[0] + (b[0] - a[0]) * t + rnd() * shake, a[1] + (b[1] - a[1]) * t + rnd() * shake]); }); return out; };
@@ -52,5 +52,18 @@ test('a recess that was drawn stays when a corner seen once would flatten it, an
   for (const views of [1, 3]) {
     const to = fitDrawing(drawing, [...base, at(5.06, 1.67, views)]), deep = Math.max(...to.at.map(p => p.x)); assert.ok(views === 1 ? Math.abs(deep - 6) < 0.25 : deep < 5.2, `${views} ${JSON.stringify(to.at)}`);
     if (views === 1) { assert.equal(to.of.at(-1), null); assert.ok(to.at.some(p => p.from === 'guess')); }
+  }
+});
+
+test('the walls at the first corner say how the drawing is turned, and so does the place of the person when those walls do not show', () => {
+  const wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), d = toDrawing(L), n = L.length, way = (a, b) => Math.atan2(b[0] - a[0], a[1] - b[1]), middle = [80, 60];
+  for (let t = -3; t < 3.1; t += 0.37) for (let i = 0; i < n; i++) {
+    const right = wrap(way(L[i], L[(i + 1) % n]) + t), left = wrap(way(L[i], L[(i + n - 1) % n]) + t), eye = i === 3 ? wrap(way(L[3], middle) + t) : wrap(way(L[i], [0, 1].map(k => (L[(i + 1) % n][k] + L[(i + n - 1) % n][k]) / 2)) + t), is = f => assert.ok(f && f.sure && Math.abs(wrap(f.turn - t)) < 0.08, `${t} ${i} ${JSON.stringify(f)}`);
+    is(facing(d, i, { rightWay: right + 0.05, leftWay: left - 0.03, eye })); is(facing(d, i, { rightWay: right, eye })); is(facing(d, i, { leftWay: left, eye }));
+    const other = facing(d, i, { eye, ways: [wrap(t + Math.PI), wrap(t + Math.PI / 2)] }), bare = facing(d, i, { eye });
+    // At an inside corner the person can stand on three sides, so that says less.
+    if (i !== 3) { is(other); assert.ok(!bare.sure && Math.abs(wrap(bare.turn - t)) < 0.8); } else assert.ok(!other.sure);
+    // Walls that were taken for each other put the person outside the room, and do not count.
+    if (i !== 3) { const wrong = facing(d, i, { rightWay: left, leftWay: right, eye }); assert.ok(!wrong || !wrong.sure || Math.abs(wrap(wrong.turn - t)) < 0.1, JSON.stringify(wrong)); }
   }
 });

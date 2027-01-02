@@ -127,3 +127,13 @@ test('stairs that were seen in part take the place of a short wall, and a doorwa
   r.sightings.push({ id: 'D1', type: 'stairs down', eye, left: to(0.25, FLOOR, 0.02), right: to(0.88, FLOOR, 0.02), top: null, shot: 1 }, { id: 'D2', type: 'door', eye, left: to(0.25, FLOOR, 0.02), right: to(0.88, FLOOR, 0.02), top: null, leads: true, shot: 1 });
   s.placeOpenings(r); s.placeOpenings(r); assert.equal(r.corner('C0').side, 'stairs down'); assert.deepEqual(r.openings.map(o => o.type), ['stairs down']);
 });
+
+test('the first picture of the first corner turns the drawing, and the person can turn it further', () => {
+  const box = [[0, 0], [5, 0], [5, 4], [0, 4]], house = { height: 2.5, openings: [], rooms: [{ name: 'den', poly: box }] }, drawn = { ...toDrawing([[0, 0], [300, 0], [300, 240], [0, 240]]), start: 1 };
+  // The same room, drawn in each of the four ways it can lie on the page.
+  for (let q = 0; q < 4; q++) {
+    const s = live(), eye = { x: 2.5, y: 0, z: 2 }; s.decide({ sketch: drawn }); assert.equal(s.lies(), null); const [x, z] = box[q]; s.decide({ mark: { x, z, eye }, from: null, begin: true }); assert.equal(s.lies().sure, false);
+    const photo = shoot(eye, { x, y: FLOOR, z }); s.apply({ photo, seen: describe(photo, house, FLOOR), spots: {}, live: true, wanted: 'walk' }); const f = s.lies(), want = (q - 1) * Math.PI / 2, off = a => Math.abs(Math.atan2(Math.sin(a - want), Math.cos(a - want)));
+    assert.ok(f.sure && off(f.turn) < 0.1, `${q} ${JSON.stringify(f.turn)}`); s.decide({ turned: f.turn + Math.PI / 2 }); assert.ok(s.lies().hand && off(s.lies().turn - Math.PI / 2) < 0.1); assert.ok(off(Survey.replay(s.record()).lies().turn - Math.PI / 2) < 0.1); s.undo(); assert.ok(!s.lies().hand);
+  }
+});

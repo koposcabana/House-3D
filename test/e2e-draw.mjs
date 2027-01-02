@@ -27,7 +27,14 @@ async function walk(first) {
   const calm = () => page.waitForFunction(() => !scanNow.reading.length, null, { timeout: 6000 }), go = async (x, z, ax, az) => { const n = await page.evaluate(() => scanNow.sent); await page.evaluate(([x, z, ax, az]) => new Promise(done => { const e = fake.eye, a = fake.at, w = Math.atan2(a.x - e.x, e.z - a.z), t = Math.atan2(ax - x, z - az), turn = Math.atan2(Math.sin(t - w), Math.cos(t - w)), ms = Math.max(Math.hypot(x - e.x, z - e.z) / 2.5, Math.abs(turn) / 4) * 1000 + 1; let t0; const step = now => { t0 ??= now; const u = Math.min(1, (now - t0) / ms), k = u * u * (3 - 2 * u), b = w + turn * k, p = { x: e.x + (x - e.x) * k, y: 0, z: e.z + (z - e.z) * k }; fake.eye = p; fake.at = { x: p.x + 2 * Math.sin(b), y: -0.7, z: p.z - 2 * Math.cos(b) }; if (u < 1) requestAnimationFrame(step); else done(); }; requestAnimationFrame(step); }), [x, z, ax, az]); await page.waitForFunction(n => scanNow.sent > n || scanNow.problem, n, { timeout: 1500 }).catch(() => {}); await page.waitForTimeout(60); };
   /** Centers the cross on the corner where the drawing begins. Nothing is sent before that. */
   const begin = async n => { await settle(page); assert.match(await page.textContent('#title'), /first corner/); await aim(page, { x: 0, y: FLOOR, z: 0 }, { x: 1.3, y: 0, z: 1.1 }); await page.waitForTimeout(450); await shot(page, n); const sent = await page.evaluate(() => scanNow.sent); await page.waitForTimeout(600); assert.equal(await page.evaluate(() => scanNow.sent), sent); await page.click('#main'); await settle(page); assert.match(await page.textContent('#title'), /^Walkthrough/); };
-  if (first) await begin('begin');
+  if (first) {
+    await begin('begin');
+    // The first picture shows the walls at that corner, so the drawing turns the way the person looks. It goes away by itself.
+    await page.waitForSelector('#turned:not([hidden])', { timeout: 6000 }); const turn = () => page.evaluate(() => Math.round(scanNow.survey.lies().turn * 180 / Math.PI)), near = (a, b) => assert.ok(Math.abs(((a - b + 540) % 360) - 180) < 8, `${a} ${b}`);
+    near(await turn(), 0); await settle(page); await shot(page, 'turned'); const still = await page.locator('#main').boundingBox(); await page.waitForTimeout(450); await page.click('#turnIt'); await settle(page); near(await turn(), 90); await shot(page, 'turned-more'); await page.click('#back'); await settle(page); near(await turn(), 0);
+    await page.click('#turnFine'); await settle(page); assert.ok(await page.isHidden('#turned')); assert.deepEqual(await page.locator('#main').boundingBox(), still);
+    await page.waitForTimeout(450); await page.click('#alts button:has-text("Something is off")'); await settle(page); await page.waitForTimeout(450); await page.click('#alts button:has-text("Turn my drawing")'); await settle(page); near(await turn(), 90); assert.ok(await page.isVisible('#turned')); await page.click('#back'); await settle(page); await page.evaluate(() => { scanNow.turnShown.until = 0; }); await settle(page); assert.ok(await page.isHidden('#turned'));
+  }
   for (const [x, z] of [[1.3, 1.1], [1.2, 1.8]]) for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4 + x; await go(x, z, x + 2 * Math.sin(a), z - 2 * Math.cos(a)); }
   await calm(); await settle(page);
   if (!first) {
@@ -52,7 +59,7 @@ async function trace() {
 async function again() {
   const context = await browser.newContext({ viewport: { width: 412, height: 915 } }), page = await context.newPage(), errors = []; page.on('pageerror', e => errors.push(e.message)); await page.goto(url);
   await page.evaluate(async () => {
-    const { Survey } = await import('./survey.js?v=44'), { look } = await import('./test/math.js'), { describe } = await import('./test/house.js'), s = new Survey(-1.4); s.live = true; const poly = [[0, 0], [4, 0], [4, 3], [0, 3]];
+    const { Survey } = await import('./survey.js?v=45'), { look } = await import('./test/math.js'), { describe } = await import('./test/house.js'), s = new Survey(-1.4); s.live = true; const poly = [[0, 0], [4, 0], [4, 3], [0, 3]];
     for (let i = 0; i < 10; i++) { const a = i * 0.63, o = { x: 1.8, y: 0, z: 1.4 }, { pose, view, projection } = look(o, { x: o.x + 2 * Math.sin(a), y: -0.7, z: o.z - 2 * Math.cos(a) }, true), photo = { camera: o, matrix: pose, view, projection }; s.apply({ photo, seen: describe(photo, { height: 2.4, openings: [], blind: poly[2], rooms: [{ name: 'den', poly }] }, -1.4), spots: {}, live: true, wanted: 'walk' }); }
     const r = s.toResult({ version: 'web-0.29', mode: 'walk', finished: false, ai: { dollars: 0.5 }, log: s.record() }); r.rooms[0].corners = r.rooms[0].corners.slice(0, 3); r.rooms[0].closed = false; const key = (await (await fetch('app.js')).text()).match(/SAVED = '([^']+)'/)[1]; localStorage.setItem(key, JSON.stringify(r));
   });
